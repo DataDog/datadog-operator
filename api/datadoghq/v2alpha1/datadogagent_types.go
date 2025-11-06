@@ -107,6 +107,10 @@ type DatadogFeatures struct {
 	// +optional
 	DataPlane *DataPlaneFeatureConfig `json:"dataPlane,omitempty"`
 
+	// Autodiscovery contains options related to the Agent Autodiscovery.
+	// +optional
+	Autodiscovery *AutodiscoveryConfig `json:"autodiscovery,omitempty"`
+
 	// Cluster-level features
 
 	// EventCollection configuration.
@@ -2440,6 +2444,16 @@ type GlobalConfig struct {
 	// Default: 'false'
 	// +optional
 	UseVSock *bool `json:"useVSock,omitempty"`
+}
+
+// AutodiscoveryConfig contains options related to Agent Autodiscovery behavior.
+// +k8s:openapi-gen=true
+type AutodiscoveryConfig struct {
+	// ExtraIgnoreAutoConfig provides a list of integrations to add to the Agent's ignore_autoconf list.
+	// Entries provided here are appended to defaults set by the Operator rather than overriding them.
+	// +optional
+	// +listType=set
+	ExtraIgnoreAutoConfig []string `json:"extraIgnoreAutoConfig,omitempty"`
 }
 
 // DatadogCredentials is a generic structure that holds credentials to access Datadog.
