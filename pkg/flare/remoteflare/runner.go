@@ -74,9 +74,8 @@ type Config struct {
 	HTTPClient       *http.Client
 	UploadRetryDelay time.Duration
 
-	// MaxBytes, Timeout, LogTailLines and LogLimitBytes default to the flare
-	// package defaults.
-	MaxBytes      int64
+	// Timeout, LogTailLines and LogLimitBytes default to the flare package
+	// defaults.
 	Timeout       time.Duration
 	LogTailLines  int64
 	LogLimitBytes int64
@@ -214,7 +213,7 @@ func (r *Runner) Collect(ctx context.Context, task remoteconfig.FlareTask) (stri
 		hostname = hostnamePrefix + ".unknown-cluster"
 	}
 
-	archive := flare.NewArchive(flare.ArchiveOptions{Root: hostname, MaxBytes: r.cfg.MaxBytes, Now: r.cfg.Now})
+	archive := flare.NewArchive(flare.ArchiveOptions{Root: hostname, Now: r.cfg.Now})
 	closed := false
 	defer func() {
 		// Remove the archive file if collection panicked.

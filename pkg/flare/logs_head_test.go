@@ -6,7 +6,6 @@
 package flare
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -99,14 +98,4 @@ func TestCollectPodLogsHead(t *testing.T) {
 		assert.Equal(t, "line 0\nline 1\n", files["logs/op/manager.head.log"])
 	})
 
-	t.Run("no room left for the head", func(t *testing.T) {
-		env := testEnv(t, pod)
-		env.LogTailLines = 10
-		var requests []corev1.PodLogOptions
-		fakeLog(t, env, 100, &requests)
-		archive := NewArchive(ArchiveOptions{MaxBytes: manifestReserve + 70})
-		manifest := Run(context.Background(), env, archive, []Collector{collect}, RunOptions{})
-		assert.Equal(t, StatusPartial, manifest.Collectors[0].Status)
-		assert.Contains(t, strings.Join(manifest.Collectors[0].Errors, "\n"), "size limit")
-	})
 }

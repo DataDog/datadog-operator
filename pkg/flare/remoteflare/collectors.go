@@ -15,14 +15,12 @@ import (
 	"net"
 	"net/http"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/prometheus/common/expfmt"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/DataDog/datadog-operator/pkg/flare"
 	"github.com/DataDog/datadog-operator/pkg/version"
@@ -148,35 +146,15 @@ func (r *Runner) collectMetrics(ctx context.Context, c *flare.Collection) error 
 	return c.AddText("operator/metrics.txt", append([]byte(header), data...))
 }
 
-// collectLogs collects the logs of the Operator pods: this pod and the other
-// replicas of its Deployment, in the Operator namespace only.
+// collectLogs collects the logs of the Operator pods: the pod handling the
+// flare in full, and the other replicas of its Deployment, found with the
+// Deployment selector, with shorter limits. See flare.OperatorPodsForFlare.
 func (r *Runner) collectLogs(ctx context.Context, c *flare.Collection) error {
 	pod := c.Env.OperatorPod
 	if pod == nil {
 		return errors.New("the Operator pod is unknown")
 	}
-	pods := []corev1.Pod{*pod}
-	selector := client.MatchingLabels{}
-	for key, value := range pod.Labels {
-		if key != "pod-template-hash" {
-			selector[key] = value
-		}
-	}
-	if len(selector) > 0 {
-		replicas := &corev1.PodList{}
-		if err := r.cfg.Reader.List(ctx, replicas, client.InNamespace(pod.Namespace), selector); err != nil {
-			c.Warn(fmt.Errorf("unable to list the other Operator replicas: %w", err))
-		} else {
-			for _, replica := range replicas.Items {
-				if replica.Name != pod.Name && replica.Namespace == pod.Namespace {
-					pods = append(pods, replica)
-				}
-			}
-		}
-	}
-	sort.SliceStable(pods[1:], func(i, j int) bool { return pods[1+i].Name < pods[1+j].Name })
-
-	return flare.CollectOperatorPods(ctx, c, pods)
+	return flare.CollectOperatorPodLogs(ctx, c, flare.OperatorPodsForFlare(ctx, c, pod))
 }
 
 func (r *Runner) operatorPod(ctx context.Context) (*corev1.Pod, error) {

@@ -22,20 +22,11 @@ import (
 )
 
 const (
-	// DefaultMaxBytes is the default size limit of a flare: the sum of the
-	// scrubbed, uncompressed files. The compressed archive is smaller.
-	DefaultMaxBytes int64 = 20 * 1024 * 1024
-	// manifestReserve is kept free for the manifest file.
-	manifestReserve int64 = 512 * 1024
 	// ManifestFile is the name of the manifest file at the root of the archive.
-	ManifestFile    = "manifest.json"
-	truncatedMarker = "\n[truncated by the Datadog Operator flare: the flare size limit was reached]\n"
+	ManifestFile = "manifest.json"
 )
 
 var (
-	// ErrSizeLimit is returned when a file was truncated or dropped because
-	// the flare size limit was reached.
-	ErrSizeLimit = errors.New("flare size limit reached")
 	// ErrArchiveClosed is returned when a collector writes after the archive
 	// was closed, for example after its time limit.
 	ErrArchiveClosed = errors.New("flare archive already closed")
@@ -43,7 +34,8 @@ var (
 
 // Archive builds a flare zip archive in a temporary file, so that a flare
 // doesn't hold its files in memory. Every file is scrubbed before it is
-// written, and the sum of the written files is capped. Archive is safe for
+// written. The archive has no total size limit: collectors bound what they
+// collect (lines and bytes per log, objects per kind). Archive is safe for
 // concurrent use.
 type Archive struct {
 	mu       sync.Mutex
@@ -52,7 +44,6 @@ type Archive struct {
 	zw       *zip.Writer
 	root     string
 	scrubber *Scrubber
-	maxBytes int64
 	written  int64
 	files    []FileInfo
 	paths    map[string]struct{}
@@ -62,17 +53,14 @@ type Archive struct {
 
 // FileInfo describes a file of the archive in the manifest.
 type FileInfo struct {
-	Path      string `json:"path"`
-	Size      int64  `json:"size"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Path string `json:"path"`
+	Size int64  `json:"size"`
 }
 
 // ArchiveOptions configures an Archive.
 type ArchiveOptions struct {
 	// Root is the directory of the archive every file is written into.
 	Root string
-	// MaxBytes caps the sum of the scrubbed files. DefaultMaxBytes if 0.
-	MaxBytes int64
 	// Now returns the file modification time. time.Now if nil.
 	Now func() time.Time
 	// Dir is the directory of the temporary zip file. os.TempDir() if "".
@@ -85,12 +73,8 @@ func NewArchive(opts ArchiveOptions) *Archive {
 	a := &Archive{
 		root:     strings.Trim(opts.Root, "/"),
 		scrubber: NewScrubber(),
-		maxBytes: opts.MaxBytes,
 		paths:    map[string]struct{}{},
 		now:      opts.Now,
-	}
-	if a.maxBytes <= 0 {
-		a.maxBytes = DefaultMaxBytes
 	}
 	if a.now == nil {
 		a.now = time.Now
@@ -110,10 +94,9 @@ func (a *Archive) Scrubber() *Scrubber {
 	return a.scrubber
 }
 
-// AddText scrubs data and writes it to name. If the size limit is reached,
-// the file is truncated and ErrSizeLimit is returned.
+// AddText scrubs data and writes it to name.
 func (a *Archive) AddText(name string, data []byte) error {
-	return a.write(name, a.scrubber.ScrubBytes(data), manifestReserve)
+	return a.write(name, a.scrubber.ScrubBytes(data))
 }
 
 // AddYAML redacts and scrubs obj and writes it as YAML to name.
@@ -129,14 +112,7 @@ func (a *Archive) AddYAML(name string, obj any) error {
 	return a.AddText(name, data)
 }
 
-// Remaining returns how many bytes collectors can still write.
-func (a *Archive) Remaining() int64 {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return max(a.maxBytes-manifestReserve-a.written, 0)
-}
-
-func (a *Archive) write(name string, data []byte, reserve int64) error {
+func (a *Archive) write(name string, data []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
@@ -147,17 +123,6 @@ func (a *Archive) write(name string, data []byte, reserve int64) error {
 	}
 
 	name = a.uniquePath(name)
-	remaining := a.maxBytes - reserve - a.written
-	var sizeErr error
-	truncated := false
-	if int64(len(data)) > remaining {
-		sizeErr = fmt.Errorf("%w: %s was truncated", ErrSizeLimit, name)
-		if remaining <= int64(len(truncatedMarker)) {
-			return fmt.Errorf("%w: %s was not written", ErrSizeLimit, name)
-		}
-		data = append(data[:remaining-int64(len(truncatedMarker))], truncatedMarker...)
-		truncated = true
-	}
 
 	w, err := a.zw.CreateHeader(&zip.FileHeader{
 		Name:     path.Join(a.root, name),
@@ -171,8 +136,8 @@ func (a *Archive) write(name string, data []byte, reserve int64) error {
 		return err
 	}
 	a.written += int64(len(data))
-	a.files = append(a.files, FileInfo{Path: name, Size: int64(len(data)), Truncated: truncated})
-	return sizeErr
+	a.files = append(a.files, FileInfo{Path: name, Size: int64(len(data))})
+	return nil
 }
 
 // uniquePath returns a clean, relative path that is not used yet.
@@ -203,15 +168,13 @@ func (a *Archive) Close(manifest *Manifest) (archivePath string, err error) {
 		manifest.Files = append([]FileInfo(nil), a.files...)
 		sort.Slice(manifest.Files, func(i, j int) bool { return manifest.Files[i].Path < manifest.Files[j].Path })
 		manifest.TotalBytes = a.written
-		manifest.MaxBytes = a.maxBytes
 		a.mu.Unlock()
 
 		data, err := json.MarshalIndent(manifest, "", "  ")
 		if err != nil {
 			return "", err
 		}
-		// The manifest has its own reserved space.
-		if err := a.write(ManifestFile, a.scrubber.ScrubBytes(data), 0); err != nil {
+		if err := a.write(ManifestFile, a.scrubber.ScrubBytes(data)); err != nil {
 			return "", err
 		}
 	}

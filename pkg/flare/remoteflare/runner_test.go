@@ -79,8 +79,14 @@ func testObjects() []client.Object {
 	labels := map[string]string{"app.kubernetes.io/name": "datadog-operator", "pod-template-hash": "abc"}
 	return []client.Object{
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system", UID: types.UID(testClusterID)}},
-		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "datadog-operator", Namespace: testNamespace, Labels: map[string]string{"app.kubernetes.io/managed-by": "Helm"}}},
-		&appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "datadog-operator-abc", Namespace: testNamespace, OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "datadog-operator"}}}},
+		&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "datadog-operator", Namespace: testNamespace, Labels: map[string]string{"app.kubernetes.io/managed-by": "Helm"}},
+			Spec:       appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "datadog-operator"}}},
+		},
+		&appsv1.ReplicaSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "datadog-operator-abc", Namespace: testNamespace, OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "datadog-operator"}}},
+			Spec:       appsv1.ReplicaSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "datadog-operator", "pod-template-hash": "abc"}}},
+		},
 		&corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: testPodName, Namespace: testNamespace, Labels: labels, OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "datadog-operator-abc"}}},
 			Spec: corev1.PodSpec{ServiceAccountName: "datadog-operator", Containers: []corev1.Container{{
@@ -268,14 +274,12 @@ func TestRunnerPartialFlare(t *testing.T) {
 	setup.cfg.PodName = "unknown-pod"
 	setup.cfg.MetricsAddr = "127.0.0.1:1"
 	setup.cfg.Gatherer = prometheus.NewRegistry()
-	setup.cfg.MaxBytes = 600 * 1024
 	require.NoError(t, NewRunner(setup.cfg, logr.Discard()).Run(context.Background(), testTask()))
 
 	files := flaretest.ReadZip(t, setup.intake.Last().File)
 	var manifest flare.Manifest
 	require.NoError(t, json.Unmarshal([]byte(files["datadog-operator."+testClusterID+"/manifest.json"]), &manifest))
 	assert.False(t, manifest.Complete)
-	assert.LessOrEqual(t, manifest.TotalBytes, int64(600*1024))
 	assert.Subset(t, manifest.FailedCollector, []string{"operator/logs", "operator/deployment", "operator/metrics"})
 	assert.Contains(t, manifest.Info["pod_error"], "unknown-pod")
 	// The other collectors still ran.

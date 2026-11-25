@@ -391,11 +391,6 @@ func TestCollectPodLogsLimits(t *testing.T) {
 	assert.Equal(t, StatusPartial, manifest.Collectors[0].Status)
 
 	env := testEnv(t, pod)
-	archive := NewArchive(ArchiveOptions{MaxBytes: manifestReserve})
-	manifest = Run(context.Background(), env, archive, []Collector{podLogsCollector("full", "logs", pod)}, RunOptions{})
-	assert.Equal(t, StatusPartial, manifest.Collectors[0].Status)
-	assert.Contains(t, manifest.Collectors[0].Errors[0], "size limit")
-
 	env.Clientset.(*kubefake.Clientset).PrependReactor("get", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, assert.AnError
 	})

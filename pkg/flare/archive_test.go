@@ -21,33 +21,26 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/flare/flaretest"
 )
 
-func TestArchiveSizeLimit(t *testing.T) {
-	maxBytes := manifestReserve + 1000
-	a := NewArchive(ArchiveOptions{Root: "flare", MaxBytes: maxBytes})
-
-	require.NoError(t, a.AddText("small.txt", []byte(strings.Repeat("a", 400))))
-	err := a.AddText("big.txt", []byte(strings.Repeat("b", 2000)))
-	require.ErrorIs(t, err, ErrSizeLimit)
-	assert.Equal(t, int64(0), a.Remaining())
-	err = a.AddText("dropped.txt", []byte("c"))
-	require.ErrorIs(t, err, ErrSizeLimit)
+func TestArchiveHasNoTotalSizeLimit(t *testing.T) {
+	a := NewArchive(ArchiveOptions{Root: "flare"})
+	// More than the former 20 MB total limit.
+	big := strings.Repeat("b", 21*1024*1024)
+	require.NoError(t, a.AddText("big.txt", []byte(big)))
+	require.NoError(t, a.AddText("small.txt", []byte("small")))
 
 	manifest := &Manifest{}
 	data, err := a.Close(manifest)
 	require.NoError(t, err)
 	files := flaretest.ReadZipFile(t, data)
 
-	assert.Len(t, files["flare/small.txt"], 400)
-	assert.Len(t, files["flare/big.txt"], 600)
-	assert.True(t, strings.HasSuffix(files["flare/big.txt"], truncatedMarker))
-	assert.NotContains(t, files, "flare/dropped.txt")
-	require.Contains(t, files, "flare/"+ManifestFile)
+	assert.Len(t, files["flare/big.txt"], len(big))
+	assert.Equal(t, "small", files["flare/small.txt"])
+	assert.NotContains(t, files["flare/"+ManifestFile], "max_bytes")
 
 	var written Manifest
 	require.NoError(t, json.Unmarshal([]byte(files["flare/"+ManifestFile]), &written))
-	assert.Equal(t, int64(1000), written.TotalBytes)
-	assert.Equal(t, maxBytes, written.MaxBytes)
-	assert.Equal(t, []FileInfo{{Path: "big.txt", Size: 600, Truncated: true}, {Path: "small.txt", Size: 400}}, written.Files)
+	assert.Equal(t, int64(len(big)+len("small")), written.TotalBytes)
+	assert.Equal(t, []FileInfo{{Path: "big.txt", Size: int64(len(big))}, {Path: "small.txt", Size: 5}}, written.Files)
 }
 
 func TestArchiveScrubsAndDeduplicates(t *testing.T) {

@@ -104,7 +104,6 @@ type Manifest struct {
 	Duration        string            `json:"duration"`
 	Complete        bool              `json:"complete"`
 	Timeout         string            `json:"timeout"`
-	MaxBytes        int64             `json:"max_bytes"`
 	TotalBytes      int64             `json:"total_bytes"`
 	Info            map[string]string `json:"info,omitempty"`
 	Org             *OrgInfo          `json:"org,omitempty"`
