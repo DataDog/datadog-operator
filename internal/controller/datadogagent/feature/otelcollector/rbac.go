@@ -47,8 +47,9 @@ func getK8sAttributesRBACResourceName(owner metav1.Object) string {
 }
 
 // configHasK8sAttributesProcessor reports whether an OpenTelemetry Collector configuration declares a
-// k8s_attributes processor, by its name or by its deprecated alias k8sattributes, with or without a "/<name>"
-// suffix, such as "k8s_attributes/pods".
+// k8s_attributes processor that watches the Kubernetes API: by its name or by its deprecated alias k8sattributes,
+// with or without a "/<name>" suffix, such as "k8s_attributes/pods", and not in passthrough mode, which only adds the
+// pod IP without calling the Kubernetes API. The datadog Helm chart applies the same rule.
 func configHasK8sAttributesProcessor(configData string) bool {
 	var config struct {
 		Processors map[string]any `yaml:"processors"`
@@ -56,11 +57,17 @@ func configHasK8sAttributesProcessor(configData string) bool {
 	if err := yaml.Unmarshal([]byte(configData), &config); err != nil {
 		return false
 	}
-	for id := range config.Processors {
+	for id, settings := range config.Processors {
 		componentType, _, _ := strings.Cut(id, "/")
-		if componentType == k8sAttributesProcessorType || componentType == k8sAttributesProcessorDeprecatedType {
-			return true
+		if componentType != k8sAttributesProcessorType && componentType != k8sAttributesProcessorDeprecatedType {
+			continue
 		}
+		if settingsMap, ok := settings.(map[string]any); ok {
+			if passthrough, ok := settingsMap["passthrough"].(bool); ok && passthrough {
+				continue
+			}
+		}
+		return true
 	}
 	return false
 }
