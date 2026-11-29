@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/otelcollector/defaultconfig"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
@@ -49,9 +50,11 @@ type otelCollectorConfig struct {
 
 func Test_defaultGatewayConfigOTLPHTTPExporterName(t *testing.T) {
 	tests := []struct {
-		name     string
-		image    *v2alpha1.AgentImageConfig
-		wantName string
+		name  string
+		image *v2alpha1.AgentImageConfig
+		// imageOverrideConfig is the experimental image-override-config annotation value.
+		imageOverrideConfig string
+		wantName            string
 	}{
 		{name: "default agent image", wantName: defaultconfig.OTLPHTTPExporterName},
 		{name: "agent tag 7.75.0", image: &v2alpha1.AgentImageConfig{Tag: "7.75.0"}, wantName: defaultconfig.DeprecatedOTLPHTTPExporterName},
@@ -60,6 +63,27 @@ func Test_defaultGatewayConfigOTLPHTTPExporterName(t *testing.T) {
 			name:     "full image name with old tag",
 			image:    &v2alpha1.AgentImageConfig{Name: "gcr.io/datadoghq/agent:7.75.0-full"},
 			wantName: defaultconfig.DeprecatedOTLPHTTPExporterName,
+		},
+		{
+			name:                "otel-agent annotation override with old full image",
+			imageOverrideConfig: `{"otel-agent":{"name":"gcr.io/datadoghq/agent:7.75.0-full"}}`,
+			wantName:            defaultconfig.DeprecatedOTLPHTTPExporterName,
+		},
+		{
+			name:                "otel-agent annotation override with old tag",
+			imageOverrideConfig: `{"otel-agent":{"tag":"7.75.0"}}`,
+			wantName:            defaultconfig.DeprecatedOTLPHTTPExporterName,
+		},
+		{
+			name:                "otel-agent annotation override with new tag over old agent tag",
+			image:               &v2alpha1.AgentImageConfig{Tag: "7.75.0"},
+			imageOverrideConfig: `{"otel-agent":{"tag":"7.76.0"}}`,
+			wantName:            defaultconfig.OTLPHTTPExporterName,
+		},
+		{
+			name:                "annotation override of another container is ignored",
+			imageOverrideConfig: `{"agent":{"tag":"7.75.0"}}`,
+			wantName:            defaultconfig.OTLPHTTPExporterName,
 		},
 	}
 
@@ -70,6 +94,11 @@ func Test_defaultGatewayConfigOTLPHTTPExporterName(t *testing.T) {
 				WithOTelAgentGatewayEnabled(true)
 			if tt.image != nil {
 				builder = builder.WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Image: tt.image})
+			}
+			if tt.imageOverrideConfig != "" {
+				builder = builder.WithAnnotations(map[string]string{
+					experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: tt.imageOverrideConfig,
+				})
 			}
 			dda := builder.Build()
 

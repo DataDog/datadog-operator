@@ -16,6 +16,7 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/otelcollector/defaultconfig"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
@@ -71,7 +72,7 @@ type otelCollectorFeature struct {
 	coreAgentConfig coreAgentConfig
 
 	incompatibleImage bool
-	agentVersion      string
+	otelAgentVersion  string
 
 	otelGatewayEnabled bool
 
@@ -111,7 +112,9 @@ func (o *otelCollectorFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Da
 
 	o.owner = dda
 	o.spec = ddaSpec
-	o.agentVersion = agentVersion
+	// The experimental image-override-config annotation can pin the otel-agent container to a
+	// different image than the Node Agent, so derive the collector version from its effective image.
+	o.otelAgentVersion = experimental.ResolveComponentContainerVersion(dda, ddaSpec, v2alpha1.NodeAgentComponentName, apicommon.OtelAgent)
 	if ddaSpec.Features.OtelCollector.Conf != nil {
 		o.customConfig = ddaSpec.Features.OtelCollector.Conf
 	}
@@ -198,7 +201,7 @@ func (o *otelCollectorFeature) ManageDependencies(managers feature.ResourceManag
 	if o.customConfig.ConfigData == nil && o.customConfig.ConfigMap == nil {
 		var defaultConfig string
 		if o.otelGatewayEnabled {
-			defaultConfig = defaultconfig.DefaultOtelCollectorConfigInGateway(o.owner.GetName(), otlpHTTPExporterName(o.agentVersion))
+			defaultConfig = defaultconfig.DefaultOtelCollectorConfigInGateway(o.owner.GetName(), otlpHTTPExporterName(o.otelAgentVersion))
 		} else {
 			defaultConfig = defaultconfig.DefaultOtelCollectorConfig
 		}
