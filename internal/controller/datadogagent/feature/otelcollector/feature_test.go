@@ -734,6 +734,16 @@ func testExpectedAgent(
 				Value: "false",
 			})
 
+			// K8S_NODE_NAME is always set on the otel-agent container, from spec.nodeName.
+			wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
+				Name: K8sNodeName,
+				ValueFrom: &corev1.EnvVarSource{
+					FieldRef: &corev1.ObjectFieldSelector{
+						FieldPath: common.FieldPathSpecNodeName,
+					},
+				},
+			})
+
 			if len(wantEnvVars) == 0 {
 				wantEnvVars = nil
 			}

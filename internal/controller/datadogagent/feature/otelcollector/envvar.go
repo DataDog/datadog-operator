@@ -13,4 +13,6 @@ const (
 	DDOtelCollectorGatewayDaemonSet           = "DD_OTELCOLLECTOR_GATEWAY_DAEMONSET"
 	DDOtelCollectorInstallationMethod         = "DD_OTELCOLLECTOR_INSTALLATION_METHOD"
 	DDOtelStandalone                          = "DD_OTEL_STANDALONE"
+	// K8sNodeName is the node name of the otel-agent container, as the OpenTelemetry Helm charts provide it.
+	K8sNodeName = "K8S_NODE_NAME"
 )
