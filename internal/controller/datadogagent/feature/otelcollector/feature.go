@@ -223,8 +223,9 @@ func (o *otelCollectorFeature) ManageDependencies(managers feature.ResourceManag
 
 	// Grant the permissions of the k8s_attributes processor to the otel-agent container when the configuration
 	// declares it. A configuration in a user-provided ConfigMap can't be inspected here: its users grant them.
+	// They're registered under the node Agent component, so that spec.override.nodeAgent.createRbac: false removes them.
 	if o.customConfig.ConfigData != nil && configHasK8sAttributesProcessor(*o.customConfig.ConfigData) {
-		if err := managers.RBACManager().AddClusterPolicyRules(o.owner.GetNamespace(), getK8sAttributesRBACResourceName(o.owner), o.agentServiceAccountName, k8sAttributesRBACPolicyRules); err != nil {
+		if err := managers.RBACManager().AddClusterPolicyRulesByComponent(o.owner.GetNamespace(), getK8sAttributesRBACResourceName(o.owner), o.agentServiceAccountName, k8sAttributesRBACPolicyRules, string(v2alpha1.NodeAgentComponentName)); err != nil {
 			return err
 		}
 	}

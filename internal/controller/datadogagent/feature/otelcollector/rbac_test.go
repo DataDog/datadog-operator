@@ -8,12 +8,17 @@ package otelcollector
 import (
 	"testing"
 
+	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -125,5 +130,50 @@ func wantK8sAttributesRBAC(want bool) func(testing.TB, store.StoreClient) {
 			assert.Equal(t, constants.GetAgentServiceAccount("", &v2alpha1.DatadogAgentSpec{}), binding.Subjects[0].Name)
 		}
 		assert.Equal(t, name, binding.RoleRef.Name)
+	}
+}
+
+// Test_k8sAttributesRBAC_createRbacOverride checks that the k8s_attributes RBAC follows
+// spec.override.nodeAgent.createRbac, as the other RBAC of the node Agent does: the dependency overrides, applied after
+// the features, remove it when createRbac is false.
+func Test_k8sAttributesRBAC_createRbacOverride(t *testing.T) {
+	tests := []struct {
+		name       string
+		createRbac *bool
+		wantRole   bool
+	}{
+		{name: "createRbac not set", createRbac: nil, wantRole: true},
+		{name: "createRbac true", createRbac: ptr.To(true), wantRole: true},
+		{name: "createRbac false", createRbac: ptr.To(false), wantRole: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := testutils.NewDatadogAgentBuilder().
+				WithOTelCollectorEnabled(true).
+				WithOTelCollectorConfig().
+				Build()
+			configData := configWithK8sAttributes
+			dda.Spec.Features.OtelCollector.Conf.ConfigData = &configData
+			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {CreateRbac: tt.createRbac},
+			}
+
+			testScheme := runtime.NewScheme()
+			testScheme.AddKnownTypes(v2alpha1.GroupVersion, &v2alpha1.DatadogAgent{})
+			s := store.NewStore(dda, &store.StoreOptions{Scheme: testScheme})
+			managers := feature.NewResourceManagers(s)
+
+			f := buildOtelCollectorFeature(&feature.Options{Logger: logr.Discard()})
+			f.Configure(dda, &dda.Spec, nil)
+			assert.NoError(t, f.ManageDependencies(managers))
+			assert.Empty(t, override.Dependencies(logr.Discard(), managers, dda.GetObjectMeta(), &dda.Spec))
+
+			name := getK8sAttributesRBACResourceName(dda)
+			_, foundRole := s.Get(kubernetes.ClusterRolesKind, "", name)
+			_, foundBinding := s.Get(kubernetes.ClusterRoleBindingKind, "", name)
+			assert.Equal(t, tt.wantRole, foundRole, "ClusterRole %s", name)
+			assert.Equal(t, tt.wantRole, foundBinding, "ClusterRoleBinding %s", name)
+		})
 	}
 }
