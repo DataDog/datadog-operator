@@ -71,6 +71,8 @@ type otelCollectorFeature struct {
 
 	otelGatewayEnabled bool
 
+	agentServiceAccountName string
+
 	logger logr.Logger
 }
 
@@ -107,6 +109,7 @@ func (o *otelCollectorFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Da
 
 	o.owner = dda
 	o.spec = ddaSpec
+	o.agentServiceAccountName = constants.GetAgentServiceAccount(dda.GetName(), ddaSpec)
 	if ddaSpec.Features.OtelCollector.Conf != nil {
 		o.customConfig = ddaSpec.Features.OtelCollector.Conf
 	}
@@ -214,6 +217,14 @@ func (o *otelCollectorFeature) ManageDependencies(managers feature.ResourceManag
 
 	if configMap != nil {
 		if err := managers.Store().AddOrUpdate(kubernetes.ConfigMapKind, configMap); err != nil {
+			return err
+		}
+	}
+
+	// Grant the permissions of the k8s_attributes processor to the otel-agent container when the configuration
+	// declares it. A configuration in a user-provided ConfigMap can't be inspected here: its users grant them.
+	if o.customConfig.ConfigData != nil && configHasK8sAttributesProcessor(*o.customConfig.ConfigData) {
+		if err := managers.RBACManager().AddClusterPolicyRules(o.owner.GetNamespace(), getK8sAttributesRBACResourceName(o.owner), o.agentServiceAccountName, k8sAttributesRBACPolicyRules); err != nil {
 			return err
 		}
 	}
