@@ -7,7 +7,6 @@ package datadoggenericresource
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,15 +15,13 @@ import (
 	"strconv"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
-	ctrl "sigs.k8s.io/controller-runtime"
-
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
 
-const noSecretBackendMsg = "spec.jsonSpec contains ENC[] secret references but no secret backend is configured; sending them as is"
+// errNoSecretBackend blocks sending references as literal text, which would overwrite working values in Datadog.
+var errNoSecretBackend = fmt.Errorf("%w: no secret backend is configured", resolver.ErrUnresolved)
 
 // SecretResolver resolves ENC[] secret references in a resource's jsonSpec.
 type SecretResolver interface {
@@ -38,7 +35,7 @@ type payload struct {
 }
 
 // resolveSecrets returns the payload for instance, with a copy if references were resolved.
-func (r *Reconciler) resolveSecrets(ctx context.Context, instance *v1alpha1.DatadogGenericResource) (payload, error) {
+func (r *Reconciler) resolveSecrets(instance *v1alpha1.DatadogGenericResource) (payload, error) {
 	if r.secretResolver == nil {
 		return payload{instance: instance}, nil
 	}
@@ -47,8 +44,7 @@ func (r *Reconciler) resolveSecrets(ctx context.Context, instance *v1alpha1.Data
 		return payload{}, err
 	}
 	if res.NoBackend {
-		ctrl.LoggerFrom(ctx).Info(noSecretBackendMsg)
-		r.recorder.Event(instance, corev1.EventTypeWarning, "SecretBackendNotConfigured", noSecretBackendMsg)
+		return payload{}, errNoSecretBackend
 	}
 	if len(res.Values) == 0 {
 		return payload{instance: instance}, nil
@@ -56,6 +52,15 @@ func (r *Reconciler) resolveSecrets(ctx context.Context, instance *v1alpha1.Data
 	resolved := instance.DeepCopy()
 	resolved.Spec.JsonSpec = res.JSON
 	return payload{instance: resolved, secretValues: res.Values}, nil
+}
+
+// remoteDefinitionHash drops the hash for specs with references: it covers resolved values,
+// and skipping force syncs would keep changed secrets from reaching Datadog.
+func remoteDefinitionHash(instance *v1alpha1.DatadogGenericResource, hash string) string {
+	if resolver.HasReferences(instance.Spec.JsonSpec) {
+		return ""
+	}
+	return hash
 }
 
 // redactedError replaces err's message, keeping err in the chain for classification.

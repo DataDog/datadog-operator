@@ -284,15 +284,16 @@ func TestSecretsDeleteDoesNotResolve(t *testing.T) {
 	assert.Equal(t, calls, env.resolver.calls, "deletion must not resolve secrets")
 }
 
-func TestSecretsNoBackendSendsAsIs(t *testing.T) {
+func TestSecretsNoBackendRefused(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
 	env.resolver.noBackend = true
 
-	env.reconcile(t)
-	assert.Equal(t, 1, mockCreateCalls)
-	assert.Equal(t, specWithRef, mockLastJSONSpec, "references are sent as is, as before")
-	assert.Equal(t, datadoghqv1alpha1.DatadogSyncStatusOK, env.get(t).Status.SyncStatus)
-	assert.Contains(t, <-env.recorder.Events, "Warning SecretBackendNotConfigured")
+	result := env.reconcile(t)
+	assert.Zero(t, mockCreateCalls, "references must not be sent as literal text")
+	assert.Equal(t, defaultRequeuePeriod, result.RequeueAfter)
+	obj := env.get(t)
+	assert.Equal(t, datadoghqv1alpha1.DatadogSyncStatusCreateError, obj.Status.SyncStatus)
+	assert.Equal(t, "unable to resolve secret references: no secret backend is configured", errorMessage(obj))
 }
 
 func TestSecretsLocalErrorRedacted(t *testing.T) {
@@ -388,4 +389,29 @@ func TestSecretsFreshnessCheckedAfterResolution(t *testing.T) {
 	assert.Zero(t, mockCreateCalls)
 	assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
 	assert.Equal(t, "already-created", env.get(t).Status.Id)
+}
+
+func TestSecretsForceSyncResolutionFailure(t *testing.T) {
+	env := newSecretsTestEnv(t, specWithRef)
+	env.reconcile(t)
+
+	obj := env.get(t)
+	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod).Truncate(time.Second))
+	obj.Status.LastForceSyncTime = &stale
+	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	env.resolver.err = errUnresolved
+
+	result := env.reconcile(t)
+	assert.Zero(t, mockUpdateCalls, "nothing is sent while the secret can't be resolved")
+	assert.Equal(t, defaultRequeuePeriod, result.RequeueAfter)
+	obj = env.get(t)
+	assert.True(t, stale.Equal(obj.Status.LastForceSyncTime), "the force sync stays due, so it's retried")
+	assert.Contains(t, errorMessage(obj), unresolvedMsg)
+
+	env.resolver.err = nil
+	env.reconcile(t)
+	assert.Equal(t, 1, mockUpdateCalls)
+	assert.JSONEq(t, specResolved, mockLastJSONSpec)
+	assert.True(t, env.get(t).Status.LastForceSyncTime.After(stale.Time))
+	env.assertNoSecretValue(t)
 }
