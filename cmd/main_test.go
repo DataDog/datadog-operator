@@ -213,9 +213,8 @@ func TestNewGenericResourceSecretResolver(t *testing.T) {
 	require.ErrorIs(t, err, resolver.ErrUnresolved)
 	require.Empty(t, res.JSON)
 
-	res, err = newGenericResourceSecretResolver(&options{datadogGenericResourceEnabled: true}, nil).ResolveJSON(`{"v": "ENC[a]"}`)
-	require.NoError(t, err)
-	require.True(t, res.NoBackend)
+	_, err = newGenericResourceSecretResolver(&options{datadogGenericResourceEnabled: true}, nil).ResolveJSON(`{"v": "ENC[a]"}`)
+	require.EqualError(t, err, "unable to resolve secret references: no secret backend is configured")
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {

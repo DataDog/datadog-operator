@@ -55,7 +55,6 @@ func apiError(code int, body string) error {
 // fakeSecretResolver replaces secretRef with value, or fails with err.
 type fakeSecretResolver struct {
 	err       error
-	noBackend bool
 	value     string
 	calls     int
 	onResolve func()
@@ -68,9 +67,6 @@ func (f *fakeSecretResolver) ResolveJSON(spec string) (resolver.Result, error) {
 	}
 	if !strings.Contains(spec, "ENC[") {
 		return resolver.Result{JSON: spec}, nil
-	}
-	if f.noBackend {
-		return resolver.Result{JSON: spec, NoBackend: true}, nil
 	}
 	if f.err != nil {
 		return resolver.Result{}, f.err
@@ -286,7 +282,7 @@ func TestSecretsDeleteDoesNotResolve(t *testing.T) {
 
 func TestSecretsNoBackendRefused(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
-	env.resolver.noBackend = true
+	env.r.secretResolver = resolver.New(nil, false, nil)
 
 	result := env.reconcile(t)
 	assert.Zero(t, mockCreateCalls, "references must not be sent as literal text")

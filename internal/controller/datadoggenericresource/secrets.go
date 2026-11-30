@@ -20,9 +20,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
 
-// errNoSecretBackend blocks sending references as literal text, which would overwrite working values in Datadog.
-var errNoSecretBackend = fmt.Errorf("%w: no secret backend is configured", resolver.ErrUnresolved)
-
 // SecretResolver resolves ENC[] secret references in a resource's jsonSpec.
 type SecretResolver interface {
 	ResolveJSON(jsonSpec string) (resolver.Result, error)
@@ -42,9 +39,6 @@ func (r *Reconciler) resolveSecrets(instance *v1alpha1.DatadogGenericResource) (
 	res, err := r.secretResolver.ResolveJSON(instance.Spec.JsonSpec)
 	if err != nil {
 		return payload{}, err
-	}
-	if res.NoBackend {
-		return payload{}, errNoSecretBackend
 	}
 	if len(res.Values) == 0 {
 		return payload{instance: instance}, nil
