@@ -103,7 +103,6 @@ func TestResolveJSON(t *testing.T) {
 	out := res.JSON
 	assert.JSONEq(t, want, out)
 	assert.ElementsMatch(t, []string{dummyCert, dummyKey, "DUMMYPASSWORD"}, res.Values)
-	assert.False(t, res.NoBackend)
 	assert.Contains(t, out, `"big":12345678901234567890`, "large integers must keep their digits")
 	assert.Contains(t, out, `"huge":123456789012345678901234567890`)
 	assert.Contains(t, out, `"html":"<a & b>"`, "no HTML escaping")
@@ -177,8 +176,9 @@ func TestResolveJSONNoBackend(t *testing.T) {
 	r := New(b, false, nil)
 	in := `{"v": "ENC[prod/password]"}`
 	res, err := r.ResolveJSON(in)
-	require.NoError(t, err)
-	assert.Equal(t, Result{JSON: in, NoBackend: true}, res, "references are left as is")
+	require.ErrorIs(t, err, ErrUnresolved)
+	assert.EqualError(t, err, "unable to resolve secret references: no secret backend is configured")
+	assert.Equal(t, Result{}, res, "references must not be sent as literal text")
 
 	in = `{"v": "plain"}`
 	res, err = r.ResolveJSON(in)

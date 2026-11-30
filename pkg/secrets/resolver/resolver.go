@@ -34,11 +34,9 @@ type Result struct {
 	JSON string
 	// Values are the resolved secret values, for redaction.
 	Values []string
-	// NoBackend is set when references were left as is because no backend is configured.
-	NoBackend bool
 }
 
-// New returns a Resolver using backend; configErr blocks references if a backend is configured.
+// New returns a Resolver using backend. References fail if no backend is configured or configErr is set.
 func New(backend secrets.Decryptor, configured bool, configErr error) *Resolver {
 	return &Resolver{backend: backend, configured: configured, configErr: configErr}
 }
@@ -61,9 +59,9 @@ func (r *Resolver) ResolveJSON(jsonSpec string) (Result, error) {
 	if len(handles) == 0 {
 		return unchanged, nil
 	}
+	// Sending references as literal text would overwrite working values in Datadog.
 	if !r.configured {
-		unchanged.NoBackend = true
-		return unchanged, nil
+		return Result{}, fmt.Errorf("%w: no secret backend is configured", ErrUnresolved)
 	}
 	if r.configErr != nil {
 		return Result{}, fmt.Errorf("%w: invalid secret backend configuration", ErrUnresolved)
