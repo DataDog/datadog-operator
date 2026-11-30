@@ -67,6 +67,7 @@ const (
 	featureEnabledFormat        = "%s.%s.feature.enabled"
 	customResourceFormat        = "%s.%s.custom_resource.count"
 	defaultbaseURL              = "https://api.datadoghq.com"
+	defaultEventsURL            = "https://event-management-intake.datadoghq.com"
 	urlPrefix                   = "https://api."
 	eventsURLPrefix             = "https://event-management-intake."
 	// Limit enforced by the v2 events intake on changed_resource.name
@@ -169,6 +170,7 @@ type metricsForwarder struct {
 	decryptor           secrets.Decryptor
 	creds               sync.Map
 	baseURL             string
+	eventsURL           string
 	status              *ConditionCommon
 	credsManager        *config.CredentialManager
 	sync.RWMutex
@@ -195,6 +197,7 @@ func newMetricsForwarder(k8sClient client.Client, decryptor secrets.Decryptor, o
 		decryptor:           decryptor,
 		creds:               sync.Map{},
 		baseURL:             defaultbaseURL,
+		eventsURL:           defaultEventsURL,
 		logger:              logger,
 		credsManager:        credsManager,
 		EnabledFeatures:     make(map[string][]string),
@@ -360,14 +363,15 @@ func (mf *metricsForwarder) setupFromOperator() bool {
 	mf.apiKey = creds.APIKey
 
 	// base URL
-	mf.baseURL = defaultbaseURL
+	mf.baseURL, mf.eventsURL = defaultbaseURL, defaultEventsURL
 
-	if os.Getenv(constants.DDddURL) != "" {
-		mf.baseURL = os.Getenv(constants.DDddURL)
-	} else if os.Getenv(constants.DDURL) != "" {
-		mf.baseURL = os.Getenv(constants.DDURL)
+	if u := os.Getenv(constants.DDddURL); u != "" {
+		mf.baseURL, mf.eventsURL = u, u
+	} else if u := os.Getenv(constants.DDURL); u != "" {
+		mf.baseURL, mf.eventsURL = u, u
 	} else if site := os.Getenv(constants.DDSite); site != "" {
 		mf.baseURL = urlPrefix + strings.TrimSpace(site)
+		mf.eventsURL = eventsURLPrefix + strings.TrimSpace(site)
 	}
 
 	// cluster name
@@ -378,6 +382,7 @@ func (mf *metricsForwarder) setupFromOperator() bool {
 func (mf *metricsForwarder) setupFromDDA(dda *v2alpha1.DatadogAgent, credsSetFromOperator bool) error {
 	if !credsSetFromOperator {
 		mf.baseURL = getbaseURL(&dda.Spec)
+		mf.eventsURL = getEventsURL(&dda.Spec)
 
 		// set apiKey
 		apiKey, err := mf.getCredentialsFromDDA(dda)
@@ -404,6 +409,7 @@ func (mf *metricsForwarder) setupFromDDA(dda *v2alpha1.DatadogAgent, credsSetFro
 func (mf *metricsForwarder) setupFromDDAI(ddai *v1alpha1.DatadogAgentInternal, credsSetFromOperator bool) error {
 	if !credsSetFromOperator {
 		mf.baseURL = getbaseURL(&ddai.Spec)
+		mf.eventsURL = getEventsURL(&ddai.Spec)
 
 		// set apiKey
 		apiKey, err := mf.getCredentialsFromDDAI(ddai)
@@ -894,7 +900,7 @@ func (mf *metricsForwarder) forwardEvent(event Event) error {
 
 // delegatedSendEvent is separated from forwardEvent to facilitate mocking the Datadog API
 func (mf *metricsForwarder) delegatedSendEvent(eventTitle string, eventType EventType) error {
-	ctx := mf.generateDatadogContextForURL(getEventsURL(mf.baseURL))
+	ctx := mf.generateDatadogContextForURL(mf.eventsURL)
 	_, _, err := mf.datadogEventsAPI.CreateEvent(ctx, mf.newEventRequest(eventTitle, eventType))
 	return err
 }
@@ -970,13 +976,15 @@ func getbaseURL(dda *v2alpha1.DatadogAgentSpec) string {
 	return defaultbaseURL
 }
 
-// getEventsURL returns the v2 events intake URL, which is served from a different host than the rest of the API.
-// Custom endpoints that don't follow the https://api.<site> convention (e.g. proxies) are used as-is.
-func getEventsURL(baseURL string) string {
-	if site, ok := strings.CutPrefix(baseURL, urlPrefix); ok {
-		return eventsURLPrefix + strings.TrimSuffix(site, "/")
+// getEventsURL mirrors getbaseURL: v2 events are served from their own intake host, but an explicit
+// endpoint URL (e.g. a proxy) is used as-is.
+func getEventsURL(dda *v2alpha1.DatadogAgentSpec) string {
+	if dda.Global != nil && dda.Global.Endpoint != nil && dda.Global.Endpoint.URL != nil {
+		return *dda.Global.Endpoint.URL
+	} else if dda.Global != nil && dda.Global.Site != nil && *dda.Global.Site != "" {
+		return eventsURLPrefix + *dda.Global.Site
 	}
-	return baseURL
+	return defaultEventsURL
 }
 
 // setEnabledFeatures updates the list of enabled features for a namespaced object

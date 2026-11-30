@@ -1351,18 +1351,86 @@ func Test_getbaseURL(t *testing.T) {
 
 func Test_getEventsURL(t *testing.T) {
 	tests := []struct {
-		baseURL string
-		want    string
+		name   string
+		global *v2alpha1.GlobalConfig
+		want   string
 	}{
-		{baseURL: "https://api.datadoghq.com", want: "https://event-management-intake.datadoghq.com"},
-		{baseURL: "https://api.datadoghq.eu/", want: "https://event-management-intake.datadoghq.eu"},
-		{baseURL: "https://api.us3.datadoghq.com", want: "https://event-management-intake.us3.datadoghq.com"},
-		{baseURL: "https://api.ddog-gov.com", want: "https://event-management-intake.ddog-gov.com"},
-		{baseURL: "https://proxy.example.com", want: "https://proxy.example.com"},
+		{
+			name: "default",
+			want: "https://event-management-intake.datadoghq.com",
+		},
+		{
+			name:   "site",
+			global: &v2alpha1.GlobalConfig{Site: ptr.To("datadoghq.eu")},
+			want:   "https://event-management-intake.datadoghq.eu",
+		},
+		{
+			name:   "endpoint URL is used as-is",
+			global: &v2alpha1.GlobalConfig{Endpoint: &v2alpha1.Endpoint{URL: ptr.To("https://api.proxy.example.com")}},
+			want:   "https://api.proxy.example.com",
+		},
+		{
+			name: "endpoint URL takes precedence over site",
+			global: &v2alpha1.GlobalConfig{
+				Site:     ptr.To("datadoghq.eu"),
+				Endpoint: &v2alpha1.Endpoint{URL: ptr.To("https://api.proxy.example.com")},
+			},
+			want: "https://api.proxy.example.com",
+		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.baseURL, func(t *testing.T) {
-			assert.Equal(t, tt.want, getEventsURL(tt.baseURL))
+		t.Run(tt.name, func(t *testing.T) {
+			dda := testutils.NewDatadogAgent("foo", "bar", tt.global)
+			assert.Equal(t, tt.want, getEventsURL(&dda.Spec))
+		})
+	}
+}
+
+func Test_setupFromOperator_eventsURL(t *testing.T) {
+	tests := []struct {
+		name          string
+		env           map[string]string
+		wantBaseURL   string
+		wantEventsURL string
+	}{
+		{
+			name:          "default",
+			wantBaseURL:   defaultbaseURL,
+			wantEventsURL: defaultEventsURL,
+		},
+		{
+			name:          "DD_SITE",
+			env:           map[string]string{constants.DDSite: "datadoghq.eu"},
+			wantBaseURL:   "https://api.datadoghq.eu",
+			wantEventsURL: "https://event-management-intake.datadoghq.eu",
+		},
+		{
+			name:          "DD_URL is used as-is",
+			env:           map[string]string{constants.DDURL: "https://api.proxy.example.com", constants.DDSite: "datadoghq.eu"},
+			wantBaseURL:   "https://api.proxy.example.com",
+			wantEventsURL: "https://api.proxy.example.com",
+		},
+		{
+			name:          "DD_DD_URL is used as-is",
+			env:           map[string]string{constants.DDddURL: "https://api.proxy.example.com"},
+			wantBaseURL:   "https://api.proxy.example.com",
+			wantEventsURL: "https://api.proxy.example.com",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, k := range []string{constants.DDddURL, constants.DDURL, constants.DDSite} {
+				t.Setenv(k, "")
+			}
+			t.Setenv(constants.DDAPIKey, "api-key")
+			t.Setenv(constants.DDAppKey, "app-key")
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			mf := &metricsForwarder{credsManager: config.NewCredentialManager(fake.NewFakeClient())}
+			assert.True(t, mf.setupFromOperator())
+			assert.Equal(t, tt.wantBaseURL, mf.baseURL)
+			assert.Equal(t, tt.wantEventsURL, mf.eventsURL)
 		})
 	}
 }
@@ -1390,7 +1458,7 @@ func Test_delegatedSendEvent(t *testing.T) {
 		id:                  "DatadogAgent/datadog/" + strings.Repeat("a", 200),
 		monitoredObjectKind: datadogAgentKind,
 		apiKey:              "api-key",
-		baseURL:             "https://api.datadoghq.eu",
+		eventsURL:           "https://event-management-intake.datadoghq.eu",
 		globalTags:          []string{"cluster_name:foo"},
 		tags:                []string{"cr_namespace:datadog"},
 		datadogEventsAPI:    datadogV2.NewEventsApi(datadogapi.NewAPIClient(cfg)),
