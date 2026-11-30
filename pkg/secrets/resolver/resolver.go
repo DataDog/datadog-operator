@@ -85,8 +85,8 @@ func (r *Resolver) ResolveJSON(jsonSpec string) (Result, error) {
 	return res, nil
 }
 
-// fetch resolves all handles in one backend run. If a handle fails, each is retried alone so the
-// error names only the failing ones. Backend error text is dropped: it isn't guaranteed value-free.
+// fetch resolves all handles in one backend run. If one of several handles fails, each is retried
+// alone so the error names only the failing ones. Backend error text is dropped: it isn't guaranteed value-free.
 func (r *Resolver) fetch(handles []string) (map[string]string, error) {
 	values, err := r.decrypt(handles)
 	if err == nil {
@@ -96,15 +96,16 @@ func (r *Resolver) fetch(handles []string) (map[string]string, error) {
 		// The run itself failed (exec, timeout, output); retrying each handle would only repeat it.
 		return nil, fmt.Errorf("%w: secret backend failed", ErrUnresolved)
 	}
-	var left []string
-	for _, h := range handles {
-		if _, err := r.decrypt([]string{h}); err != nil {
-			left = append(left, h)
+	left := handles
+	if len(handles) > 1 {
+		left = slices.DeleteFunc(slices.Clone(handles), func(h string) bool {
+			_, err := r.decrypt([]string{h})
+			return err == nil
+		})
+		if len(left) == 0 {
+			// Each resolved alone but not together; can't tell which one is at fault.
+			left = handles
 		}
-	}
-	if len(left) == 0 {
-		// Each resolved alone but not together; can't tell which one is at fault.
-		left = handles
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnresolved, strings.Join(left, ", "))
 }

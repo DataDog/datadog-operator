@@ -236,6 +236,11 @@ func TestResolveJSONRetriesHandlesAlone(t *testing.T) {
 		{"ENC[ns/bad;x]"},
 		{"ENC[prod/password]"},
 	}, b.runs, "a failed batch is retried per handle")
+
+	r, b = newTestResolver()
+	_, err = r.ResolveJSON(`{"bad": "ENC[ns/bad;x]"}`)
+	assert.EqualError(t, err, "unable to resolve secret references: ns/bad;x")
+	assert.Len(t, b.runs, 1, "a single handle isn't retried")
 }
 
 // brokenBackend fails every run like a crashed or timed out backend.
