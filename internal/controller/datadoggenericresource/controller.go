@@ -243,7 +243,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 
 		// Resolve once, before the hash is recorded, so a failed resolution is retried.
 		var sent payload
-		sent, err = r.resolveSecrets(ctx, instance)
+		sent, err = r.resolveSecrets(instance)
 		if err != nil {
 			logger.Error(err, "error resolving secret references", "generic resource Id", instance.Status.Id)
 			syncStatus := v1alpha1.DatadogSyncStatusUpdateError
@@ -345,7 +345,7 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	status.LastForceSyncTime = &now
-	status.RemoteDefinitionHash = remoteHash
+	status.RemoteDefinitionHash = remoteDefinitionHash(instance, remoteHash)
 
 	logger.Info("Updated DatadogGenericResource", "Generic Resource Id", instance.Status.Id)
 	return nil
@@ -386,9 +386,7 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 	status.Creator = result.Creator
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	status.CurrentHash = hash
-	status.RemoteDefinitionHash = result.RemoteDefinitionHash
-	// Write responses carry no ETag; the next read records one.
-	status.Etag = ""
+	status.RemoteDefinitionHash = remoteDefinitionHash(instance, result.RemoteDefinitionHash)
 
 	event := buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent)
 	r.recordEvent(instance, event)
