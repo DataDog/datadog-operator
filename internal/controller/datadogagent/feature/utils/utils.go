@@ -241,7 +241,7 @@ func EnableConfigSyncForDirectSend(managers feature.PodTemplateManagers, ddaSpec
 // annotation fallback. Remediation requires an enabled Cluster Agent Private Action Runner.
 func IsKubernetesRemediationEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) bool {
 	enabled := HasFeatureEnableAnnotation(dda, ClusterAgentPrivateActionRunnerK8sRemediationEnabled)
-	if ddaSpec.Features != nil && ddaSpec.Features.PrivateActionRunner != nil {
+	if ddaSpec != nil && ddaSpec.Features != nil && ddaSpec.Features.PrivateActionRunner != nil {
 		par := ddaSpec.Features.PrivateActionRunner
 		if par.KubernetesRemediationsEnabled != nil {
 			enabled = *par.KubernetesRemediationsEnabled
