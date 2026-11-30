@@ -179,39 +179,7 @@ Further example manifests are provided [in the supported resources table](#suppo
 
 ## Secret references
 
-Use `ENC[<handle>]` in `jsonSpec` string values to reference secrets. Configure the [Operator secret backend](../secret_management.md#use-the-secret-backend) first; see [resource secret references](../secret_management.md#secret-references-in-resources) for matching and failure behavior.
-
-Example: with the Operator configured with `-secretBackendType=k8s.secrets`, a Synthetic API test can use a client certificate stored in the Secret `client-cert` in namespace `secrets-ns`. The Operator service account needs `get` access to this Secret:
-```yaml
-apiVersion: datadoghq.com/v1alpha1
-kind: DatadogGenericResource
-metadata:
-  name: api-test-client-cert
-spec:
-  type: synthetics_api_test
-  jsonSpec: |-
-    {
-      "config": {
-        "request": {
-          "method": "GET",
-          "url": "https://example.com",
-          "certificate": {
-            "cert": {"content": "ENC[secrets-ns/client-cert;tls.crt]", "filename": "tls.crt"},
-            "key": {"content": "ENC[secrets-ns/client-cert;tls.key]", "filename": "tls.key"}
-          }
-        },
-        "assertions": [{"type": "statusCode", "operator": "is", "target": 200}]
-      },
-      "locations": ["aws:us-east-1"],
-      "message": "Client certificate test",
-      "name": "Example API test with a client certificate",
-      "options": {"tick_every": 900},
-      "subtype": "http",
-      "type": "api"
-    }
-```
-
-Secret values are fetched on each create, update, and [force sync](#controller-tuning). A changed secret reaches Datadog at the next force sync, including for `monitor` resources. Deleting a `DatadogGenericResource` does not require resolving its payload references.
+String values in `spec.jsonSpec` support [secret references](../secret_management.md#secret-references-in-resources). See the [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml) for a Synthetics API test using a Kubernetes Secret. Secret changes are applied at the next [force sync](#controller-tuning).
 
 ## Controller tuning
 
@@ -246,11 +214,9 @@ kubectl get datadoggenericresource    # shows state and last state sync columns
 kubectl wait --for=condition=StateSynced datadoggenericresource/<name>
 ```
 
-The controller requeues every `DatadogGenericResource` roughly every 60 seconds by default. This interval is controlled by `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` or the `--datadogGenericResourceRequeuePeriod` manager flag, with the CLI flag taking precedence when both are set. For `monitor` and `slo` resources, these idle requeues refresh `state`. For resource types without live state, the state fields remain empty. Status polling requeues have lower priority than normal create, update, and delete work, so Datadog-side state updates may be delayed when the controller queue is busy. This keeps management operations ahead of background state polling, but means `.status.state` is eventually consistent rather than immediate.
+Idle requeues refresh `state` for `monitor` and `slo` resources at the [configured requeue interval](#controller-tuning). The CLI flag takes precedence over the environment variable. For other resource types, the state fields remain empty. Status polling requeues have lower priority than normal create, update, and delete work, so Datadog-side state updates may be delayed when the controller queue is busy. This keeps management operations ahead of background state polling, but means `.status.state` is eventually consistent rather than immediate.
 
 Failures are visible only through the `StateSynced` condition. They do not break the reconcile loop and the last-known `state` is retained until a subsequent refresh succeeds.
-
-This information is currently surfaced for `monitor` and `slo` resources. Resource types that do not expose live Datadog-side state (e.g., `dashboard`, `notebook`) leave these fields empty.
 
 ## Comparison with existing CRDs
 
