@@ -393,7 +393,11 @@ func run(opts *options) error {
 	// Dispatch CLI flags to each package
 	secretBackendErr := configureSecretBackend(opts)
 	if secretBackendErr != nil {
-		setupLog.Error(secretBackendErr, "Invalid -secretBackendConfig JSON, secret backend disabled; DatadogGenericResource secret references will fail")
+		msg := "Invalid -secretBackendConfig JSON, secret backend disabled"
+		if opts.datadogGenericResourceEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretBackendErr, msg)
 	}
 
 	renewDeadline := opts.leaderElectionLeaseDuration / 2
@@ -563,7 +567,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
-		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts, secretBackendErr),
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, secretBackendConfigured, secretBackendErr),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -645,12 +649,11 @@ func configureSecretBackend(opts *options) error {
 	return nil
 }
 
-// newGenericResourceSecretResolver builds the DGR resolver on the configured secret backend; nil if the controller is disabled.
-func newGenericResourceSecretResolver(opts *options, configErr error) ddgr.SecretResolver {
-	if !opts.datadogGenericResourceEnabled {
+// newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
+func newGenericResourceSecretResolver(enabled, configured bool, configErr error) ddgr.SecretResolver {
+	if !enabled {
 		return nil
 	}
-	configured := opts.secretBackendCommand != "" || opts.secretBackendType != ""
 	return resolver.New(secrets.NewSecretBackend(), configured, configErr)
 }
 

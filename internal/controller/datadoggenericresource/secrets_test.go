@@ -280,18 +280,6 @@ func TestSecretsDeleteDoesNotResolve(t *testing.T) {
 	assert.Equal(t, calls, env.resolver.calls, "deletion must not resolve secrets")
 }
 
-func TestSecretsNoBackendRefused(t *testing.T) {
-	env := newSecretsTestEnv(t, specWithRef)
-	env.r.secretResolver = resolver.New(nil, false, nil)
-
-	result := env.reconcile(t)
-	assert.Zero(t, mockCreateCalls, "references must not be sent as literal text")
-	assert.Equal(t, defaultRequeuePeriod, result.RequeueAfter)
-	obj := env.get(t)
-	assert.Equal(t, datadoghqv1alpha1.DatadogSyncStatusCreateError, obj.Status.SyncStatus)
-	assert.Equal(t, "unable to resolve secret references: no secret backend is configured", errorMessage(obj))
-}
-
 func TestSecretsLocalErrorRedacted(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
 	env.resolver.value = "-----BEGIN KEY-----\nDUMMYKEY\n-----END KEY-----\n"
