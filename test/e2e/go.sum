@@ -28,8 +28,8 @@ github.com/DataDog/datadog-agent/pkg/obfuscate v0.82.3 h1:dNlAQ881EK9au4mP5osixO
 github.com/DataDog/datadog-agent/pkg/obfuscate v0.82.3/go.mod h1:pW+H9lCruFxEq4JrxTKvatD+7hIsEXNd8InZyBmVYco=
 github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.82.3 h1:9c1VWB0vzU09SFRIPkoTYZhKngjTMVUrPUglj/Trz2w=
 github.com/DataDog/datadog-agent/pkg/opentelemetry-mapping-go/otlp/attributes v0.82.3/go.mod h1:wAxwcN1wzCUjnQYdb1iNk2SwIqgjnYNhkWPXFpniBS8=
-github.com/DataDog/datadog-agent/pkg/proto v0.84.0-devel.0.20261130134735-ee5e775c07f9 h1:wq+6nz19M5rO6HIBNo/h1RUR4AfONqbv1NCY5LBfqvU=
-github.com/DataDog/datadog-agent/pkg/proto v0.84.0-devel.0.20261130134735-ee5e775c07f9/go.mod h1:TKgZ04AAEfQU4gohqMX95LhgLI1yUU4uLz+vNN0Zw/Q=
+github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261130134735-ee5e775c07f9 h1:45M5B2xqUAuObiajibnKU8GzAF6Yt5THUKnC21a4jy0=
+github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261130134735-ee5e775c07f9/go.mod h1:TKgZ04AAEfQU4gohqMX95LhgLI1yUU4uLz+vNN0Zw/Q=
 github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.83.2 h1:vICPM+z26DPms8IE2e/QF8SC66YUeJ2jx6YMcHd/j6I=
 github.com/DataDog/datadog-agent/pkg/remoteconfig/state v0.83.2/go.mod h1:r4ltQusfHsfr0dkqlp+ipP12vqlTSrTIO3TY+0zaTZ4=
 github.com/DataDog/datadog-agent/pkg/tagger/types v0.82.0-rc.4 h1:00w2AU0FOYYv+ht8LhEMrnvW6I7yCSbruX3zM7tOF6g=
@@ -50,10 +50,10 @@ github.com/DataDog/datadog-agent/pkg/util/scrubber v0.84.0-devel.0.2026102822492
 github.com/DataDog/datadog-agent/pkg/util/scrubber v0.84.0-devel.0.20261028224924-1c255663adbd/go.mod h1:Nume47ZsoaihkG0SnnyjpfW0flfMWD1Z65byytnSBwo=
 github.com/DataDog/datadog-agent/pkg/version v0.84.0-devel.0.20261028224924-1c255663adbd h1:imne6cbeqL1XzTz14ldPH+jd053c4pBk9+W+5z3xHfY=
 github.com/DataDog/datadog-agent/pkg/version v0.84.0-devel.0.20261028224924-1c255663adbd/go.mod h1:yHHXTJLDxItCSAmL+ctnCVJ4vCYXGM34ZaNduQkPnsQ=
-github.com/DataDog/datadog-agent/test/e2e-framework v0.84.0-devel.0.20261130134735-ee5e775c07f9 h1:gznJH21KG4DJCJBagkJrPVLf2pNUaHaGNdqNQv3uxV4=
-github.com/DataDog/datadog-agent/test/e2e-framework v0.84.0-devel.0.20261130134735-ee5e775c07f9/go.mod h1:5lVPzWUlU3fgurtJvr0jtv++QzxG5TOmzVk7jc5Aitc=
-github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20261130134735-ee5e775c07f9 h1:lZ4eBHm8Hdjd53RD/45prqTlPqVUnA1jQBKmd7x/cKs=
-github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20261130134735-ee5e775c07f9/go.mod h1:svNNmzsKGmOMCI8Vnm/LKzaMEuMyThk0A9+gpQkw6ug=
+github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261130134735-ee5e775c07f9 h1:nW7LIMSemUMl5JQwKGVf5rtrJb1lWfLpU+39PP/KaVc=
+github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261130134735-ee5e775c07f9/go.mod h1:5lVPzWUlU3fgurtJvr0jtv++QzxG5TOmzVk7jc5Aitc=
+github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261130134735-ee5e775c07f9 h1:yCGxwUvqvOzE7s2MOAdmjzXXck8vBM49e2dbLCWkVtQ=
+github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261130134735-ee5e775c07f9/go.mod h1:svNNmzsKGmOMCI8Vnm/LKzaMEuMyThk0A9+gpQkw6ug=
 github.com/DataDog/datadog-api-client-go/v2 v2.67.0 h1:fNIlvUjfCEL/wFrtXioCT+ah/o04M7475klcF97bZj0=
 github.com/DataDog/datadog-api-client-go/v2 v2.67.0/go.mod h1:d3tOEgUd2kfsr9uuHQdY+nXrWp4uikgTgVCPdKNK30U=
 github.com/DataDog/datadog-go/v5 v5.9.1 h1:jOxw/TaxGWok8RIxbpqn2p3RzSnQr/m3Q6TgaHqqOU0=

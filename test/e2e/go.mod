@@ -3,8 +3,8 @@ module github.com/DataDog/datadog-operator/test/e2e
 go 1.26.11
 
 require (
-	github.com/DataDog/datadog-agent/test/e2e-framework v0.84.0-devel.0.20261130134735-ee5e775c07f9
-	github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20261130134735-ee5e775c07f9
+	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261130134735-ee5e775c07f9
+	github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20260825182512-689caf9a350d
 	github.com/DataDog/datadog-api-client-go/v2 v2.67.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.21
@@ -99,7 +99,7 @@ require (
 	github.com/DataDog/datadog-agent/pkg/metrics v0.82.0-rc.4 // indirect
 	github.com/DataDog/datadog-agent/pkg/network/payload v0.82.0-rc.4 // indirect
 	github.com/DataDog/datadog-agent/pkg/networkpath/payload v0.82.0-rc.4 // indirect
-	github.com/DataDog/datadog-agent/pkg/proto v0.84.0-devel.0.20261130134735-ee5e775c07f9 // indirect
+	github.com/DataDog/datadog-agent/pkg/proto v0.83.2 // indirect
 	github.com/DataDog/datadog-agent/pkg/tagger/types v0.82.0-rc.4 // indirect
 	github.com/DataDog/datadog-agent/pkg/util/option v0.84.0-devel.0.20261028224924-1c255663adbd // indirect
 	github.com/DataDog/datadog-agent/pkg/util/pointer v0.84.0-devel.0.20261028224924-1c255663adbd // indirect
@@ -353,6 +353,11 @@ require (
 )
 
 replace (
+	// TODO: drop once DataDog/datadog-agent#61631 is merged and test/e2e-framework is re-pinned. The
+	// e2e-framework commit needs test/fakeintake and pkg/proto from the same commit, and the module
+	// requirements otherwise select older versions.
+	github.com/DataDog/datadog-agent/pkg/proto => github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261130134735-ee5e775c07f9
+	github.com/DataDog/datadog-agent/test/fakeintake => github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261130134735-ee5e775c07f9
 	github.com/DataDog/datadog-operator => ../..
 	github.com/DataDog/datadog-operator/api => ../../api
 )
