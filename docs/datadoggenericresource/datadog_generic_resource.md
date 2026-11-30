@@ -179,9 +179,9 @@ Further example manifests are provided [in the supported resources table](#suppo
 
 ## Secret references
 
-String values in `jsonSpec` can reference secrets with `ENC[<handle>]`. The Operator resolves them with its secret backend before it creates or updates the resource in Datadog. The `DatadogGenericResource` keeps only the references.
+Use `ENC[<handle>]` in `jsonSpec` string values to reference secrets. Configure the [Operator secret backend](../secret_management.md#use-the-secret-backend) first; see [resource secret references](../secret_management.md#secret-references-in-resources) for matching and failure behavior.
 
-Example: a Synthetic API test that uses a client certificate stored in the Kubernetes Secret `client-cert`:
+Example: with the Operator configured with `-secretBackendType=k8s.secrets`, a Synthetic API test can use a client certificate stored in the Secret `client-cert` in namespace `secrets-ns`. The Operator service account needs `get` access to this Secret:
 ```yaml
 apiVersion: datadoghq.com/v1alpha1
 kind: DatadogGenericResource
@@ -211,36 +211,7 @@ spec:
     }
 ```
 
-### Configure the secret backend
-
-References use the Operator's secret backend flags, the same ones used for the Operator's own credentials:
-
-| Flag | Description |
-| --- | --- |
-| `-secretBackendType` | Built-in backend, such as `k8s.secrets` or `aws.secrets`. |
-| `-secretBackendConfig` | JSON configuration for the built-in backend, for example `{"aws_session":{"aws_region":"us-east-1"}}`. |
-| `-secretBackendCommand`, `-secretBackendArgs` | Custom backend command and its arguments. Takes precedence over `-secretBackendType`. With Helm, set `secretBackend.command` and `secretBackend.arguments`. |
-
-Handle format by backend:
-
-| Backend | Handle | Example |
-| --- | --- | --- |
-| `k8s.secrets` | `<namespace>/<secret-name>;<key>` | `ENC[secrets-ns/client-cert;tls.key]` |
-| `aws.secrets` | `<secret-id>;<json-key>`, where the secret ID is a name or an ARN | `ENC[my-secrets;apiKey]` |
-| `/readsecret.sh` with a mounted directory | File name in the directory | `ENC[tls.key]` |
-
-With `k8s.secrets`, the Operator's service account needs `get` access to the referenced Secrets.
-
-**Note**: Any user who can create a `DatadogGenericResource` can reference any secret that the backend can read.
-
-### Behavior
-
-* Only whole string values are resolved. `"ENC[<handle>]"` is resolved; `"token ENC[<handle>]"` and object keys are sent as is.
-* If a reference can't be resolved, nothing is sent to Datadog. The `Error` condition names the failing handle, and the Operator retries after the requeue period (60 seconds by default).
-* Deleting a `DatadogGenericResource` doesn't require its secrets.
-* If no backend is configured, references are sent as literal strings and the Operator records a `SecretBackendNotConfigured` Warning event.
-* Resolved values don't appear in the resource, its status, events, or Operator logs. For resources with references, Datadog API error responses are left out of the status.
-* Values aren't cached: they are fetched each time the resource is created or updated in Datadog, including the periodic force sync (`DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD`, 60 minutes by default). A changed secret is sent at the next force sync. `monitor` resources are only updated when their spec or the monitor in Datadog changes, so they keep the previous value until then.
+Secret values are fetched on each create, update, and [force sync](#controller-tuning). A changed secret reaches Datadog at the next force sync, including for `monitor` resources. Deleting a `DatadogGenericResource` does not require resolving its payload references.
 
 ## Controller tuning
 
@@ -248,7 +219,7 @@ The `DatadogGenericResource` controller exposes several tuning options for large
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD` | `60` minutes | Interval, in minutes, for checking that the Datadog API resource definition still matches the Kubernetes `DatadogGenericResource`. For example, `"30"` changes the interval to 30 minutes. `monitor` resources are only updated when the monitor in Datadog changed since the Operator last wrote it (tracked in `status.remoteDefinitionHash`). Monitor force syncs and state polls send the ETag of the last such read (`status.etag`) in `If-None-Match`, so Datadog answers `304 Not Modified` without a body while the monitor, including its state, is unchanged. This comparison covers the monitor definition and every top-level `jsonSpec` field, so keep response-only fields such as `state`, `overall_state`, or `matching_downtimes` out of `jsonSpec`: they change without any edit and cause unnecessary updates. Monitors are updated on every check when `jsonSpec` sets `restriction_policy` or a field that Datadog does not return. Other resource types are updated on every check. |
+| `DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD` | `60` minutes | Interval, in minutes, for checking that the Datadog API resource definition still matches the Kubernetes `DatadogGenericResource`. For example, `"30"` changes the interval to 30 minutes. `monitor` resources without secret references are only updated when the monitor in Datadog changed since the Operator last wrote it (tracked in `status.remoteDefinitionHash`). Monitor force syncs and state polls send the ETag of the last such read (`status.etag`) in `If-None-Match`, so Datadog answers `304 Not Modified` without a body while the monitor, including its state, is unchanged. This comparison covers the monitor definition and every top-level `jsonSpec` field, so keep response-only fields such as `state`, `overall_state`, or `matching_downtimes` out of `jsonSpec`: they change without any edit and cause unnecessary updates. Monitors are updated on every check when `jsonSpec` sets `restriction_policy` or a field that Datadog does not return. Other resource types are updated on every check. |
 | `--datadogGenericResourceRequeuePeriod` / `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` | `60s` | Scheduled requeue interval for each `DatadogGenericResource` after a successful reconcile. On idle requeues, the controller also polls Datadog-side live state for resource types that expose it, currently `monitor` and `slo`. Accepts Go duration strings such as `30s` or `5m`. |
 | `DD_STATE_POLLING_ENABLED` | `true` | Polls live state for `monitor` and `slo` resources (also applies to `DatadogMonitor`). Polling can hit Datadog API rate limits and slow down other operations, so enable it only when you need `.status.state`. When `false`, `.status.state` is `PollingDisabled` and the `StateSynced` condition is `False`. Set it explicitly: the default will change to `false`. |
 | `--datadogGenericResourceMaxConcurrentReconciles` / `DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES` | `1` | Maximum number of `DatadogGenericResource` objects that the controller reconciles at the same time. |
