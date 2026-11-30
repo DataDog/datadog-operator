@@ -305,7 +305,7 @@ func TestReconcileV2AgentOrderedShutdown(t *testing.T) {
 	assertOrdered := func(t *testing.T, spec corev1.PodSpec) {
 		t.Helper()
 		require.NotNil(t, spec.TerminationGracePeriodSeconds)
-		assert.Equal(t, int64(75), *spec.TerminationGracePeriodSeconds)
+		assert.Equal(t, int64(135), *spec.TerminationGracePeriodSeconds)
 
 		var sawSystemProbe, sawWaiter bool
 		for _, c := range spec.Containers {
@@ -318,7 +318,7 @@ func TestReconcileV2AgentOrderedShutdown(t *testing.T) {
 			sawWaiter = true
 			require.NotNil(t, c.Lifecycle, c.Name)
 			require.NotNil(t, c.Lifecycle.PreStop, c.Name)
-			assert.Equal(t, []string{"sh", "-c", "flock -s -w 60 /var/run/sysprobe/.running.lock true || true"}, c.Lifecycle.PreStop.Exec.Command, c.Name)
+			assert.Equal(t, []string{"sh", "-c", "flock -s -w 120 /var/run/sysprobe/.running.lock true || true"}, c.Lifecycle.PreStop.Exec.Command, c.Name)
 			var mounts []corev1.VolumeMount
 			for _, m := range c.VolumeMounts {
 				if m.MountPath == common.SystemProbeSocketVolumePath {

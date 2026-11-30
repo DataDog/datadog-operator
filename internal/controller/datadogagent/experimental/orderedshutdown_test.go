@@ -22,7 +22,7 @@ import (
 
 const (
 	wantSystemProbeWrapper = "exec 9>/var/run/sysprobe/.running.lock && flock -x 9 && exec system-probe --config=/etc/datadog-agent/system-probe.yaml"
-	wantPreStop60          = "flock -s -w 60 /var/run/sysprobe/.running.lock true || true"
+	wantPreStop120         = "flock -s -w 120 /var/run/sysprobe/.running.lock true || true"
 )
 
 func TestIsOrderedShutdownEnabled(t *testing.T) {
@@ -173,7 +173,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				assert.False(t, mounts[0].ReadOnly, "system-probe needs the socket volume read-write")
 
 				for _, name := range waiters {
-					assertWaiter(t, getContainer(t, spec, name), wantPreStop60)
+					assertWaiter(t, getContainer(t, spec, name), wantPreStop120)
 				}
 
 				for _, ic := range spec.InitContainers {
@@ -182,7 +182,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				}
 
 				require.NotNil(t, spec.TerminationGracePeriodSeconds)
-				assert.Equal(t, int64(75), *spec.TerminationGracePeriodSeconds)
+				assert.Equal(t, int64(135), *spec.TerminationGracePeriodSeconds)
 				assert.Len(t, spec.Volumes, 1)
 			},
 		},
@@ -223,7 +223,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				require.Len(t, mounts, 1)
 				assert.False(t, mounts[0].ReadOnly)
 				// The core agent's existing read-only mount isn't duplicated either.
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop60)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
 			},
 		},
 		{
@@ -233,17 +233,17 @@ func TestApplyOrderedShutdown(t *testing.T) {
 			},
 			check: func(t *testing.T, spec *corev1.PodSpec) {
 				assert.Equal(t, int64(190), *spec.TerminationGracePeriodSeconds)
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop60)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
 			},
 		},
 		{
-			name: "existing grace of 40 is raised to 75",
+			name: "existing grace of 40 is raised to 135",
 			mutate: func(tmpl *corev1.PodTemplateSpec) {
 				tmpl.Spec.TerminationGracePeriodSeconds = ptr.To[int64](40)
 			},
 			check: func(t *testing.T, spec *corev1.PodSpec) {
-				assert.Equal(t, int64(75), *spec.TerminationGracePeriodSeconds)
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop60)
+				assert.Equal(t, int64(135), *spec.TerminationGracePeriodSeconds)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
 			},
 		},
 		{
@@ -255,7 +255,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 			},
 			check: func(t *testing.T, spec *corev1.PodSpec) {
 				assert.Equal(t, []string{"custom"}, preStopCommand(getContainer(t, spec, apicommon.TraceAgentContainerName)))
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop60)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
 			},
 		},
 		{
@@ -269,7 +269,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				agent := getContainer(t, spec, apicommon.CoreAgentContainerName)
 				require.NotNil(t, agent.Lifecycle.PostStart)
 				assert.Equal(t, []string{"poststart"}, agent.Lifecycle.PostStart.Exec.Command)
-				assertWaiter(t, agent, wantPreStop60)
+				assertWaiter(t, agent, wantPreStop120)
 			},
 		},
 	}

@@ -28,7 +28,7 @@ const (
 	orderedShutdownAgentBudgetSeconds int64 = 15
 	// orderedShutdownSystemProbeBudgetSeconds is the longest the other
 	// containers wait for system-probe to exit before they receive SIGTERM.
-	orderedShutdownSystemProbeBudgetSeconds int64 = 60
+	orderedShutdownSystemProbeBudgetSeconds int64 = 120
 	// defaultTerminationGracePeriodSeconds is the Kubernetes default, used when
 	// the pod template doesn't set one.
 	defaultTerminationGracePeriodSeconds int64 = 30
