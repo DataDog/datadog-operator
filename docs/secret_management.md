@@ -104,7 +104,7 @@ spec:
 
 The Operator uses its [secret backend][1] to resolve its own credentials and secret references in managed resources. This backend is configured on the Operator deployment; `DatadogAgent.spec.global.secretBackend` configures the deployed Agent components separately.
 
-For built-in backends, set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`. Use `-secretBackendConfig` for backend-specific JSON configuration. See the [backend configuration and handle formats][5]; configure these Operator flags rather than the Agent settings shown there. The Operator's backend identity needs permission to read the referenced secrets.
+For built-in backends, set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`. Use `-secretBackendConfig` for backend-specific JSON configuration. See the [backend configuration and handle formats][5]; configure these Operator flags rather than the Agent settings shown there.
 
 ### Deploy the Datadog Operator with the secret backend
 
@@ -203,11 +203,11 @@ Datadog Agent also can be integrated with other secret management solutions, suc
 
 ## Secret references in resources
 
-In `DatadogGenericResource.spec.jsonSpec`, use `ENC[<handle>]` as an entire string value. Leading and trailing spaces and tabs are ignored when recognizing references. Inline references such as `"token ENC[<handle>]"` and JSON object keys are left unchanged. See the [client certificate example](datadoggenericresource/datadog_generic_resource.md#secret-references).
+Configure the [Operator secret backend](#use-the-secret-backend), then use `ENC[<handle>]` as an entire string value in supported resource fields. Leading and trailing spaces and tabs are ignored when recognizing references. Inline references such as `"token ENC[<handle>]"` and JSON object keys are left unchanged. See the [DatadogGenericResource guide](datadoggenericresource/datadog_generic_resource.md#secret-references) for supported fields and an example.
 
-The Operator sends resolved values to Datadog and keeps only references in the Kubernetes resource. Resolved values are excluded from status, events, and logs. If a reference cannot be resolved, including when no backend is configured, the create or update is blocked and retried; the existing Datadog configuration is preserved.
+The Operator sends resolved values to Datadog and keeps only references in the Kubernetes resource. Resolved values are excluded from status, events, and logs. If a reference cannot be resolved, including when no backend is configured, the create or update is blocked and retried; the existing Datadog configuration is preserved. Deleting a resource does not require resolving its payload references.
 
-Resource authors use the Operator's backend permissions. Limit those permissions to the secrets they are allowed to use, and consider who can read the resulting resource in Datadog. Resource refresh timing is documented in the resource's controller guide; `-secretRefreshInterval` refreshes only the Operator's credentials.
+Resource authors use the Operator's backend permissions. Limit those permissions to the secrets they are allowed to use, and consider who can read the resulting resource in Datadog. Secrets are fetched before each create or update. Periodic updates follow the resource controller's force-sync interval; `-secretRefreshInterval` refreshes only the Operator's credentials.
 
 ## Additional notes
 
