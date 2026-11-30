@@ -71,6 +71,8 @@ const (
 	eventsURLPrefix             = "https://event-management-intake."
 	// Limit enforced by the v2 events intake on changed_resource.name
 	maxEventChangedResourceNameLen = 128
+	// Not in the client's enum, but accepted by the intake; reports the event with the same "Datadog" source as v1 events.
+	eventIntegrationID datadogV2.EventPayloadIntegrationId = "system"
 )
 
 var (
@@ -915,6 +917,7 @@ func (mf *metricsForwarder) newEventRequest(eventTitle string, eventType EventTy
 		eventTitle,
 	)
 	payload.Timestamp = new(time.Now().UTC().Format(time.RFC3339))
+	payload.IntegrationId = new(eventIntegrationID)
 	payload.Tags = append(mf.globalTags, mf.tags...)
 
 	return *datadogV2.NewEventCreateRequestPayload(*datadogV2.NewEventCreateRequest(*payload, datadogV2.EVENTCREATEREQUESTTYPE_EVENT))

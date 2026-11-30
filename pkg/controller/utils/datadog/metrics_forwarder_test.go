@@ -1407,6 +1407,7 @@ func Test_delegatedSendEvent(t *testing.T) {
 	attrs := data["attributes"].(map[string]any)
 	assert.Equal(t, "change", attrs["category"])
 	assert.Equal(t, "Detect Custom Resource foo", attrs["title"])
+	assert.Equal(t, "system", attrs["integration_id"])
 	assert.ElementsMatch(t, []any{"cluster_name:foo", "cr_namespace:datadog"}, attrs["tags"])
 	_, err := time.Parse(time.RFC3339, attrs["timestamp"].(string))
 	assert.NoError(t, err)
