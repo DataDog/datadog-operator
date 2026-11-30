@@ -25,12 +25,21 @@ type ResourceHandler interface {
 	getResource(auth context.Context, instance *v1alpha1.DatadogGenericResource) error
 	updateResource(auth context.Context, instance *v1alpha1.DatadogGenericResource) error
 	deleteResource(auth context.Context, instance *v1alpha1.DatadogGenericResource) error
-	// refreshState fetches the live Datadog-side state of the resource.
-	// Returns (nil, nil) for resource types that do not expose live state — the
-	// caller should leave .status.state untouched in that case. On error, the
-	// caller should preserve last-known state and surface the failure via the
-	// StateSynced condition.
-	refreshState(auth context.Context, instance *v1alpha1.DatadogGenericResource) (*string, error)
+}
+
+// remoteRead is the result of reading a remote resource.
+type remoteRead struct {
+	// Hash is the hash of the definition read, or "" if the handler does not
+	// hash definitions or the read is NotModified.
+	Hash string
+	// ETag identifies the response, for handlers whose reads support ETags.
+	// Handlers send status.Etag in If-None-Match.
+	ETag string
+	// NotModified reports that the resource, including its state, has not
+	// changed since the read that returned status.Etag.
+	NotModified bool
+	// State is the live state read, or nil if it is not available.
+	State *string
 }
 
 // remoteDefinitionHasher is an optional extension of ResourceHandler. Handlers
@@ -38,10 +47,20 @@ type ResourceHandler interface {
 // periodic force syncs skip the update while the remote resource still has that
 // hash. Other handlers update on every force sync. An empty hash never matches.
 type remoteDefinitionHasher interface {
-	// getRemoteDefinitionHash fetches the remote resource, in place of
+	// readRemoteDefinition fetches the remote resource, in place of
 	// getResource, and returns the hash of its definition.
-	getRemoteDefinitionHash(auth context.Context, instance *v1alpha1.DatadogGenericResource) (string, error)
+	readRemoteDefinition(auth context.Context, instance *v1alpha1.DatadogGenericResource) (remoteRead, error)
 	// updateResourceWithHash updates the remote resource, in place of
 	// updateResource, and returns the hash of the definition it now has.
 	updateResourceWithHash(auth context.Context, instance *v1alpha1.DatadogGenericResource) (string, error)
+}
+
+// liveStateRefresher is an optional extension of ResourceHandler for resource
+// types with live Datadog-side state. Only these handlers are polled and get
+// the PollingDisabled state when state polling is disabled.
+type liveStateRefresher interface {
+	// refreshState fetches the live state, and the definition hash for handlers
+	// that implement remoteDefinitionHasher. On error, the caller keeps the
+	// last-known state and reports the failure via the StateSynced condition.
+	refreshState(auth context.Context, instance *v1alpha1.DatadogGenericResource) (remoteRead, error)
 }

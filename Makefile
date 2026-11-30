@@ -22,6 +22,8 @@ PLATFORM=$(shell uname -s | tr '[:upper:]' '[:lower:]')-$(shell uname -m)
 ROOT=$(dir $(abspath $(firstword $(MAKEFILE_LIST))))
 KUSTOMIZE_CONFIG?=config/default
 FIPS_ENABLED?=false
+# Keep the embedded connector aligned with the default Agent version unless overridden.
+SGC_VERSION?=$(or $(shell awk -F '"' '/^[[:space:]]*AgentLatestVersion =/ {print $$2}' pkg/images/images.go),$(error Cannot determine SGC_VERSION from AgentLatestVersion in pkg/images/images.go; update the extraction or set SGC_VERSION explicitly))
 SGC_TAG_SUFFIX?=$(if $(filter true,$(FIPS_ENABLED)),-fips,)
 
 # Default bundle image tag
@@ -182,7 +184,7 @@ docker-build: generate docker-build-ci docker-build-check-ci
 # For local use
 .PHONY: docker-build-ci
 docker-build-ci:
-	docker build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}"
+	docker build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_VERSION="${SGC_VERSION}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}"
 
 # For local use
 .PHONY: docker-build-check-ci
@@ -193,7 +195,7 @@ docker-build-check-ci:
 # For Gitlab use
 .PHONY: docker-build-push-ci
 docker-build-push-ci:
-	docker buildx build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" --platform=linux/${GOARCH} --output=type=image,oci-mediatypes=true --push
+	docker buildx build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_VERSION="${SGC_VERSION}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" --platform=linux/${GOARCH} --output=type=image,oci-mediatypes=true --push
 
 # For Gitlab use
 .PHONY: docker-build-push-check-ci
@@ -240,13 +242,14 @@ integration-tests: $(ENVTEST) ## Run integration tests with reconciler
 
 .PHONY: e2e-tests
 e2e-tests: ## Run E2E tests and destroy environment stacks after tests complete. To run locally, complete pre-reqs (see docs/how-to-contribute.md) and prepend command with `aws-vault exec sso-agent-sandbox-account-admin --`. E.g. `aws-vault exec sso-agent-sandbox-account-admin -- make e2e-tests`.
-	# -p 2 caps how many e2e test binaries build/link in parallel. This target globs
-	# ./... (to keep E2E_RUN_REGEX able to target any suite), so it compiles every
-	# suite binary; each links the full agent dependency tree, and uncapped
-	# parallelism peaked over the 16Gi job limit (OOMKilled) once the suite count
-	# grew. The scoped targets below build a single binary and need no cap.
+	# By default only the k8s_suite package is built: TestAWSKindSuite lives there,
+	# and building every suite binary only to report "no tests to run" took ~1 min.
+	# With E2E_RUN_REGEX, ./... is globbed so the regex can target any suite; -p 2
+	# then caps how many test binaries build/link in parallel, as each links the
+	# full agent dependency tree and uncapped parallelism peaked over the 16Gi job
+	# limit (OOMKilled).
 	@if [ -z "$(E2E_RUN_REGEX)" ]; then \
-		GOWORK=off KUBEBUILDER_ASSETS="$(ROOT)/bin/$(PLATFORM)/" go test -C test/e2e/ -p 2 ./... -count=1 --tags=e2e -json -run TestAWSKindSuite -timeout $(E2E_GO_TEST_TIMEOUT) -coverprofile cover_e2e.out | $(E2E_GO_TEST_OUTPUT); \
+		GOWORK=off KUBEBUILDER_ASSETS="$(ROOT)/bin/$(PLATFORM)/" go test -C test/e2e/ ./tests/k8s_suite/ -count=1 --tags=e2e -json -run TestAWSKindSuite -timeout $(E2E_GO_TEST_TIMEOUT) -coverprofile cover_e2e.out | $(E2E_GO_TEST_OUTPUT); \
 	else \
 	    echo "Running e2e test: $(E2E_RUN_REGEX)"; \
 		GOWORK=off KUBEBUILDER_ASSETS="$(ROOT)/bin/$(PLATFORM)/" go test -C test/e2e/ -p 2 ./... -count=1 --tags=e2e -json -run $(E2E_RUN_REGEX) -timeout $(E2E_GO_TEST_TIMEOUT) -coverprofile cover_e2e.out | $(E2E_GO_TEST_OUTPUT); \
@@ -390,13 +393,21 @@ lint-e2e: bin/$(PLATFORM)/golangci-lint ## Lint e2e tests (slow, run separately 
 
 .PHONY: licenses
 licenses: bin/$(PLATFORM)/go-licenses
-	# Generate licenses for all target platforms (linux/darwin/windows)
-	GOOS=linux ./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/helpers ./cmd/yaml-mapper --template ./hack/licenses.tpl > /tmp/licenses-linux.csv 2> errors
-	GOOS=darwin ./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/helpers ./cmd/yaml-mapper --template ./hack/licenses.tpl > /tmp/licenses-darwin.csv 2>> errors
-	GOOS=windows ./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/helpers ./cmd/yaml-mapper --template ./hack/licenses.tpl > /tmp/licenses-windows.csv 2>> errors
-	# Merge all platform-specific licenses into a single sorted file
-	head -1 /tmp/licenses-linux.csv > LICENSE-3rdparty.csv
-	tail -n +2 /tmp/licenses-linux.csv /tmp/licenses-darwin.csv /tmp/licenses-windows.csv | grep -v "^==>" | grep -v "^$$" | LC_ALL=C sort -u >> LICENSE-3rdparty.csv
+	# Match shipped OS, architecture, and cgo settings independently of the host.
+	@reports=$$(mktemp -d); trap 'rm -rf -- "$$reports"' EXIT; \
+	for target in {linux,darwin}/{amd64,arm64}/{0,1} windows/{amd64,arm64}/0; do \
+		IFS=/ read -r goos goarch cgo <<< "$$target"; \
+		printf 'Generating licenses for %s/%s (CGO_ENABLED=%s)\n' "$$goos" "$$goarch" "$$cgo"; \
+		if ! GOOS="$$goos" GOARCH="$$goarch" CGO_ENABLED="$$cgo" \
+			./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/helpers ./cmd/yaml-mapper \
+			--template ./hack/licenses.tpl > "$$reports/$$goos-$$goarch-$$cgo.csv" 2> "$$reports/errors"; then \
+			cat "$$reports/errors" >&2; \
+			exit 1; \
+		fi; \
+	done; \
+	head -n 1 "$$reports/linux-amd64-0.csv" > "$$reports/merged"; \
+	awk 'FNR > 1 && NF' "$$reports"/*.csv | LC_ALL=C sort -u >> "$$reports/merged"; \
+	cat "$$reports/merged" > LICENSE-3rdparty.csv
 
 .PHONY: verify-licenses
 verify-licenses: bin/$(PLATFORM)/go-licenses ## Verify licenses

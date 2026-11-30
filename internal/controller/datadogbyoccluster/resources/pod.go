@@ -71,6 +71,11 @@ func newPodSpec(in podInput, c component) (corev1.PodSpec, error) {
 		controllerutils.MergeVolumeMounts(global.VolumeMounts, spec.VolumeMounts),
 	)
 
+	args := spec.Args
+	if len(args) == 0 {
+		args = []string{"run", "--service", c.quickwitService}
+	}
+
 	return corev1.PodSpec{
 		ServiceAccountName: serviceAccountName,
 		ImagePullSecrets:   slices.Clone(in.image.ImagePullSecrets),
@@ -81,7 +86,7 @@ func newPodSpec(in podInput, c component) (corev1.PodSpec, error) {
 			Name:            appName,
 			Image:           in.image.GetImageReference(),
 			ImagePullPolicy: in.image.GetImagePullPolicy(),
-			Args:            []string{"run", "--service", c.quickwitService},
+			Args:            args,
 			Env:             newEnvironment(in, c),
 			EnvFrom:         append(slices.Clone(global.EnvFrom), spec.EnvFrom...),
 			Ports: []corev1.ContainerPort{
@@ -164,6 +169,7 @@ func newEnvironment(in podInput, c component) []corev1.EnvVar {
 		corev1.EnvVar{Name: envQuickwitDisableTelemetry, Value: "true"},
 		corev1.EnvVar{Name: envQuickwitLogFormat, Value: quickwitLogFormat},
 		corev1.EnvVar{Name: envQuickwitRandomSplitPrefix, Value: "true"},
+		corev1.EnvVar{Name: envQuickwitLocalityAwareScheduling, Value: "true"},
 	)
 	env = controllerutils.MergeEnv(env, cluster.Spec.Global.Env)
 	return controllerutils.MergeEnv(env, c.spec.Env)
