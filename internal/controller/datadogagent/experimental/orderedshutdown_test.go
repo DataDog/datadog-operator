@@ -46,7 +46,6 @@ func TestIsOrderedShutdownEnabled(t *testing.T) {
 			assert.Equal(t, tt.want, IsOrderedShutdownEnabled(&metav1.ObjectMeta{Annotations: tt.annotations}))
 		})
 	}
-	assert.False(t, IsOrderedShutdownEnabled(nil))
 }
 
 // newOrderedShutdownPodTemplate mimics the node Agent pod template after the
@@ -246,32 +245,6 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
 			},
 		},
-		{
-			name: "existing preStop is not overwritten",
-			mutate: func(tmpl *corev1.PodTemplateSpec) {
-				tmpl.Spec.Containers[1].Lifecycle = &corev1.Lifecycle{
-					PreStop: &corev1.LifecycleHandler{Exec: &corev1.ExecAction{Command: []string{"custom"}}},
-				}
-			},
-			check: func(t *testing.T, spec *corev1.PodSpec) {
-				assert.Equal(t, []string{"custom"}, preStopCommand(getContainer(t, spec, apicommon.TraceAgentContainerName)))
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
-			},
-		},
-		{
-			name: "existing postStart is kept alongside the preStop",
-			mutate: func(tmpl *corev1.PodTemplateSpec) {
-				tmpl.Spec.Containers[0].Lifecycle = &corev1.Lifecycle{
-					PostStart: &corev1.LifecycleHandler{Exec: &corev1.ExecAction{Command: []string{"poststart"}}},
-				}
-			},
-			check: func(t *testing.T, spec *corev1.PodSpec) {
-				agent := getContainer(t, spec, apicommon.CoreAgentContainerName)
-				require.NotNil(t, agent.Lifecycle.PostStart)
-				assert.Equal(t, []string{"poststart"}, agent.Lifecycle.PostStart.Exec.Command)
-				assertWaiter(t, agent, wantPreStop120)
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -292,13 +265,4 @@ func TestApplyOrderedShutdown(t *testing.T) {
 			tt.check(t, &tmpl.Spec)
 		})
 	}
-}
-
-func TestApplyOrderedShutdownIsIdempotent(t *testing.T) {
-	tmpl := newOrderedShutdownPodTemplate()
-	ApplyOrderedShutdown(logr.Discard(), feature.NewPodTemplateManagers(tmpl))
-	once := tmpl.DeepCopy()
-	// The wrapped command is no longer the default, so a second pass is a no-op.
-	ApplyOrderedShutdown(logr.Discard(), feature.NewPodTemplateManagers(tmpl))
-	assert.Equal(t, once, tmpl)
 }

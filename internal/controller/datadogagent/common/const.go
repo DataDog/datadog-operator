@@ -144,8 +144,6 @@ const (
 	SystemProbeLifetimeLockPath = SystemProbeSocketVolumePath + "/.running.lock"
 	// SystemProbeConfigFilePath is where the system-probe configuration is mounted.
 	SystemProbeConfigFilePath = "/etc/datadog-agent/system-probe.yaml"
-	// SystemProbeBinaryName is the system-probe executable, resolved through PATH.
-	SystemProbeBinaryName = "system-probe"
 
 	DebugfsVolumeName = "debugfs"
 	// same path on host and container

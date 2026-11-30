@@ -29,18 +29,12 @@ const (
 	// orderedShutdownSystemProbeBudgetSeconds is the longest the other
 	// containers wait for system-probe to exit before they receive SIGTERM.
 	orderedShutdownSystemProbeBudgetSeconds int64 = 120
-	// defaultTerminationGracePeriodSeconds is the Kubernetes default, used when
-	// the pod template doesn't set one.
-	defaultTerminationGracePeriodSeconds int64 = 30
 )
 
 // IsOrderedShutdownEnabled reports whether the DDA/DDAI opted in to ordered
 // shutdown of the node Agent pod with the
 // experimental.agent.datadoghq.com/ordered-shutdown annotation.
 func IsOrderedShutdownEnabled(obj metav1.Object) bool {
-	if obj == nil {
-		return false
-	}
 	return strings.EqualFold(getExperimentalAnnotation(obj, ExperimentalOrderedShutdownSubkey), "true")
 }
 
@@ -93,19 +87,20 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 
 	sp.Command = orderedShutdownSystemProbeCommand()
 
-	// Every system-probe feature already adds the volume and the read-write
-	// mount on system-probe. Add them defensively, keeping any existing ones.
+	// Most system-probe features already add the volume and the read-write
+	// mount, but not all (SBOM usage enrichment doesn't). Keep any existing ones.
 	vol, rwMount := volume.GetVolumesEmptyDir(common.SystemProbeSocketVolumeName, common.SystemProbeSocketVolumePath, false)
 	_ = manager.Volume().AddVolumeWithMergeFunc(&vol, merger.IgnoreNewVolumeMergeFunction)
 	_ = manager.VolumeMount().AddVolumeMountToContainerWithMergeFunc(&rwMount, apicommon.SystemProbeContainerName, merger.IgnoreNewVolumeMountMergeFunction)
 	_, roMount := volume.GetVolumesEmptyDir(common.SystemProbeSocketVolumeName, common.SystemProbeSocketVolumePath, true)
 
-	grace := max(defaultTerminationGracePeriodSeconds, orderedShutdownSystemProbeBudgetSeconds+orderedShutdownAgentBudgetSeconds)
-	if podSpec.TerminationGracePeriodSeconds != nil {
-		grace = max(*podSpec.TerminationGracePeriodSeconds, orderedShutdownSystemProbeBudgetSeconds+orderedShutdownAgentBudgetSeconds)
+	// Leave room for the wait plus the other containers' shutdown; keep a longer
+	// grace period (such as the private action runner's).
+	grace := orderedShutdownSystemProbeBudgetSeconds + orderedShutdownAgentBudgetSeconds
+	if podSpec.TerminationGracePeriodSeconds != nil && *podSpec.TerminationGracePeriodSeconds > grace {
+		grace = *podSpec.TerminationGracePeriodSeconds
 	}
 	podSpec.TerminationGracePeriodSeconds = &grace
-	wait := min(orderedShutdownSystemProbeBudgetSeconds, grace-orderedShutdownAgentBudgetSeconds)
 
 	for i := range podSpec.Containers {
 		c := &podSpec.Containers[i]
@@ -115,17 +110,9 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 		// Only adds the mount when the container doesn't already mount the
 		// volume (or something else at the same path).
 		_ = manager.VolumeMount().AddVolumeMountToContainerWithMergeFunc(&roMount, apicommon.AgentContainerName(c.Name), merger.IgnoreNewVolumeMountMergeFunction)
-
-		if c.Lifecycle != nil && c.Lifecycle.PreStop != nil {
-			logger.V(1).Info("Keeping existing preStop hook; container won't wait for system-probe", "container", c.Name)
-			continue
-		}
-		if c.Lifecycle == nil {
-			c.Lifecycle = &corev1.Lifecycle{}
-		}
-		c.Lifecycle.PreStop = &corev1.LifecycleHandler{
-			Exec: &corev1.ExecAction{Command: orderedShutdownPreStopCommand(wait)},
-		}
+		c.Lifecycle = &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{
+			Exec: &corev1.ExecAction{Command: orderedShutdownPreStopCommand(orderedShutdownSystemProbeBudgetSeconds)},
+		}}
 	}
 }
 

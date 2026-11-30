@@ -196,7 +196,7 @@ func ShouldCreateAgentLocalService(versionInfo *version.Info, forceEnableLocalSe
 // callers can compare against it or mutate it freely.
 func DefaultSystemProbeCommand() []string {
 	return []string{
-		SystemProbeBinaryName,
+		"system-probe",
 		fmt.Sprintf("--config=%s", SystemProbeConfigFilePath),
 	}
 }

@@ -132,14 +132,14 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 	experimental.ApplyExperimentalOverrides(objLogger, ddai, podManagers)
 
 	// Runs after the features and the user overrides so it sees the final
-	// container list and commands. Linux multi-container pods only: Windows
-	// and single-container pods have no separate system-probe container, and
-	// GKE Autopilot's WorkloadAllowlist pins the container commands.
+	// container list and commands. Not on Windows, where system-probe is
+	// stripped below but the Linux preStop hooks would remain, nor on GKE
+	// Autopilot, whose WorkloadAllowlist pins the container commands.
 	if experimental.IsOrderedShutdownEnabled(ddai) {
 		autopilot := experimental.IsAutopilotEnabled(ddai)
-		if windowsProfile || singleContainerStrategyEnabled || autopilot {
-			objLogger.V(1).Info("Ordered shutdown not applied: unsupported on Windows, in single-container mode and on GKE Autopilot",
-				"windowsProfile", windowsProfile, "singleContainer", singleContainerStrategyEnabled, "autopilot", autopilot)
+		if windowsProfile || autopilot {
+			objLogger.V(1).Info("Ordered shutdown not applied: unsupported on Windows and on GKE Autopilot",
+				"windowsProfile", windowsProfile, "autopilot", autopilot)
 		} else {
 			experimental.ApplyOrderedShutdown(objLogger, podManagers)
 		}
