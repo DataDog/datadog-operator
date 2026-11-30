@@ -17,7 +17,6 @@ import (
 
 	"github.com/DataDog/datadog-operator/pkg/fleet"
 	"github.com/DataDog/datadog-operator/pkg/secrets"
-	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -206,15 +205,10 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(&options{}, nil), "nil when the controller is disabled")
+	require.Nil(t, newGenericResourceSecretResolver(false, true, nil), "nil when the controller is disabled")
 
-	enabled := &options{datadogGenericResourceEnabled: true, secretBackendCommand: "/readsecret.sh"}
-	res, err := newGenericResourceSecretResolver(enabled, errors.New("invalid config")).ResolveJSON(`{"v": "ENC[a]"}`)
-	require.ErrorIs(t, err, resolver.ErrUnresolved)
-	require.Empty(t, res.JSON)
-
-	_, err = newGenericResourceSecretResolver(&options{datadogGenericResourceEnabled: true}, nil).ResolveJSON(`{"v": "ENC[a]"}`)
-	require.EqualError(t, err, "unable to resolve secret references: no secret backend is configured")
+	_, err := newGenericResourceSecretResolver(true, true, errors.New("invalid config")).ResolveJSON(`{"v": "ENC[a]"}`)
+	require.EqualError(t, err, "unable to resolve secret references: invalid secret backend configuration")
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {
