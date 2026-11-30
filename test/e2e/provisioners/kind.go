@@ -96,6 +96,17 @@ func newKindVMRunOpts(params *KubernetesProvisionerParams) []kindvm.RunOption {
 	runOpts := []kindvm.RunOption{
 		kindvm.WithName(provisionerName),
 		kindvm.WithVMOptions(ec2.WithUserData(UserData), ec2.WithInstanceType("m5.xlarge")),
+		// Run the fakeintake as a container on the VM rather than on ECS Fargate:
+		// the VM no longer waits for the ECS service, and the fakeintake goes away
+		// with the VM at destroy. No-op when the fakeintake is disabled.
+		kindvm.WithFakeintakeOnHost(),
+		// The suites use neither the VPA CRD nor the framework's CSI driver chart
+		// (the untaint suite deploys its own DatadogCSIDriver through the operator).
+		kindvm.WithoutVPA(),
+		kindvm.WithoutCSIDriver(),
+		// Skip the one-by-one deletion of the Kubernetes resources at destroy:
+		// terminating the VM removes the kind cluster and everything in it.
+		kindvm.WithKubernetesResourcesDeletedWithVM(),
 	}
 
 	// Configure custom worker nodes (labels/taints) when requested. Used by the
