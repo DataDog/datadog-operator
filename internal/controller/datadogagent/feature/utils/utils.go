@@ -6,6 +6,11 @@
 package utils
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -54,6 +59,7 @@ const (
 	KueueConfigAnnotation         = "agent.datadoghq.com/kueue-config"
 
 	EnableKAISchedulerAnnotation = "agent.datadoghq.com/kai-scheduler-enabled"
+	KAISchedulerConfigAnnotation = "agent.datadoghq.com/kai-scheduler-config"
 
 	// DefaultAgentIpcPort and DefaultAgentIpcConfigRefreshInterval configure config sync, which
 	// serves resolved config (notably a secret-backed api_key) from the core agent to sub-processes.
@@ -126,6 +132,22 @@ func HasFeatureDisableAnnotation(dda metav1.Object, annotation string) bool {
 func GetFeatureConfigAnnotation(dda metav1.Object, annotation string) (string, bool) {
 	value, ok := dda.GetAnnotations()[annotation]
 	return value, ok
+}
+
+// DecodeStrictJSON decodes a single JSON value into out, rejecting unknown fields and trailing values.
+func DecodeStrictJSON(raw string, out any) error {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 // AgentSupportsADPDogstatsdDelegation returns true if the agent version is >= 7.75.0, meaning it
@@ -213,6 +235,24 @@ func EnableConfigSyncForDirectSend(managers feature.PodTemplateManagers, ddaSpec
 			managers.EnvVar().AddEnvVarToContainerWithMergeFunc(container, envVar, keepCurrent)
 		}
 	}
+}
+
+// IsKubernetesRemediationEnabled resolves the typed remediation setting with a legacy
+// annotation fallback. Remediation requires an enabled Cluster Agent Private Action Runner.
+func IsKubernetesRemediationEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	enabled := HasFeatureEnableAnnotation(dda, ClusterAgentPrivateActionRunnerK8sRemediationEnabled)
+	if ddaSpec != nil && ddaSpec.Features != nil && ddaSpec.Features.PrivateActionRunner != nil {
+		par := ddaSpec.Features.PrivateActionRunner
+		if par.KubernetesRemediationsEnabled != nil {
+			enabled = *par.KubernetesRemediationsEnabled
+		}
+		parEnabled := apiutils.BoolValue(par.Enabled)
+		if par.ClusterAgent != nil && par.ClusterAgent.Enabled != nil {
+			parEnabled = *par.ClusterAgent.Enabled
+		}
+		return enabled && parEnabled
+	}
+	return enabled && (HasFeatureEnableAnnotation(dda, EnableClusterAgentPrivateActionRunnerAnnotation) || IsKubernetesActionsPAREnabled(ddaSpec))
 }
 
 // IsKubernetesActionsRCEnabled returns whether Kubernetes Actions should be delivered to the

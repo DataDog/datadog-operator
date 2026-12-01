@@ -126,6 +126,12 @@ func requeuePeriod(logger logr.Logger, configured time.Duration) time.Duration {
 
 // Reconcile is similar to reconciler.Reconcile interface, but taking a context
 func (r *Reconciler) Reconcile(ctx context.Context, instance *datadoghqv1alpha1.DatadogMonitor) (reconcile.Result, error) {
+	if datadoghqv1alpha1.IsOrphaned(instance) {
+		// Before anything that needs credentials. No reconcile metrics either:
+		// they would register a metrics forwarder for the resource again.
+		return r.reconcileOrphaned(ctx, instance)
+	}
+
 	res, err := r.internalReconcile(ctx, instance)
 
 	if r.operatorMetricsEnabled {
@@ -170,6 +176,8 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 		return result, err
 	}
 
+	removeMonitorCondition(newStatus, datadoghqv1alpha1.DatadogMonitorConditionTypeOrphaned)
+
 	// Validate the DatadogMonitor spec
 	if err = datadoghqv1alpha1.IsValidDatadogMonitor(&instance.Spec); err != nil {
 		logger.Error(err, "invalid DatadogMonitor spec")
@@ -189,7 +197,7 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 	shouldCreate := false
 	shouldUpdate := false
 	shouldRefreshState := false
-	var m datadogV1.Monitor
+	var read controllerutils.MonitorRead
 
 	// Decide which remote work is due. Lifecycle and specification work takes
 	// precedence over the eventual-consistency state poll.
@@ -202,7 +210,8 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 			// the Datadog UI), fall back to create so the CR can self-heal
 			// instead of looping on 404.
 			logger.V(1).Info("DatadogMonitor manifest has changed")
-			_, err = r.get(auth, instance, newStatus)
+			// A Not Modified response also proves that the monitor exists.
+			_, err = r.get(auth, instance, newStatus, newStatus.Etag)
 			if err != nil {
 				logger.Error(err, "error getting monitor", "Monitor ID", instance.Status.ID)
 				if strings.Contains(err.Error(), ctrutils.NotFoundString) {
@@ -217,7 +226,12 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 			// A force sync periodically reapplies the desired monitor definition
 			// to correct out-of-band changes. Check that the remote monitor still
 			// exists first so an out-of-band deletion takes the create path.
-			m, err = r.get(auth, instance, newStatus)
+			read, err = r.get(auth, instance, newStatus, newStatus.Etag)
+			if !read.NotModified && err == nil && !r.statePollingDisabled {
+				// Record the state of the read too, so that a state poll that gets
+				// Not Modified for the ETag recorded below keeps a current state.
+				updateMonitorState(read, now, newStatus)
+			}
 			if err != nil {
 				logger.Error(err, "error getting monitor", "Monitor ID", instance.Status.ID)
 				if strings.Contains(err.Error(), ctrutils.NotFoundString) {
@@ -225,10 +239,10 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 				} else {
 					result.RequeueAfter = defaultErrRequeuePeriod
 				}
-			} else if hash := remoteDefinitionHash(logger, m); hash != "" && hash == instance.Status.RemoteDefinitionHash {
+			} else if recordETag(logger, read, newStatus) {
 				// Nobody edited the monitor since our last write, so reapplying the
 				// definition would be a no-op.
-				logger.V(1).Info("Monitor unchanged since the last update; skipping force-sync update", "Monitor ID", instance.Status.ID)
+				logger.V(1).Info("Monitor unchanged since the last update; skipping force-sync update", "Monitor ID", instance.Status.ID, "notModified", read.NotModified)
 				newStatus.MonitorStateSyncStatus = datadoghqv1alpha1.MonitorStateSyncStatusOK
 				newStatus.MonitorLastForceSyncTime = &now
 			} else {
@@ -259,7 +273,13 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 		// State polling is eventual-consistency work, so its scheduled follow-up
 		// stays behind lifecycle and specification changes in the work queue.
 		result.Priority = ptr.To(ctrlhandler.LowPriority)
-		m, err = r.get(auth, instance, newStatus)
+		// Without a polled state, for example after a create or while polling was
+		// disabled, a Not Modified response would leave the state unknown.
+		etag := newStatus.Etag
+		if newStatus.MonitorState == "" {
+			etag = ""
+		}
+		read, err = r.get(auth, instance, newStatus, etag)
 		if err != nil {
 			logger.Error(err, "error getting monitor", "Monitor ID", instance.Status.ID)
 			if strings.Contains(err.Error(), ctrutils.NotFoundString) {
@@ -268,8 +288,10 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 				// polling to lifecycle work, which must return at normal priority.
 				result.Priority = nil
 			}
+		} else {
+			recordETag(logger, read, newStatus)
+			updateMonitorState(read, now, newStatus)
 		}
-		updateMonitorState(m, now, newStatus)
 	}
 
 	// Create and update actions
@@ -280,7 +302,8 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *datadoghqv
 		if getErr := r.apiReader.Get(ctx, client.ObjectKeyFromObject(instance), latest); getErr != nil {
 			return ctrl.Result{}, client.IgnoreNotFound(getErr)
 		}
-		if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.ID != 0 && latest.Status.ID != instance.Status.ID) {
+		// A stale cache may not have the orphan annotation yet.
+		if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.ID != 0 && latest.Status.ID != instance.Status.ID) || datadoghqv1alpha1.IsOrphaned(latest) {
 			logger.Info("Skipping create because DatadogMonitor changed; requeuing")
 			return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, nil
 		}
@@ -416,6 +439,8 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, datadogMon
 	status.MonitorStateSyncStatus = ""
 	status.CurrentHash = instanceSpecHash
 	status.RemoteDefinitionHash = remoteDefinitionHash(logger, m)
+	// Write responses carry no ETag; the next read records one.
+	status.Etag = ""
 
 	// Set Created Condition
 	condition.UpdateDatadogMonitorConditions(status, now, datadoghqv1alpha1.DatadogMonitorConditionTypeCreated, corev1.ConditionTrue, "DatadogMonitor Created")
@@ -428,6 +453,7 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, datadogMon
 	// Until an update succeeds, the remote monitor may not match the spec, so
 	// force syncs must not be skipped.
 	status.RemoteDefinitionHash = ""
+	status.Etag = ""
 
 	// Validate monitor in Datadog
 	if err := validateMonitor(auth, logger, r.datadogClient, datadogMonitor); err != nil {
@@ -456,14 +482,34 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, datadogMon
 	return nil
 }
 
-func (r *Reconciler) get(auth context.Context, datadogMonitor *datadoghqv1alpha1.DatadogMonitor, status *datadoghqv1alpha1.DatadogMonitorStatus) (datadogV1.Monitor, error) {
+// get reads the monitor, sending etag in If-None-Match when it is not empty.
+func (r *Reconciler) get(auth context.Context, datadogMonitor *datadoghqv1alpha1.DatadogMonitor, status *datadoghqv1alpha1.DatadogMonitorStatus, etag string) (controllerutils.MonitorRead, error) {
 	// Get monitor from Datadog and update resource status if needed
-	m, err := getMonitor(auth, r.datadogClient, datadogMonitor.Status.ID)
+	read, err := getMonitor(auth, r.datadogClient, datadogMonitor.Status.ID, etag)
 	if err != nil {
 		status.MonitorStateSyncStatus = datadoghqv1alpha1.MonitorStateSyncStatusGetError
-		return m, err
+		return read, err
 	}
-	return m, nil
+	return read, nil
+}
+
+// recordETag keeps the ETag of a monitor read only while the definition it
+// returned has the hash recorded after our last write, so that a Not Modified
+// response proves that nobody has edited the monitor since. It reports whether
+// the definition has that hash. A Not Modified read leaves the ETag unchanged.
+func recordETag(logger logr.Logger, read controllerutils.MonitorRead, status *datadoghqv1alpha1.DatadogMonitorStatus) bool {
+	if read.NotModified {
+		// The stored hash vouches for the definition only if this release
+		// computes hashes the same way.
+		return controllerutils.HasCurrentMonitorHashScheme(status.RemoteDefinitionHash)
+	}
+	hash := remoteDefinitionHash(logger, read.Monitor)
+	unchanged := hash != "" && hash == status.RemoteDefinitionHash
+	status.Etag = ""
+	if unchanged {
+		status.Etag = read.ETag
+	}
+	return unchanged
 }
 
 // remoteDefinitionHash returns the definition hash of a monitor returned by the
@@ -477,8 +523,11 @@ func remoteDefinitionHash(logger logr.Logger, m datadogV1.Monitor) string {
 	return hash
 }
 
-func updateMonitorState(m datadogV1.Monitor, now metav1.Time, status *datadoghqv1alpha1.DatadogMonitorStatus) {
-	convertStateToStatus(m, status, now)
+func updateMonitorState(read controllerutils.MonitorRead, now metav1.Time, status *datadoghqv1alpha1.DatadogMonitorStatus) {
+	// A Not Modified read returns no monitor, and the state has not changed.
+	if !read.NotModified {
+		convertStateToStatus(read.Monitor, status, now)
+	}
 	status.MonitorStateLastUpdateTime = &now
 	status.MonitorStateSyncStatus = datadoghqv1alpha1.MonitorStateSyncStatusOK
 }
@@ -504,6 +553,40 @@ func setStatePollingDisabled(now metav1.Time, status *datadoghqv1alpha1.DatadogM
 		}
 	}
 	status.Conditions = append(status.Conditions, condition.NewDatadogMonitorCondition(t, corev1.ConditionFalse, now, ctrutils.StatePollingDisabledState, msg))
+}
+
+// reconcileOrphaned handles a DatadogMonitor with the orphan management
+// policy. It makes no Datadog API call and needs no credentials. Unlike
+// updateStatusIfNeeded, it leaves the Error and Active conditions as they were.
+// Removing the annotation triggers a reconcile, so there is no need to requeue.
+func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *datadoghqv1alpha1.DatadogMonitor) (ctrl.Result, error) {
+	logger := ctrl.LoggerFrom(ctx)
+	final := finalizer.NewOrphanFinalizer(logger, r.client, r.requeuePeriod, defaultErrRequeuePeriod, r.recorder, r.unregisterForwarder)
+	if result, err := final.HandleFinalizer(ctx, instance, fmt.Sprint(instance.Status.ID), datadogMonitorFinalizer); ctrutils.ShouldReturn(result, err) {
+		return result, err
+	}
+	logger.V(1).Info("DatadogMonitor has the orphan management policy; skipping reconciliation")
+
+	status := instance.Status.DeepCopy()
+	condition.UpdateDatadogMonitorConditions(status, metav1.NewTime(time.Now()), datadoghqv1alpha1.DatadogMonitorConditionTypeOrphaned, corev1.ConditionTrue, condition.OrphanedMessage)
+	for i := range status.Conditions {
+		if status.Conditions[i].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeOrphaned {
+			status.Conditions[i].Reason = condition.OrphanedReason
+		}
+	}
+	if apiequality.Semantic.DeepEqual(&instance.Status, status) {
+		return ctrl.Result{}, nil
+	}
+	instance.Status = *status
+	if err := r.client.Status().Update(ctx, instance); err != nil {
+		if apierrors.IsConflict(err) {
+			logger.Error(err, "unable to update DatadogMonitor status due to update conflict")
+			return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, nil
+		}
+		logger.Error(err, "unable to update DatadogMonitor status")
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, nil
 }
 
 func removeMonitorCondition(status *datadoghqv1alpha1.DatadogMonitorStatus, t datadoghqv1alpha1.DatadogMonitorConditionType) {
