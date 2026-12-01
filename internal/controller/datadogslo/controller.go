@@ -22,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -246,10 +247,29 @@ func updateErrStatus(status *v1alpha1.DatadogSLOStatus, now metav1.Time, syncSta
 func (r *Reconciler) updateStatusIfNeeded(logger logr.Logger, instance *v1alpha1.DatadogSLO, status *v1alpha1.DatadogSLOStatus, result ctrl.Result) (ctrl.Result, error) {
 	if !apiequality.Semantic.DeepEqual(&instance.Status, status) {
 		instance.Status = *status
-		if err := r.client.Status().Update(context.TODO(), instance); err != nil {
-			if apierrors.IsConflict(err) {
-				logger.Error(err, "unable to update DatadogSLO status due to update conflict")
-				return ctrl.Result{Requeue: true, RequeueAfter: defaultErrRequeuePeriod}, nil
+		err := r.client.Status().Update(context.TODO(), instance)
+		if apierrors.IsConflict(err) {
+			// Another writer changed metadata or spec since we read the object. The status
+			// may carry the ID of an SLO that was just created in Datadog, so it cannot be
+			// dropped: dropping it makes the next reconcile create a second SLO. This
+			// controller is the only writer of the status, so apply it on the latest object.
+			logger.V(1).Info("DatadogSLO status update conflict, retrying on the latest version")
+			err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+				latest := &v1alpha1.DatadogSLO{}
+				if getErr := r.client.Get(context.TODO(), client.ObjectKeyFromObject(instance), latest); getErr != nil {
+					return getErr
+				}
+				latest.Status = *status
+				if updErr := r.client.Status().Update(context.TODO(), latest); updErr != nil {
+					return updErr
+				}
+				latest.DeepCopyInto(instance)
+				return nil
+			})
+		}
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				return result, nil
 			}
 			logger.Error(err, "unable to update DatadogSLO status")
 			return ctrl.Result{Requeue: true, RequeueAfter: defaultRequeuePeriod}, err
