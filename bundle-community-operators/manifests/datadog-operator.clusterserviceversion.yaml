@@ -243,7 +243,7 @@ metadata:
       ]
     capabilities: Full Lifecycle
     categories: Monitoring, Logging & Tracing
-    createdAt: "2026-11-23 09:00:00"
+    createdAt: "2026-12-01 09:54:27"
     description: |-
       Datadog provides a modern monitoring and analytics platform. Gather metrics, logs and traces for full observability of your Kubernetes cluster with Datadog Operator.
 
@@ -251,7 +251,7 @@ metadata:
     operators.operatorframework.io/builder: operator-sdk-v1.34.1
     operators.operatorframework.io/project_layout: go.kubebuilder.io/v4
     repository: https://github.com/DataDog/datadog-operator
-    containerImage: gcr.io/datadoghq/operator:1.33.0-rc.1
+    containerImage: gcr.io/datadoghq/operator:1.33.0-rc.2
     support: Datadog, Inc.
     features.operators.openshift.io/disconnected: "true"
     features.operators.openshift.io/fips-compliant: "false"
@@ -260,12 +260,12 @@ metadata:
     features.operators.openshift.io/token-auth-aws: "false"
     features.operators.openshift.io/token-auth-azure: "false"
     features.operators.openshift.io/token-auth-gcp: "false"
-    olm.skipRange: '>=1.7.0 <1.33.0-rc.1'
+    olm.skipRange: '>=1.7.0 <1.33.0-rc.2'
   labels:
     operatorframework.io/arch.amd64: supported
     operatorframework.io/arch.arm64: supported
     operatorframework.io/os.linux: supported
-  name: datadog-operator.v1.33.0-rc.1
+  name: datadog-operator.v1.33.0-rc.2
   namespace: placeholder
 spec:
   apiservicedefinitions: {}
@@ -540,6 +540,7 @@ spec:
                 - horizontalpodautoscalers
               verbs:
                 - list
+                - patch
                 - watch
             - apiGroups:
                 - autoscaling.k8s.io
@@ -552,8 +553,17 @@ spec:
                 - batch
               resources:
                 - cronjobs
+              verbs:
+                - get
+                - list
+                - patch
+                - watch
+            - apiGroups:
+                - batch
+              resources:
                 - jobs
               verbs:
+                - delete
                 - get
                 - list
                 - watch
@@ -658,7 +668,6 @@ spec:
                 - datadoghq.com
               resources:
                 - datadoginstrumentations
-                - watermarkpodautoscalers
               verbs:
                 - get
                 - list
@@ -689,6 +698,15 @@ spec:
                 - datadogpodautoscalers/status
               verbs:
                 - '*'
+            - apiGroups:
+                - datadoghq.com
+              resources:
+                - watermarkpodautoscalers
+              verbs:
+                - get
+                - list
+                - patch
+                - watch
             - apiGroups:
                 - discovery.k8s.io
               resources:
@@ -1106,7 +1124,7 @@ spec:
                             fieldPath: metadata.namespace
                       - name: DD_TOOL_VERSION
                         value: operatorhub
-                    image: gcr.io/datadoghq/operator:1.33.0-rc.1
+                    image: gcr.io/datadoghq/operator:1.33.0-rc.2
                     imagePullPolicy: IfNotPresent
                     livenessProbe:
                       httpGet:
@@ -1209,4 +1227,4 @@ spec:
   minKubeVersion: 1.16.0
   provider:
     name: Datadog
-  version: 1.33.0-rc.1
+  version: 1.33.0-rc.2
