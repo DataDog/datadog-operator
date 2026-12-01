@@ -311,7 +311,7 @@ func TestReconcileV2AgentOrderedShutdown(t *testing.T) {
 		for _, c := range spec.Containers {
 			if c.Name == string(apicommon.SystemProbeContainerName) {
 				sawSystemProbe = true
-				assert.Equal(t, []string{"sh", "-c", "exec 9>/var/run/sysprobe/.running.lock && flock -x 9 && exec system-probe --config=/etc/datadog-agent/system-probe.yaml"}, c.Command)
+				assert.Equal(t, []string{"flock", "--exclusive", "--no-fork", "/var/run/sysprobe/.running.lock", "system-probe", "--config=/etc/datadog-agent/system-probe.yaml"}, c.Command)
 				assert.Nil(t, c.Lifecycle)
 				continue
 			}

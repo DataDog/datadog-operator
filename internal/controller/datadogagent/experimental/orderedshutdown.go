@@ -68,15 +68,8 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 		logger.V(1).Info("Ordered shutdown not applied: system-probe command is overridden", "command", sp.Command)
 		return
 	}
-	// The wrapper runs through `sh -c`, which would treat any args as its own
-	// positional parameters and drop them, so leave a container with custom args alone.
-	if len(sp.Args) > 0 {
-		logger.V(1).Info("Ordered shutdown not applied: system-probe args are overridden", "args", sp.Args)
-		return
-	}
-
-	// system-probe must be able to create the lock file, or the wrapper's
-	// `exec 9>` makes the shell exit and system-probe never starts. Every
+	// system-probe must be able to create the lock file, or flock fails and
+	// system-probe never starts. Every
 	// system-probe feature mounts sysprobe-socket-dir read-write on it; anything
 	// else at that path means a user override, so fail open.
 	if m, ok := mountAtPath(sp, common.SystemProbeSocketVolumePath); ok && (m.Name != common.SystemProbeSocketVolumeName || m.ReadOnly) {
@@ -126,15 +119,15 @@ func mountAtPath(c *corev1.Container, path string) (corev1.VolumeMount, bool) {
 }
 
 // orderedShutdownSystemProbeCommand wraps the default system-probe command so
-// it holds an exclusive lock on the lifetime lock file until it exits. The
-// shell execs system-probe, so system-probe stays PID 1 and inherits fd 9.
+// it holds an exclusive lock on the lifetime lock file until it exits. With
+// --no-fork, flock takes the lock and then execs system-probe, which keeps the
+// locked file descriptor and the container's main process. Nothing forks: the
+// system-probe seccomp profile allows neither fork nor vfork, so a shell
+// wrapper fails on amd64 ("sh: Cannot fork"). Container args are appended
+// after the command, so they still reach system-probe.
 func orderedShutdownSystemProbeCommand() []string {
-	return []string{
-		"sh", "-c",
-		fmt.Sprintf("exec 9>%s && flock -x 9 && exec %s",
-			common.SystemProbeLifetimeLockPath,
-			strings.Join(common.DefaultSystemProbeCommand(), " ")),
-	}
+	return append([]string{"flock", "--exclusive", "--no-fork", common.SystemProbeLifetimeLockPath},
+		common.DefaultSystemProbeCommand()...)
 }
 
 // orderedShutdownPreStopCommand waits up to waitSeconds for system-probe to

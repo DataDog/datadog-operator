@@ -20,10 +20,10 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 )
 
-const (
-	wantSystemProbeWrapper = "exec 9>/var/run/sysprobe/.running.lock && flock -x 9 && exec system-probe --config=/etc/datadog-agent/system-probe.yaml"
-	wantPreStop120         = "flock -s -w 120 /var/run/sysprobe/.running.lock true || true"
-)
+const wantPreStop120 = "flock -s -w 120 /var/run/sysprobe/.running.lock true || true"
+
+var wantSystemProbeCommand = []string{"flock", "--exclusive", "--no-fork", "/var/run/sysprobe/.running.lock",
+	"system-probe", "--config=/etc/datadog-agent/system-probe.yaml"}
 
 func TestIsOrderedShutdownEnabled(t *testing.T) {
 	key := getExperimentalAnnotationKey(ExperimentalOrderedShutdownSubkey)
@@ -140,11 +140,16 @@ func TestApplyOrderedShutdown(t *testing.T) {
 			wantNoChange: true,
 		},
 		{
-			name: "system-probe args overridden",
+			// Args are appended after the command, so they still reach system-probe.
+			name: "system-probe args are kept",
 			mutate: func(tmpl *corev1.PodTemplateSpec) {
 				tmpl.Spec.Containers[3].Args = []string{"--pidfile=/tmp/sp.pid"}
 			},
-			wantNoChange: true,
+			check: func(t *testing.T, spec *corev1.PodSpec) {
+				sp := getContainer(t, spec, apicommon.SystemProbeContainerName)
+				assert.Equal(t, wantSystemProbeCommand, sp.Command)
+				assert.Equal(t, []string{"--pidfile=/tmp/sp.pid"}, sp.Args)
+			},
 		},
 		{
 			name: "system-probe mounts the socket volume read-only",
@@ -164,7 +169,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 			name: "default",
 			check: func(t *testing.T, spec *corev1.PodSpec) {
 				sp := getContainer(t, spec, apicommon.SystemProbeContainerName)
-				assert.Equal(t, []string{"sh", "-c", wantSystemProbeWrapper}, sp.Command)
+				assert.Equal(t, wantSystemProbeCommand, sp.Command)
 				assert.Empty(t, sp.Args)
 				assert.Nil(t, sp.Lifecycle, "system-probe must not wait on itself")
 				mounts := socketMounts(sp)
