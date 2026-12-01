@@ -1175,7 +1175,7 @@ apiVersion: datadoghq.com/v1alpha1
 kind: DatadogAgentInternal
 metadata:
   annotations:
-    agent.datadoghq.com/ddaispechash: c0dc7ca712c3b44c3d5d5dbb7b5a4115
+    agent.datadoghq.com/ddaispechash: 2fd50273b3ac3b165f9c4efa14a33fcd
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
   labels:
@@ -1267,6 +1267,7 @@ spec:
       enabled: false
     kubeStateMetricsCore:
       enabled: true
+      shardingEnabled: true
     liveContainerCollection:
       enabled: true
     liveProcessCollection:
