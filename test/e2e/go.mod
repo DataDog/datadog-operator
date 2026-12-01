@@ -3,14 +3,14 @@ module github.com/DataDog/datadog-operator/test/e2e
 go 1.26.11
 
 require (
-	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201094748-203c34d73c02
+	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201133315-83ddef2c5bca
 	github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20260825182512-689caf9a350d
 	github.com/DataDog/datadog-api-client-go/v2 v2.67.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.21
 	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.81.0
 	github.com/aws/smithy-go v1.28.9 // indirect
-	github.com/pulumi/pulumi-kubernetes/sdk/v4 v4.34.3
+	github.com/pulumi/pulumi-kubernetes/sdk/v4 v4.35.0
 	github.com/pulumi/pulumi/sdk/v3 v3.277.0
 	github.com/stretchr/testify v1.12.1
 	k8s.io/apimachinery v0.37.2
@@ -36,7 +36,7 @@ require (
 	github.com/DataDog/datadog-agent/pkg/trace/log v0.83.2 // indirect
 	github.com/DataDog/datadog-agent/pkg/trace/stats v0.82.3 // indirect
 	github.com/DataDog/datadog-agent/pkg/trace/traceutil v0.82.3 // indirect
-	github.com/DataDog/datadog-go/v5 v5.9.1 // indirect
+	github.com/DataDog/datadog-go/v5 v5.9.2-0.20261118144720-1114bfec5a3d // indirect
 	github.com/DataDog/dd-trace-go/v2 v2.12.0 // indirect
 	github.com/DataDog/go-libddwaf/v5 v5.0.0 // indirect
 	github.com/DataDog/go-runtime-metrics-internal v0.0.4-0.20260217080614-b0f4edc38a6d // indirect
@@ -79,11 +79,11 @@ require (
 	github.com/trailofbits/go-mutexasserts v0.0.0-20250514102930-c1f3d2e37561 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.mongodb.org/mongo-driver v1.17.10 // indirect
-	go.opentelemetry.io/collector/component v1.71.0 // indirect
-	go.opentelemetry.io/collector/pdata/pprofile v0.165.0 // indirect
+	go.opentelemetry.io/collector/component v1.72.0 // indirect
+	go.opentelemetry.io/collector/pdata/pprofile v0.166.0 // indirect
 	go.uber.org/mock v0.6.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	golang.org/x/exp v0.0.0-20261011100332-faecfb24eb49 // indirect
+	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	helm.sh/helm/v4 v4.3.2 // indirect
 )
@@ -301,8 +301,8 @@ require (
 	github.com/zalando/go-keyring v0.2.8 // indirect
 	github.com/zclconf/go-cty v1.16.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
-	go.opentelemetry.io/collector/featuregate v1.71.0 // indirect
-	go.opentelemetry.io/collector/pdata v1.71.0 // indirect
+	go.opentelemetry.io/collector/featuregate v1.72.0 // indirect
+	go.opentelemetry.io/collector/pdata v1.72.0 // indirect
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.47.1-0.20261102082644-9c507082cd98 // indirect
@@ -356,8 +356,8 @@ replace (
 	// TODO: drop once DataDog/datadog-agent#61631 is merged and test/e2e-framework is re-pinned. The
 	// e2e-framework commit needs test/fakeintake and pkg/proto from the same commit, and the module
 	// requirements otherwise select older versions.
-	github.com/DataDog/datadog-agent/pkg/proto => github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261201094748-203c34d73c02
-	github.com/DataDog/datadog-agent/test/fakeintake => github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261201094748-203c34d73c02
+	github.com/DataDog/datadog-agent/pkg/proto => github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261201133315-83ddef2c5bca
+	github.com/DataDog/datadog-agent/test/fakeintake => github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261201133315-83ddef2c5bca
 	github.com/DataDog/datadog-operator => ../..
 	github.com/DataDog/datadog-operator/api => ../../api
 )
