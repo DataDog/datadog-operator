@@ -33,7 +33,8 @@ const (
 
 	coreGroupCountsTTL = 10 * time.Minute
 
-	// coreGroupFallbackReplicas is used until the Operator first manages to count the cluster's objects.
+	// coreGroupFallbackReplicas is used until the Operator first manages to count the cluster's objects, unless the
+	// Deployment already carries a count the Operator set.
 	coreGroupFallbackReplicas int32 = 2
 )
 
@@ -78,8 +79,9 @@ func newCoreGroupSizer(reader client.Reader) *coreGroupSizer {
 }
 
 // replicas returns the core group's replica count. When counting fails, it uses the last counts that succeeded, however
-// old, and coreGroupFallbackReplicas if none ever did; the returned counts are nil in that case.
-func (s *coreGroupSizer) replicas(ctx context.Context) (int32, *coreGroupCounts) {
+// old. If none ever did, it returns seed, the count the Operator last set on the Deployment, or coreGroupFallbackReplicas
+// without one; the returned counts are nil in that case.
+func (s *coreGroupSizer) replicas(ctx context.Context, seed *int32) (int32, *coreGroupCounts) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -90,8 +92,12 @@ func (s *coreGroupSizer) replicas(ctx context.Context) (int32, *coreGroupCounts)
 			s.counts = counts
 			s.fetchedAt = s.now()
 		case s.fetchedAt.IsZero():
-			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing, using the fallback replica count", "replicas", coreGroupFallbackReplicas)
-			return coreGroupFallbackReplicas, nil
+			replicas := coreGroupFallbackReplicas
+			if seed != nil {
+				replicas = *seed
+			}
+			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing, keeping a replica count until a count succeeds", "replicas", replicas)
+			return replicas, nil
 		default:
 			ctrl.LoggerFrom(ctx).Error(err, "refreshing object counts for core group sizing, using the previous counts", "countedAt", s.fetchedAt)
 		}
@@ -148,16 +154,18 @@ func (r *Reconciler) sizeCoreGroup(ctx context.Context, deployment *appsv1.Deplo
 	}
 	exists := err == nil
 
+	var seed *int32
 	if exists {
-		if last, ok := current.Annotations[coreGroupSizedReplicasAnnotation]; ok && last != "" {
+		if last := current.Annotations[coreGroupSizedReplicasAnnotation]; last != "" {
 			if current.Spec.Replicas == nil || strconv.Itoa(int(*current.Spec.Replicas)) != last {
 				setDeploymentAnnotation(deployment, coreGroupSizedReplicasAnnotation, last)
 				return nil
 			}
+			seed = current.Spec.Replicas
 		}
 	}
 
-	replicas, counts := r.coreSizer.replicas(ctx)
+	replicas, counts := r.coreSizer.replicas(ctx, seed)
 	if !exists || current.Spec.Replicas == nil || *current.Spec.Replicas != replicas {
 		fields := []any{"replicas", replicas}
 		if counts != nil {
