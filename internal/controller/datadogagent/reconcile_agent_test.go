@@ -2,6 +2,7 @@ package datadogagent
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"testing"
 	"time"
@@ -20,12 +21,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -709,6 +712,68 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_labelNodesWithProfiles_nodeRemovedBeforeGet(t *testing.T) {
+	sch := runtime.NewScheme()
+	_ = scheme.AddToScheme(sch)
+	ctx := context.Background()
+
+	// node-removed is in profilesByNode (as if listed earlier in the reconcile)
+	// but its Get returns NotFound (as if it was deleted in the meantime).
+	fakeClient := fake.NewClientBuilder().WithScheme(sch).
+		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if key.Name == "node-removed" {
+					return apierrors.NewNotFound(corev1.Resource("nodes"), key.Name)
+				}
+				return c.Get(ctx, key, obj, opts...)
+			},
+		}).
+		Build()
+
+	r := &Reconciler{
+		client: fakeClient,
+	}
+
+	profilesByNode := map[string]types.NamespacedName{
+		"node-1":       {Namespace: "foo", Name: "profile-1"},
+		"node-removed": {Namespace: "foo", Name: "profile-1"},
+	}
+
+	err := r.labelNodesWithProfiles(ctx, profilesByNode, "foo", false)
+	assert.NoError(t, err)
+
+	node := &corev1.Node{}
+	assert.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-1"}, node))
+	assert.Equal(t, "profile-1", node.Labels[agentprofile.NodeLabelKey("foo")])
+}
+
+func Test_labelNodesWithProfiles_getErrorIsReturned(t *testing.T) {
+	sch := runtime.NewScheme()
+	_ = scheme.AddToScheme(sch)
+	ctx := context.Background()
+
+	fakeClient := fake.NewClientBuilder().WithScheme(sch).
+		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				return apierrors.NewForbidden(corev1.Resource("nodes"), key.Name, errors.New("forbidden"))
+			},
+		}).
+		Build()
+
+	r := &Reconciler{
+		client: fakeClient,
+	}
+
+	profilesByNode := map[string]types.NamespacedName{
+		"node-1": {Namespace: "foo", Name: "profile-1"},
+	}
+
+	err := r.labelNodesWithProfiles(ctx, profilesByNode, "foo", false)
+	assert.Error(t, err)
 }
 
 func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {

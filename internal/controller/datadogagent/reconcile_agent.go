@@ -40,6 +40,10 @@ func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode 
 
 		node := &corev1.Node{}
 		if err := r.client.Get(ctx, types.NamespacedName{Name: nodeName}, node); err != nil {
+			if errors.IsNotFound(err) {
+				// The node was removed after the node list was read; nothing to label.
+				continue
+			}
 			return err
 		}
 
