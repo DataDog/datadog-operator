@@ -1,0 +1,276 @@
+// Unless explicitly stated otherwise all files in this repository are licensed
+// under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2016-present Datadog, Inc.
+
+package datadogagentinternal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
+)
+
+// countsReader answers metadata-only lists the way the API server does with limit=1: one item plus
+// remainingItemCount.
+type countsReader struct {
+	counts map[string]int64
+	err    error
+	lists  int
+}
+
+func (c *countsReader) Get(context.Context, client.ObjectKey, client.Object, ...client.GetOption) error {
+	return errors.New("not implemented")
+}
+
+func (c *countsReader) List(_ context.Context, list client.ObjectList, _ ...client.ListOption) error {
+	c.lists++
+	if c.err != nil {
+		return c.err
+	}
+	metaList := list.(*metav1.PartialObjectMetadataList)
+	if n := c.counts[metaList.GroupVersionKind().Kind]; n > 0 {
+		metaList.Items = []metav1.PartialObjectMetadata{{}}
+		remaining := n - 1
+		metaList.RemainingItemCount = &remaining
+	}
+	return nil
+}
+
+func podCounts(pods int64) map[string]int64 {
+	return map[string]int64{"PodList": pods}
+}
+
+func TestCoreGroupReplicasForScore(t *testing.T) {
+	for score, want := range map[int64]int32{0: 1, 9_999: 1, 10_000: 2, 99_999: 2, 100_000: 3, 1_000_000: 3} {
+		assert.Equal(t, want, coreGroupReplicasForScore(score), "score %d", score)
+	}
+}
+
+func TestCoreGroupCountsScore(t *testing.T) {
+	counts := coreGroupCounts{pods: 1000, nodes: 100, deployments: 10, replicaSets: 20, jobs: 5}
+	assert.Equal(t, int64(3*1000+2*100+10+20+5), counts.score())
+}
+
+func TestCountObjects(t *testing.T) {
+	podListGVK := corev1.SchemeGroupVersion.WithKind("PodList")
+
+	t.Run("uses remainingItemCount", func(t *testing.T) {
+		reader := &countsReader{counts: podCounts(42)}
+		count, err := countObjects(context.Background(), reader, podListGVK)
+		require.NoError(t, err)
+		assert.Equal(t, int64(42), count)
+		assert.Equal(t, 1, reader.lists)
+	})
+
+	t.Run("pages through when remainingItemCount is missing", func(t *testing.T) {
+		pages := []struct {
+			items int
+			cont  string
+		}{{1, "a"}, {3, "b"}, {2, ""}}
+		var calls int
+		fakeClient := fake.NewClientBuilder().WithScheme(testScheme()).WithInterceptorFuncs(interceptor.Funcs{
+			List: func(_ context.Context, _ client.WithWatch, list client.ObjectList, _ ...client.ListOption) error {
+				page := pages[calls]
+				calls++
+				metaList := list.(*metav1.PartialObjectMetadataList)
+				metaList.Items = make([]metav1.PartialObjectMetadata, page.items)
+				metaList.Continue = page.cont
+				return nil
+			},
+		}).Build()
+
+		count, err := countObjects(context.Background(), fakeClient, podListGVK)
+		require.NoError(t, err)
+		assert.Equal(t, int64(6), count)
+		assert.Equal(t, 3, calls)
+	})
+
+	t.Run("counts objects from a client", func(t *testing.T) {
+		var pods []client.Object
+		for i := range 3 {
+			pods = append(pods, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("pod-%d", i), Namespace: "ns"}})
+		}
+		fakeClient := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(pods...).Build()
+		count, err := countObjects(context.Background(), fakeClient, podListGVK)
+		require.NoError(t, err)
+		assert.Equal(t, int64(3), count)
+	})
+}
+
+func TestCoreGroupSizerCachesCounts(t *testing.T) {
+	reader := &countsReader{counts: podCounts(4000)}
+	sizer := newCoreGroupSizer(reader)
+	now := time.Now()
+	sizer.now = func() time.Time { return now }
+	ctx := context.Background()
+
+	replicas, _, err := sizer.replicas(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), replicas)
+	assert.Equal(t, 5, reader.lists, "one list per counted kind")
+
+	reader.counts = podCounts(40_000)
+	replicas, _, err = sizer.replicas(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), replicas, "counts are cached")
+	assert.Equal(t, 5, reader.lists)
+
+	now = now.Add(coreGroupCountsTTL)
+	replicas, _, err = sizer.replicas(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int32(3), replicas, "counts are refreshed after the TTL")
+	assert.Equal(t, 10, reader.lists)
+
+	now = now.Add(coreGroupCountsTTL)
+	reader.err = errors.New("api server unavailable")
+	replicas, _, err = sizer.replicas(ctx)
+	require.NoError(t, err, "a failed refresh falls back to the previous counts")
+	assert.Equal(t, int32(3), replicas)
+}
+
+func TestCoreGroupSizerFirstCountFails(t *testing.T) {
+	sizer := newCoreGroupSizer(&countsReader{err: errors.New("forbidden")})
+	_, _, err := sizer.replicas(context.Background())
+	assert.Error(t, err)
+}
+
+func TestSizeCoreGroup(t *testing.T) {
+	key := types.NamespacedName{Namespace: "ns-1", Name: "foo-cluster-checks-runner-core"}
+	existing := func(replicas int32, annotations map[string]string) *appsv1.Deployment {
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace, Annotations: annotations},
+			Spec:       appsv1.DeploymentSpec{Replicas: &replicas},
+		}
+	}
+
+	tests := []struct {
+		name             string
+		current          *appsv1.Deployment
+		pods             int64
+		wantReplicas     *int32
+		wantAnnotation   string
+		wantCountsListed bool
+	}{
+		{
+			name:             "new Deployment is sized from the counts",
+			pods:             4000,
+			wantReplicas:     new(int32(2)),
+			wantAnnotation:   "2",
+			wantCountsListed: true,
+		},
+		{
+			name:             "Deployment the Operator sized is resized",
+			current:          existing(2, map[string]string{coreGroupSizedReplicasAnnotation: "2"}),
+			pods:             40_000,
+			wantReplicas:     new(int32(3)),
+			wantAnnotation:   "3",
+			wantCountsListed: true,
+		},
+		{
+			name:           "Deployment scaled by something else is left alone",
+			current:        existing(5, map[string]string{coreGroupSizedReplicasAnnotation: "2"}),
+			pods:           40_000,
+			wantAnnotation: "2",
+		},
+		{
+			name:             "Deployment whose count was configured before is sized",
+			current:          existing(5, map[string]string{coreGroupSizedReplicasAnnotation: ""}),
+			pods:             4000,
+			wantReplicas:     new(int32(2)),
+			wantAnnotation:   "2",
+			wantCountsListed: true,
+		},
+		{
+			name:             "Deployment created before sizing existed is sized",
+			current:          existing(2, nil),
+			pods:             0,
+			wantReplicas:     new(int32(1)),
+			wantAnnotation:   "1",
+			wantCountsListed: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var objects []client.Object
+			if tt.current != nil {
+				objects = append(objects, tt.current)
+			}
+			r := newTestReconciler(testScheme(), objects...)
+			reader := &countsReader{counts: podCounts(tt.pods)}
+			r.coreSizer = newCoreGroupSizer(reader)
+
+			deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}
+			require.NoError(t, r.sizeCoreGroup(context.Background(), deployment))
+
+			assert.Equal(t, tt.wantReplicas, deployment.Spec.Replicas)
+			assert.Equal(t, tt.wantAnnotation, deployment.Annotations[coreGroupSizedReplicasAnnotation])
+			assert.Equal(t, tt.wantCountsListed, reader.lists > 0)
+		})
+	}
+}
+
+func TestSizeCoreGroupCountError(t *testing.T) {
+	r := newTestReconciler(testScheme())
+	r.coreSizer = newCoreGroupSizer(&countsReader{err: errors.New("forbidden")})
+
+	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "foo-cluster-checks-runner-core", Namespace: "ns-1"}}
+	assert.Error(t, r.sizeCoreGroup(context.Background(), deployment))
+	assert.Nil(t, deployment.Spec.Replicas)
+}
+
+func TestReconcileCoreGroupSizing(t *testing.T) {
+	t.Run("an unset replica count is sized from the cluster", func(t *testing.T) {
+		r := newTestReconciler(testScheme())
+		r.coreSizer = newCoreGroupSizer(&countsReader{counts: podCounts(40_000)})
+		require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true))
+
+		deployment := listDeployments(t, r)["foo-cluster-checks-runner-core"]
+		assert.Equal(t, new(int32(3)), deployment.Spec.Replicas)
+		assert.Equal(t, "3", deployment.Annotations[coreGroupSizedReplicasAnnotation])
+	})
+
+	t.Run("a configured replica count wins and clears the sizing record", func(t *testing.T) {
+		r := newTestReconciler(testScheme())
+		reader := &countsReader{counts: podCounts(40_000)}
+		r.coreSizer = newCoreGroupSizer(reader)
+		groups := []componentccr.Group{{Name: componentccr.CoreGroupName, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(5))}}}
+		require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", groups, true), true))
+
+		deployment := listDeployments(t, r)["foo-cluster-checks-runner-core"]
+		assert.Equal(t, new(int32(5)), deployment.Spec.Replicas)
+		value, ok := deployment.Annotations[coreGroupSizedReplicasAnnotation]
+		assert.True(t, ok)
+		assert.Empty(t, value)
+		assert.Zero(t, reader.lists)
+	})
+
+	t.Run("user groups are not sized", func(t *testing.T) {
+		r := newTestReconciler(testScheme())
+		reader := &countsReader{counts: podCounts(40_000)}
+		r.coreSizer = newCoreGroupSizer(reader)
+		groups := []componentccr.Group{{Name: "http", Checks: []string{"http_check"}}}
+		require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", groups, false), true))
+
+		deployment := listDeployments(t, r)["foo-cluster-checks-runner-http"]
+		assert.Nil(t, deployment.Spec.Replicas)
+		assert.NotContains(t, deployment.Annotations, coreGroupSizedReplicasAnnotation)
+		assert.Zero(t, reader.lists)
+	})
+}

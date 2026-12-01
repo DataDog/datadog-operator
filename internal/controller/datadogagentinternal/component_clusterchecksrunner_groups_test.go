@@ -188,10 +188,10 @@ func TestReconcileClusterChecksRunnerGroups(t *testing.T) {
 			want:         map[string]wantGroup{},
 		},
 		{
-			name:         "mixed mode: built-in core group with 2 replicas",
+			name:         "mixed mode: built-in core group sized for an empty cluster",
 			coreKnob:     true,
 			clusterAgent: true,
-			want:         map[string]wantGroup{"foo-cluster-checks-runner-core": {replicas: new(int32(2))}},
+			want:         map[string]wantGroup{"foo-cluster-checks-runner-core": {replicas: new(int32(1))}},
 		},
 		{
 			name: "a core entry sets the built-in group's override",
@@ -209,7 +209,7 @@ func TestReconcileClusterChecksRunnerGroups(t *testing.T) {
 			useRunners:   true,
 			clusterAgent: true,
 			want: map[string]wantGroup{
-				"foo-cluster-checks-runner-core":  {replicas: new(int32(2))},
+				"foo-cluster-checks-runner-core":  {replicas: new(int32(1))},
 				"foo-cluster-checks-runner-kafka": {},
 			},
 		},
@@ -219,7 +219,7 @@ func TestReconcileClusterChecksRunnerGroups(t *testing.T) {
 			coreKnob:     true,
 			clusterAgent: true,
 			want: map[string]wantGroup{
-				"foo-cluster-checks-runner-core": {replicas: new(int32(2))},
+				"foo-cluster-checks-runner-core": {replicas: new(int32(1))},
 				"foo-cluster-checks-runner-ksm":  {},
 			},
 		},

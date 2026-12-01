@@ -34,8 +34,6 @@ type Group struct {
 // CoreGroupName is the built-in core group's name; a user group with this name replaces it.
 const CoreGroupName = "core"
 
-const defaultCoreGroupReplicas int32 = 2
-
 // groupsMinVersion is the first Agent release supporting runner groups, for both the Cluster Agent and the runners.
 const groupsMinVersion = "7.86.0-0"
 
@@ -135,10 +133,7 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 	}
 
 	coreEnabled, _ := strconv.ParseBool(obj.GetAnnotations()[v2alpha1.AnnotationExperimentalCoreChecksRunnerDefault])
-	core := Group{
-		Name:     CoreGroupName,
-		Override: &v2alpha1.DatadogAgentComponentOverride{Replicas: new(defaultCoreGroupReplicas)},
-	}
+	core := Group{Name: CoreGroupName}
 
 	var groups []Group
 	names := map[string]struct{}{}
@@ -159,11 +154,7 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 				errs = append(errs, errors.New("ignoring checks on the core group: its checks are fixed"))
 			}
 			if group.Override != nil {
-				override := group.Override.DeepCopy()
-				if override.Replicas == nil {
-					override.Replicas = core.Override.Replicas
-				}
-				core.Override = override
+				core.Override = group.Override.DeepCopy()
 			}
 			continue
 		}
