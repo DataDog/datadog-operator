@@ -7,7 +7,6 @@ package datadogagentinternal
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -93,9 +92,7 @@ type Reconciler struct {
 	// secrets. Writes still go through the normal dependency store and client.
 	apiReader         client.Reader
 	componentRegistry *ComponentRegistry
-
-	coreSizerOnce sync.Once
-	coreSizer     *coreGroupSizer
+	coreSizer         *coreGroupSizer
 }
 
 func (r *Reconciler) initializeComponentRegistry() {
@@ -120,6 +117,7 @@ func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo
 	if r.apiReader == nil {
 		r.apiReader = client
 	}
+	r.coreSizer = newCoreGroupSizer(r.apiReader)
 
 	// Initialize component registry
 	r.initializeComponentRegistry()

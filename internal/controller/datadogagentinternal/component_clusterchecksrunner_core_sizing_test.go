@@ -78,27 +78,18 @@ func TestCountObjects(t *testing.T) {
 		assert.Equal(t, 1, reader.lists)
 	})
 
-	t.Run("pages through when remainingItemCount is missing", func(t *testing.T) {
-		pages := []struct {
-			items int
-			cont  string
-		}{{1, "a"}, {3, "b"}, {2, ""}}
-		var calls int
+	t.Run("fails on a partial list without remainingItemCount", func(t *testing.T) {
 		fakeClient := fake.NewClientBuilder().WithScheme(testScheme()).WithInterceptorFuncs(interceptor.Funcs{
 			List: func(_ context.Context, _ client.WithWatch, list client.ObjectList, _ ...client.ListOption) error {
-				page := pages[calls]
-				calls++
 				metaList := list.(*metav1.PartialObjectMetadataList)
-				metaList.Items = make([]metav1.PartialObjectMetadata, page.items)
-				metaList.Continue = page.cont
+				metaList.Items = make([]metav1.PartialObjectMetadata, 1)
+				metaList.Continue = "next"
 				return nil
 			},
 		}).Build()
 
-		count, err := countObjects(context.Background(), fakeClient, podListGVK)
-		require.NoError(t, err)
-		assert.Equal(t, int64(6), count)
-		assert.Equal(t, 3, calls)
+		_, err := countObjects(context.Background(), fakeClient, podListGVK)
+		assert.Error(t, err)
 	})
 
 	t.Run("counts objects from a client", func(t *testing.T) {
@@ -120,34 +111,48 @@ func TestCoreGroupSizerCachesCounts(t *testing.T) {
 	sizer.now = func() time.Time { return now }
 	ctx := context.Background()
 
-	replicas, _, err := sizer.replicas(ctx)
-	require.NoError(t, err)
+	replicas, counts := sizer.replicas(ctx)
 	assert.Equal(t, int32(2), replicas)
+	require.NotNil(t, counts)
+	assert.Equal(t, int64(4000), counts.pods)
 	assert.Equal(t, 5, reader.lists, "one list per counted kind")
 
 	reader.counts = podCounts(40_000)
-	replicas, _, err = sizer.replicas(ctx)
-	require.NoError(t, err)
+	replicas, _ = sizer.replicas(ctx)
 	assert.Equal(t, int32(2), replicas, "counts are cached")
 	assert.Equal(t, 5, reader.lists)
 
 	now = now.Add(coreGroupCountsTTL)
-	replicas, _, err = sizer.replicas(ctx)
-	require.NoError(t, err)
+	replicas, _ = sizer.replicas(ctx)
 	assert.Equal(t, int32(3), replicas, "counts are refreshed after the TTL")
 	assert.Equal(t, 10, reader.lists)
 
-	now = now.Add(coreGroupCountsTTL)
+	now = now.Add(5 * coreGroupCountsTTL)
 	reader.err = errors.New("api server unavailable")
-	replicas, _, err = sizer.replicas(ctx)
-	require.NoError(t, err, "a failed refresh falls back to the previous counts")
-	assert.Equal(t, int32(3), replicas)
+	replicas, counts = sizer.replicas(ctx)
+	assert.Equal(t, int32(3), replicas, "a failed refresh uses the last counts, however old")
+	require.NotNil(t, counts)
+	assert.Equal(t, int64(40_000), counts.pods)
 }
 
-func TestCoreGroupSizerFirstCountFails(t *testing.T) {
-	sizer := newCoreGroupSizer(&countsReader{err: errors.New("forbidden")})
-	_, _, err := sizer.replicas(context.Background())
-	assert.Error(t, err)
+func TestCoreGroupSizerFallsBackUntilFirstCount(t *testing.T) {
+	reader := &countsReader{counts: podCounts(0), err: errors.New("forbidden")}
+	sizer := newCoreGroupSizer(reader)
+	ctx := context.Background()
+
+	replicas, counts := sizer.replicas(ctx)
+	assert.Equal(t, coreGroupFallbackReplicas, replicas)
+	assert.Nil(t, counts)
+
+	reader.err = nil
+	replicas, counts = sizer.replicas(ctx)
+	assert.Equal(t, int32(1), replicas, "the next reconcile retries without waiting for the TTL")
+	assert.NotNil(t, counts)
+
+	reader.err = errors.New("forbidden")
+	sizer.now = func() time.Time { return time.Now().Add(coreGroupCountsTTL) }
+	replicas, _ = sizer.replicas(ctx)
+	assert.Equal(t, int32(1), replicas, "once a count has succeeded, failures keep using it")
 }
 
 func TestSizeCoreGroup(t *testing.T) {
@@ -226,13 +231,14 @@ func TestSizeCoreGroup(t *testing.T) {
 	}
 }
 
-func TestSizeCoreGroupCountError(t *testing.T) {
+func TestSizeCoreGroupNeverCounted(t *testing.T) {
 	r := newTestReconciler(testScheme())
 	r.coreSizer = newCoreGroupSizer(&countsReader{err: errors.New("forbidden")})
 
 	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "foo-cluster-checks-runner-core", Namespace: "ns-1"}}
-	assert.Error(t, r.sizeCoreGroup(context.Background(), deployment))
-	assert.Nil(t, deployment.Spec.Replicas)
+	require.NoError(t, r.sizeCoreGroup(context.Background(), deployment))
+	assert.Equal(t, new(coreGroupFallbackReplicas), deployment.Spec.Replicas)
+	assert.Equal(t, "2", deployment.Annotations[coreGroupSizedReplicasAnnotation])
 }
 
 func TestReconcileCoreGroupSizing(t *testing.T) {

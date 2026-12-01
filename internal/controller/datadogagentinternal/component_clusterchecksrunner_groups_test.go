@@ -43,9 +43,10 @@ func newTestReconciler(sch *runtime.Scheme, objects ...client.Object) *Reconcile
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(scheme.Scheme, corev1.EventSource{Component: "component_clusterchecksrunner_groups_test"})
 	return &Reconciler{
-		client:   fakeClient,
-		recorder: recorder,
-		scheme:   sch,
+		client:    fakeClient,
+		recorder:  recorder,
+		scheme:    sch,
+		coreSizer: newCoreGroupSizer(fakeClient),
 	}
 }
 

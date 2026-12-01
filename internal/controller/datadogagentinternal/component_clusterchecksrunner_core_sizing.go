@@ -7,6 +7,7 @@ package datadogagentinternal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -32,8 +33,8 @@ const (
 
 	coreGroupCountsTTL = 10 * time.Minute
 
-	// countPageSize is used only when the API server doesn't return remainingItemCount.
-	countPageSize int64 = 500
+	// coreGroupFallbackReplicas is used until the Operator first manages to count the cluster's objects.
+	coreGroupFallbackReplicas int32 = 2
 )
 
 // coreGroupCounts holds the cluster-wide object counts the core group's size is based on.
@@ -76,25 +77,27 @@ func newCoreGroupSizer(reader client.Reader) *coreGroupSizer {
 	return &coreGroupSizer{reader: reader, now: time.Now}
 }
 
-// replicas returns the core group's replica count for the current counts. When a refresh fails, the previous counts
-// are used if there are any.
-func (s *coreGroupSizer) replicas(ctx context.Context) (int32, coreGroupCounts, error) {
+// replicas returns the core group's replica count. When counting fails, it uses the last counts that succeeded, however
+// old, and coreGroupFallbackReplicas if none ever did; the returned counts are nil in that case.
+func (s *coreGroupSizer) replicas(ctx context.Context) (int32, *coreGroupCounts) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.fetchedAt.IsZero() || s.now().Sub(s.fetchedAt) >= coreGroupCountsTTL {
 		counts, err := s.fetchCounts(ctx)
-		if err != nil {
-			if s.fetchedAt.IsZero() {
-				return 0, coreGroupCounts{}, err
-			}
-			ctrl.LoggerFrom(ctx).Error(err, "refreshing object counts for core group sizing, using the previous counts")
-		} else {
+		switch {
+		case err == nil:
 			s.counts = counts
 			s.fetchedAt = s.now()
+		case s.fetchedAt.IsZero():
+			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing, using the fallback replica count", "replicas", coreGroupFallbackReplicas)
+			return coreGroupFallbackReplicas, nil
+		default:
+			ctrl.LoggerFrom(ctx).Error(err, "refreshing object counts for core group sizing, using the previous counts", "countedAt", s.fetchedAt)
 		}
 	}
-	return coreGroupReplicasForScore(s.counts.score()), s.counts, nil
+	counts := s.counts
+	return coreGroupReplicasForScore(counts.score()), &counts
 }
 
 func (s *coreGroupSizer) fetchCounts(ctx context.Context) (coreGroupCounts, error) {
@@ -118,8 +121,8 @@ func (s *coreGroupSizer) fetchCounts(ctx context.Context) (coreGroupCounts, erro
 	return counts, nil
 }
 
-// countObjects counts objects with metadata-only lists. A list with limit=1 is enough when the API server returns
-// remainingItemCount; otherwise it pages through.
+// countObjects counts objects with a metadata-only list of limit 1. The API server reports how many items remain for
+// lists without selectors, and omits the count only when the list is complete.
 func countObjects(ctx context.Context, reader client.Reader, listGVK schema.GroupVersionKind) (int64, error) {
 	list := &metav1.PartialObjectMetadataList{}
 	list.SetGroupVersionKind(listGVK)
@@ -129,31 +132,10 @@ func countObjects(ctx context.Context, reader client.Reader, listGVK schema.Grou
 	if list.RemainingItemCount != nil {
 		return int64(len(list.Items)) + *list.RemainingItemCount, nil
 	}
-
-	count := int64(len(list.Items))
-	for cont := list.Continue; cont != ""; cont = list.Continue {
-		list = &metav1.PartialObjectMetadataList{}
-		list.SetGroupVersionKind(listGVK)
-		if err := reader.List(ctx, list, client.Limit(countPageSize), client.Continue(cont)); err != nil {
-			return 0, err
-		}
-		count += int64(len(list.Items))
+	if list.Continue != "" {
+		return 0, errors.New("the API server returned a partial list without remainingItemCount")
 	}
-	return count, nil
-}
-
-func (r *Reconciler) coreGroupSizer() *coreGroupSizer {
-	r.coreSizerOnce.Do(func() {
-		if r.coreSizer != nil {
-			return
-		}
-		reader := r.apiReader
-		if reader == nil {
-			reader = r.client
-		}
-		r.coreSizer = newCoreGroupSizer(reader)
-	})
-	return r.coreSizer
+	return int64(len(list.Items)), nil
 }
 
 // sizeCoreGroup sets the core group Deployment's replica count from the cluster's size, unless something else has
@@ -175,13 +157,14 @@ func (r *Reconciler) sizeCoreGroup(ctx context.Context, deployment *appsv1.Deplo
 		}
 	}
 
-	replicas, counts, err := r.coreGroupSizer().replicas(ctx)
-	if err != nil {
-		return err
-	}
+	replicas, counts := r.coreSizer.replicas(ctx)
 	if !exists || current.Spec.Replicas == nil || *current.Spec.Replicas != replicas {
-		ctrl.LoggerFrom(ctx).Info("Sizing the core cluster checks runner group", "replicas", replicas, "score", counts.score(),
-			"pods", counts.pods, "nodes", counts.nodes, "deployments", counts.deployments, "replicaSets", counts.replicaSets, "jobs", counts.jobs)
+		fields := []any{"replicas", replicas}
+		if counts != nil {
+			fields = append(fields, "score", counts.score(), "pods", counts.pods, "nodes", counts.nodes,
+				"deployments", counts.deployments, "replicaSets", counts.replicaSets, "jobs", counts.jobs)
+		}
+		ctrl.LoggerFrom(ctx).Info("Sizing the core cluster checks runner group", fields...)
 	}
 	deployment.Spec.Replicas = &replicas
 	setDeploymentAnnotation(deployment, coreGroupSizedReplicasAnnotation, strconv.Itoa(int(replicas)))
