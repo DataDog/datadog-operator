@@ -179,26 +179,26 @@ Further example manifests are provided [in the supported resources table](#suppo
 
 ## Secret references
 
-String values in `spec.jsonSpec` support [secret references](../secret_management.md#secret-references-in-resources). See the [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml) for a Synthetics API test using a Kubernetes Secret. Secret changes are applied at the next [force sync](#controller-tuning).
+Use `ENC[<handle>]` as an entire string value in `spec.jsonSpec` to reference a secret. See [secret references in resources](../secret_management.md#secret-references-in-resources) for configuration and behavior. See the [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml) for a Synthetics API test using a Kubernetes Secret. Secret changes are applied at the next [force sync](#controller-tuning).
 
 ## Controller tuning
 
-Use these settings to control how often the Operator checks resources and how many it processes at once.
+The `DatadogGenericResource` controller exposes several tuning options for large installations or load tests.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD` | `60` minutes | How often the Operator checks and reapplies the resource configuration in Datadog. For example, `"30"` sets a 30-minute interval. Unchanged monitors are not updated unless they contain secret references, set `restriction_policy`, or include fields that Datadog does not return. Other resource types are updated on every check. |
-| `--datadogGenericResourceRequeuePeriod` / `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` | `60s` | How often the Operator checks a resource again after successfully processing it. When state polling is enabled, this also controls how often monitor and SLO status is refreshed. Accepts durations such as `30s` or `5m`. The CLI flag takes precedence over the environment variable. |
-| `DD_STATE_POLLING_ENABLED` | `true` | Enables periodic status checks for `monitor` and `slo` resources (also applies to `DatadogMonitor`). Set to `false` to reduce Datadog API requests when you do not need `.status.state`. When disabled, `.status.state` is `PollingDisabled` and the `StateSynced` condition is `False`. |
+| `DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD` | `60` minutes | Interval, in minutes, for checking that the Datadog API resource definition still matches the Kubernetes `DatadogGenericResource`. For example, `"30"` changes the interval to 30 minutes. `monitor` resources without secret references are only updated when the monitor in Datadog changed since the Operator last wrote it (tracked in `status.remoteDefinitionHash`). Monitor force syncs and state polls send the ETag of the last such read (`status.etag`) in `If-None-Match`, so Datadog answers `304 Not Modified` without a body while the monitor, including its state, is unchanged. This comparison covers the monitor definition and every top-level `jsonSpec` field, so keep response-only fields such as `state`, `overall_state`, or `matching_downtimes` out of `jsonSpec`: they change without any edit and cause unnecessary updates. Monitors are updated on every check when `jsonSpec` sets `restriction_policy` or a field that Datadog does not return. Other resource types are updated on every check. |
+| `--datadogGenericResourceRequeuePeriod` / `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` | `60s` | Scheduled requeue interval for each `DatadogGenericResource` after a successful reconcile. When state polling is enabled, the controller also polls Datadog-side live state on idle requeues for resource types that expose it, currently `monitor` and `slo`. Accepts Go duration strings such as `30s` or `5m`. |
+| `DD_STATE_POLLING_ENABLED` | `true` | Polls live state for `monitor` and `slo` resources (also applies to `DatadogMonitor`). Polling can hit Datadog API rate limits and slow down other operations, so enable it only when you need `.status.state`. When `false`, `.status.state` is `PollingDisabled` and the `StateSynced` condition is `False`. Set it explicitly: the default will change to `false`. |
 | `--datadogGenericResourceMaxConcurrentReconciles` / `DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES` | `1` | Maximum number of `DatadogGenericResource` objects that the controller reconciles at the same time. |
-
-For monitors, leave fields returned only by the Datadog API, such as `state`, `overall_state`, and `matching_downtimes`, out of `jsonSpec`. These fields can change independently of your configuration and cause unnecessary updates.
 
 Increasing `--datadogGenericResourceMaxConcurrentReconciles` can improve throughput when creating, updating, deleting, or periodically syncing many resources. The tradeoff is higher Operator CPU usage and more concurrent requests to the Datadog API. Setting this value too high can increase the likelihood of Datadog API rate limits, especially when many resources reconcile at once or when the requeue interval is short.
 
+Lowering `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` or `--datadogGenericResourceRequeuePeriod` makes all `DatadogGenericResource` objects reconcile more often. For `monitor` and `slo` resources, it also keeps `.status.state` fresher. The tradeoff is more Operator work and, for requeues that call the Datadog API, more API traffic. Raising the interval reduces polling overhead at the cost of slower periodic reconciliation and less frequent state updates.
+
 ## Datadog-side status
 
-For `monitor` and `slo` resources, the Operator copies their current status from Datadog into these fields. You can inspect them with `kubectl`:
+For resource types that expose a live state in the Datadog backend, the controller reflects that state into the `DatadogGenericResource` `.status` so it can be inspected directly from `kubectl` without leaving the cluster:
 
 | Field | Description |
 | --- | --- |
@@ -214,9 +214,11 @@ kubectl get datadoggenericresource    # shows state and last state sync columns
 kubectl wait --for=condition=StateSynced datadoggenericresource/<name>
 ```
 
-When state polling is enabled, the Operator refreshes these fields at the [configured interval](#controller-tuning). Status updates can be delayed while the Operator processes resource changes. Other resource types leave these fields empty.
+The controller requeues every `DatadogGenericResource` roughly every 60 seconds by default. This interval is controlled by `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` or the `--datadogGenericResourceRequeuePeriod` manager flag, with the CLI flag taking precedence when both are set. When state polling is enabled, these idle requeues refresh `state` for `monitor` and `slo` resources. For resource types without live state, the state fields remain empty. Status polling requeues have lower priority than normal create, update, and delete work, so Datadog-side state updates may be delayed when the controller queue is busy. This keeps management operations ahead of background state polling, but means `.status.state` is eventually consistent rather than immediate.
 
-If a status check fails, `StateSynced` is `False` and the last known state is preserved. The Operator continues managing the resource and retries the status check.
+Failures are visible only through the `StateSynced` condition. They do not break the reconcile loop and the last-known `state` is retained until a subsequent refresh succeeds.
+
+This information is currently surfaced for `monitor` and `slo` resources. Resource types that do not expose live Datadog-side state (e.g., `dashboard`, `notebook`) leave these fields empty.
 
 ## Comparison with existing CRDs
 
