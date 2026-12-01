@@ -96,6 +96,10 @@ func newKindVMRunOpts(params *KubernetesProvisionerParams) []kindvm.RunOption {
 	runOpts := []kindvm.RunOption{
 		kindvm.WithName(provisionerName),
 		kindvm.WithVMOptions(ec2.WithUserData(UserData), ec2.WithInstanceType("m5.xlarge")),
+		// The kindvm provisioner defaults to a VM without internet access, which only
+		// reaches the internal ECR mirror. The suites pull the Agent and test workload
+		// images from public registries (public.ecr.aws, Docker Hub).
+		kindvm.WithInternetAccess(),
 		// Run the fakeintake as a container on the VM rather than on ECS Fargate:
 		// the VM no longer waits for the ECS service, and the fakeintake goes away
 		// with the VM at destroy. No-op when the fakeintake is disabled.
