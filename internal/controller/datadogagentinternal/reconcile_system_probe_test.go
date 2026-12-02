@@ -215,8 +215,8 @@ func TestSystemProbeSplit_NPMUSMCWS(t *testing.T) {
 	// Shared hostPaths (O-1) in both pods.
 	for _, pod := range []corev1.PodSpec{nodePod, spPod} {
 		for name, path := range map[string]string{
-			common.AuthVolumeName:                   "/var/run/datadog-system-probe/auth",
-			common.SystemProbeSocketVolumeName:      "/var/run/datadog-system-probe/sysprobe",
+			common.AuthVolumeName:                 "/var/run/datadog-system-probe/auth",
+			common.SystemProbeSocketVolumeName:    "/var/run/datadog-system-probe/sysprobe",
 			experimental.SystemProbeIPCVolumeName: "/var/run/datadog-system-probe/ipc",
 		} {
 			v := volume(pod, name)
@@ -305,7 +305,7 @@ func TestSystemProbeSplit_SkipReasons(t *testing.T) {
 			reason:   experimental.SkipReasonWindows,
 		},
 		{
-			name: "no system-probe container",
+			name:   "no system-probe container",
 			mutate: disableSystemProbeFeatures,
 			reason: experimental.SkipReasonNoSystemProbeContainer,
 		},
