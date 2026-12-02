@@ -26,17 +26,13 @@ import (
 )
 
 const (
-	// coreGroupSizedReplicasAnnotation records the replica count the Operator last set on the core group. A live count
-	// that differs means something else (an HPA, a DPA, kubectl scale) scales the Deployment, and the Operator backs off.
-	coreGroupSizedReplicasAnnotation = "agent.datadoghq.com/core-group-sized-replicas"
-
 	coreGroupTwoReplicasScore   int64 = 10_000
 	coreGroupThreeReplicasScore int64 = 100_000
 
 	coreGroupCountsTTL = 10 * time.Minute
 
-	// coreGroupFallbackReplicas is used until the Operator first manages to count the cluster's objects, unless the
-	// Deployment already carries a count the Operator set.
+	// coreGroupFallbackReplicas is used for a new core group Deployment until the Operator first manages to count the
+	// cluster's objects.
 	coreGroupFallbackReplicas int32 = 2
 )
 
@@ -81,9 +77,8 @@ func newCoreGroupSizer(reader client.Reader) *coreGroupSizer {
 }
 
 // replicas returns the core group's replica count. When counting fails, it uses the last counts that succeeded, however
-// old. If none ever did, it returns seed, the count the Operator last set on the Deployment, or coreGroupFallbackReplicas
-// without one; the returned counts are nil in that case.
-func (s *coreGroupSizer) replicas(ctx context.Context, seed *int32) (int32, *coreGroupCounts) {
+// old; ok is false when none ever did.
+func (s *coreGroupSizer) replicas(ctx context.Context) (replicas int32, counts coreGroupCounts, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -94,18 +89,13 @@ func (s *coreGroupSizer) replicas(ctx context.Context, seed *int32) (int32, *cor
 			s.counts = counts
 			s.fetchedAt = s.now()
 		case s.fetchedAt.IsZero():
-			replicas := coreGroupFallbackReplicas
-			if seed != nil {
-				replicas = *seed
-			}
-			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing, keeping a replica count until a count succeeds", "replicas", replicas)
-			return replicas, nil
+			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing")
+			return 0, coreGroupCounts{}, false
 		default:
 			ctrl.LoggerFrom(ctx).Error(err, "refreshing object counts for core group sizing, using the previous counts", "countedAt", s.fetchedAt)
 		}
 	}
-	counts := s.counts
-	return coreGroupReplicasForScore(counts.score()), &counts
+	return coreGroupReplicasForScore(s.counts.score()), s.counts, true
 }
 
 func (s *coreGroupSizer) fetchCounts(ctx context.Context) (coreGroupCounts, error) {
@@ -153,22 +143,9 @@ func coreGroupSizingEnabled(obj metav1.Object) bool {
 	return err != nil || enabled
 }
 
-// deploymentHashInput returns what a Deployment's spec hash covers. The core group's sizing annotation is included so a
-// change to it alone is written; that only touches Deployment metadata, never the pod template, so no pods restart.
-// Other Deployments hash their spec alone, as before.
-func deploymentHashInput(deployment *appsv1.Deployment) any {
-	sized, ok := deployment.Annotations[coreGroupSizedReplicasAnnotation]
-	if !ok {
-		return deployment.Spec
-	}
-	return struct {
-		Spec          appsv1.DeploymentSpec `json:"spec"`
-		SizedReplicas string                `json:"sizedReplicas"`
-	}{deployment.Spec, sized}
-}
-
-// sizeCoreGroup sets the core group Deployment's replica count from the cluster's size, unless something else has
-// changed the live count since the Operator last set it. It must only be called when no replica count is configured.
+// sizeCoreGroup sets the core group Deployment's replica count from the cluster's size. Until the Operator first manages
+// to count the cluster's objects, an existing Deployment keeps its current count and a new one gets
+// coreGroupFallbackReplicas. It must only be called when sizing is on and no replica count is configured.
 func (r *Reconciler) sizeCoreGroup(ctx context.Context, deployment *appsv1.Deployment) error {
 	current := &appsv1.Deployment{}
 	err := r.client.Get(ctx, client.ObjectKeyFromObject(deployment), current)
@@ -177,34 +154,22 @@ func (r *Reconciler) sizeCoreGroup(ctx context.Context, deployment *appsv1.Deplo
 	}
 	exists := err == nil
 
-	var seed *int32
-	if exists {
-		if last := current.Annotations[coreGroupSizedReplicasAnnotation]; last != "" {
-			if current.Spec.Replicas == nil || strconv.Itoa(int(*current.Spec.Replicas)) != last {
-				setDeploymentAnnotation(deployment, coreGroupSizedReplicasAnnotation, last)
-				return nil
-			}
-			seed = current.Spec.Replicas
+	replicas, counts, ok := r.coreSizer.replicas(ctx)
+	if !ok {
+		if exists {
+			// Leaving the count unset makes the update keep the live one.
+			return nil
 		}
+		replicas = coreGroupFallbackReplicas
 	}
-
-	replicas, counts := r.coreSizer.replicas(ctx, seed)
 	if !exists || current.Spec.Replicas == nil || *current.Spec.Replicas != replicas {
 		fields := []any{"replicas", replicas}
-		if counts != nil {
+		if ok {
 			fields = append(fields, "score", counts.score(), "pods", counts.pods, "nodes", counts.nodes,
 				"deployments", counts.deployments, "replicaSets", counts.replicaSets, "jobs", counts.jobs)
 		}
 		ctrl.LoggerFrom(ctx).Info("Sizing the core cluster checks runner group", fields...)
 	}
 	deployment.Spec.Replicas = &replicas
-	setDeploymentAnnotation(deployment, coreGroupSizedReplicasAnnotation, strconv.Itoa(int(replicas)))
 	return nil
-}
-
-func setDeploymentAnnotation(deployment *appsv1.Deployment, key, value string) {
-	if deployment.Annotations == nil {
-		deployment.Annotations = map[string]string{}
-	}
-	deployment.Annotations[key] = value
 }

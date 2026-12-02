@@ -99,16 +99,9 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 		}
 	}
 
-	if group.Name == componentccr.CoreGroupName {
-		switch {
-		case deployment.Spec.Replicas != nil, !coreGroupSizingEnabled(ddai):
-			// A configured count or an autoscaler owns the Deployment, so a later unset or enable starts sizing from it
-			// rather than backing off.
-			setDeploymentAnnotation(deployment, coreGroupSizedReplicasAnnotation, "")
-		default:
-			if err := r.sizeCoreGroup(ctx, deployment); err != nil {
-				objLogger.Error(err, "sizing the core cluster checks runner group, keeping its current replica count")
-			}
+	if group.Name == componentccr.CoreGroupName && deployment.Spec.Replicas == nil && coreGroupSizingEnabled(ddai) {
+		if err := r.sizeCoreGroup(ctx, deployment); err != nil {
+			objLogger.Error(err, "sizing the core cluster checks runner group, keeping its current replica count")
 		}
 	}
 
