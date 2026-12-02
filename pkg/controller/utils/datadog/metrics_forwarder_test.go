@@ -7,8 +7,11 @@ package datadog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"reflect"
 	"strings"
@@ -17,6 +20,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV2"
 	"github.com/go-logr/logr"
 	"k8s.io/utils/ptr"
 
@@ -1342,6 +1347,144 @@ func Test_getbaseURL(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_getEventsURL(t *testing.T) {
+	tests := []struct {
+		name   string
+		global *v2alpha1.GlobalConfig
+		want   string
+	}{
+		{
+			name: "default",
+			want: "https://event-management-intake.datadoghq.com",
+		},
+		{
+			name:   "site",
+			global: &v2alpha1.GlobalConfig{Site: ptr.To("datadoghq.eu")},
+			want:   "https://event-management-intake.datadoghq.eu",
+		},
+		{
+			name:   "endpoint URL is used as-is",
+			global: &v2alpha1.GlobalConfig{Endpoint: &v2alpha1.Endpoint{URL: ptr.To("https://api.proxy.example.com")}},
+			want:   "https://api.proxy.example.com",
+		},
+		{
+			name: "endpoint URL takes precedence over site",
+			global: &v2alpha1.GlobalConfig{
+				Site:     ptr.To("datadoghq.eu"),
+				Endpoint: &v2alpha1.Endpoint{URL: ptr.To("https://api.proxy.example.com")},
+			},
+			want: "https://api.proxy.example.com",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := testutils.NewDatadogAgent("foo", "bar", tt.global)
+			assert.Equal(t, tt.want, getEventsURL(&dda.Spec))
+		})
+	}
+}
+
+func Test_setupFromOperator_eventsURL(t *testing.T) {
+	tests := []struct {
+		name          string
+		env           map[string]string
+		wantBaseURL   string
+		wantEventsURL string
+	}{
+		{
+			name:          "default",
+			wantBaseURL:   defaultbaseURL,
+			wantEventsURL: defaultEventsURL,
+		},
+		{
+			name:          "DD_SITE",
+			env:           map[string]string{constants.DDSite: "datadoghq.eu"},
+			wantBaseURL:   "https://api.datadoghq.eu",
+			wantEventsURL: "https://event-management-intake.datadoghq.eu",
+		},
+		{
+			name:          "DD_URL is used as-is",
+			env:           map[string]string{constants.DDURL: "https://api.proxy.example.com", constants.DDSite: "datadoghq.eu"},
+			wantBaseURL:   "https://api.proxy.example.com",
+			wantEventsURL: "https://api.proxy.example.com",
+		},
+		{
+			name:          "DD_DD_URL is used as-is",
+			env:           map[string]string{constants.DDddURL: "https://api.proxy.example.com"},
+			wantBaseURL:   "https://api.proxy.example.com",
+			wantEventsURL: "https://api.proxy.example.com",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, k := range []string{constants.DDddURL, constants.DDURL, constants.DDSite} {
+				t.Setenv(k, "")
+			}
+			t.Setenv(constants.DDAPIKey, "api-key")
+			t.Setenv(constants.DDAppKey, "app-key")
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			mf := &metricsForwarder{credsManager: config.NewCredentialManager(fake.NewFakeClient())}
+			assert.True(t, mf.setupFromOperator())
+			assert.Equal(t, tt.wantBaseURL, mf.baseURL)
+			assert.Equal(t, tt.wantEventsURL, mf.eventsURL)
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func Test_delegatedSendEvent(t *testing.T) {
+	var gotReq *http.Request
+	var gotBody []byte
+	cfg := datadogapi.NewConfiguration()
+	cfg.HTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		gotReq = r
+		gotBody, _ = io.ReadAll(r.Body)
+		return &http.Response{
+			StatusCode: http.StatusAccepted,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	mf := &metricsForwarder{
+		id:                  "DatadogAgent/datadog/" + strings.Repeat("a", 200),
+		monitoredObjectKind: datadogAgentKind,
+		apiKey:              "api-key",
+		eventsURL:           "https://event-management-intake.datadoghq.eu",
+		globalTags:          []string{"cluster_name:foo"},
+		tags:                []string{"cr_namespace:datadog"},
+		datadogEventsAPI:    datadogV2.NewEventsApi(datadogapi.NewAPIClient(cfg)),
+	}
+
+	assert.NoError(t, mf.delegatedSendEvent("Detect Custom Resource foo", DetectionEvent))
+	assert.Equal(t, "https://event-management-intake.datadoghq.eu/api/v2/events", gotReq.URL.String())
+	assert.Equal(t, "api-key", gotReq.Header.Get("DD-API-KEY"))
+
+	var body map[string]any
+	assert.NoError(t, json.Unmarshal(gotBody, &body))
+	data := body["data"].(map[string]any)
+	assert.Equal(t, "event", data["type"])
+	attrs := data["attributes"].(map[string]any)
+	assert.Equal(t, "change", attrs["category"])
+	assert.Equal(t, "Detect Custom Resource foo", attrs["title"])
+	assert.Equal(t, "system", attrs["integration_id"])
+	assert.ElementsMatch(t, []any{"cluster_name:foo", "cr_namespace:datadog"}, attrs["tags"])
+	_, err := time.Parse(time.RFC3339, attrs["timestamp"].(string))
+	assert.NoError(t, err)
+
+	custom := attrs["attributes"].(map[string]any)
+	changed := custom["changed_resource"].(map[string]any)
+	assert.Equal(t, "configuration", changed["type"])
+	assert.Len(t, changed["name"], maxEventChangedResourceNameLen)
+	assert.Equal(t, map[string]any{"kind": datadogAgentKind, "action": "Detect"}, custom["change_metadata"])
 }
 
 func createPlatformInfo() *kubernetes.PlatformInfo {
