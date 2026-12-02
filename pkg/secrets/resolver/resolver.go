@@ -45,8 +45,10 @@ func Cause(err error) error {
 
 // Resolver resolves whole-string ENC[] references in JSON values.
 type Resolver struct {
-	backend   secrets.Decryptor
-	configErr error
+	backend    secrets.Decryptor
+	configured bool
+	configErr  error
+	access     Access
 }
 
 // Result is the outcome of ResolveJSON.
@@ -57,9 +59,9 @@ type Result struct {
 	Values []string
 }
 
-// New returns a Resolver using backend. References fail if no backend is configured or configErr is set.
-func New(backend secrets.Decryptor, configErr error) *Resolver {
-	return &Resolver{backend: backend, configErr: configErr}
+// New returns a Resolver using backend and access rules. References fail if no backend is configured or configErr is set.
+func New(backend secrets.Decryptor, configured bool, configErr error, access Access) *Resolver {
+	return &Resolver{backend: backend, configured: configured, configErr: configErr, access: access}
 }
 
 // HasReferences reports whether jsonSpec contains whole-string secret references.
@@ -68,8 +70,9 @@ func HasReferences(jsonSpec string) bool {
 	return ok && len(findHandles(tree)) > 0
 }
 
-// ResolveJSON replaces references in jsonSpec with their values. Errors name handles, never values.
-func (r *Resolver) ResolveJSON(jsonSpec string) (Result, error) {
+// ResolveJSON replaces references in jsonSpec, from a resource in namespace, with their values.
+// Access rules are checked before any secret is fetched. Errors name handles, never values.
+func (r *Resolver) ResolveJSON(namespace, jsonSpec string) (Result, error) {
 	unchanged := Result{JSON: jsonSpec}
 	// Invalid JSON is left for the caller to report.
 	tree, ok := decode(jsonSpec)
@@ -92,6 +95,9 @@ func (r *Resolver) ResolveJSON(jsonSpec string) (Result, error) {
 	}
 	if slices.Contains(handles, "") {
 		return Result{}, fmt.Errorf("%w: empty ENC[] reference", ErrUnresolved)
+	}
+	if denied := slices.DeleteFunc(slices.Clone(handles), func(h string) bool { return r.access.allows(namespace, h) }); len(denied) > 0 {
+		return Result{}, fmt.Errorf("%w: %w for namespace %q: %s", ErrUnresolved, ErrDenied, namespace, strings.Join(denied, ", "))
 	}
 
 	values, err := r.fetch(handles)

@@ -58,11 +58,13 @@ type fakeSecretResolver struct {
 	err       error
 	value     string
 	calls     int
+	namespace string
 	onResolve func()
 }
 
-func (f *fakeSecretResolver) ResolveJSON(spec string) (resolver.Result, error) {
+func (f *fakeSecretResolver) ResolveJSON(namespace, spec string) (resolver.Result, error) {
 	f.calls++
+	f.namespace = namespace
 	if f.onResolve != nil {
 		f.onResolve()
 	}
@@ -168,6 +170,7 @@ func TestSecretsCreateResolvesCopy(t *testing.T) {
 	env.reconcile(t)
 	assert.Equal(t, 1, mockCreateCalls)
 	assert.JSONEq(t, specResolved, mockLastJSONSpec)
+	assert.Equal(t, resourcesNamespace, env.resolver.namespace, "access rules need the resource's namespace")
 
 	obj := env.get(t)
 	assert.Equal(t, specWithRef, obj.Spec.JsonSpec, "the resource must keep the reference")
