@@ -6,9 +6,12 @@
 package experimental
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-logr/logr"
+	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
@@ -16,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 )
 
@@ -159,5 +163,25 @@ func testDaemonSet() *appsv1.DaemonSet {
 				},
 			},
 		},
+	}
+}
+
+func TestApplySystemProbeSplit_DyninstWarnsWithoutAPMHostPort(t *testing.T) {
+	for name, hostPort := range map[string]bool{"hostPort on": true, "hostPort off": false} {
+		t.Run(name, func(t *testing.T) {
+			var logs []string
+			logger := funcr.New(func(_, args string) { logs = append(logs, args) }, funcr.Options{})
+			ds := testDaemonSet()
+			sp := &ds.Spec.Template.Spec.Containers[2]
+			sp.Env = append(sp.Env, corev1.EnvVar{Name: ddDynamicInstrumentationEnabled, Value: "true"})
+			spec := &v2alpha1.DatadogAgentSpec{Features: &v2alpha1.DatadogFeatures{APM: &v2alpha1.APMFeatureConfig{
+				Enabled: new(true), HostPortConfig: &v2alpha1.HostPortConfig{Enabled: new(hostPort)},
+			}}}
+			_, spDS, reason := ApplySystemProbeSplit(logger, optIn(), spec, ds, false, false)
+			require.Empty(t, reason)
+			require.NotNil(t, spDS)
+			warned := slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "APM hostPort is not enabled") })
+			assert.Equal(t, !hostPort, warned)
+		})
 	}
 }

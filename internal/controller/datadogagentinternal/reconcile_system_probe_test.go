@@ -455,6 +455,9 @@ func TestSystemProbeSplit_DogStatsDUDS(t *testing.T) {
 			assert.Equal(t, uds, ok)
 			if uds {
 				assert.True(t, strings.HasPrefix(v, "/var/run/datadog/"))
+				core := findContainer(t, getDS(t, r, spTestAgentDS).Spec.Template.Spec, string(apicommon.CoreAgentContainerName))
+				coreValue, _ := envValue(core, "DD_DOGSTATSD_SOCKET")
+				assert.Equal(t, coreValue, v, "system-probe must use the core agent's DSD socket")
 			}
 		})
 	}
@@ -600,4 +603,42 @@ func setOwner(r *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal, ds *a
 	}}
 	_ = r
 	return nil
+}
+
+// dyninst: unix:// trace-agent URLs are unsupported, so system-probe reaches the trace-agent through the node IP.
+func TestSystemProbeSplit_DyninstAgentHost(t *testing.T) {
+	for name, tt := range map[string]struct {
+		dyninst, apmHostPort bool
+	}{
+		"dyninst with APM hostPort":    {true, true},
+		"dyninst without APM hostPort": {true, false},
+		"no dyninst":                   {false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRolloutTestReconciler(false)
+			renderNodeAgent(t, r, newSystemProbeTestDDAI(true, func(d *datadoghqv1alpha1.DatadogAgentInternal) {
+				d.Spec.Features.DynamicInstrumentation = &datadoghqv2alpha1.DynamicInstrumentationFeatureConfig{Enabled: ptr.To(tt.dyninst)}
+				d.Spec.Features.APM = &datadoghqv2alpha1.APMFeatureConfig{
+					Enabled:        ptr.To(true),
+					HostPortConfig: &datadoghqv2alpha1.HostPortConfig{Enabled: ptr.To(tt.apmHostPort)},
+				}
+			}), "")
+			sp := getDS(t, r, spTestSPDS)
+			require.NotNil(t, sp)
+			spc := findContainer(t, sp.Spec.Template.Spec, string(apicommon.SystemProbeContainerName))
+			var agentHost *corev1.EnvVar
+			for i := range spc.Env {
+				if spc.Env[i].Name == "DD_AGENT_HOST" {
+					agentHost = &spc.Env[i]
+				}
+			}
+			if !tt.dyninst {
+				assert.Nil(t, agentHost)
+				return
+			}
+			require.NotNil(t, agentHost)
+			require.NotNil(t, agentHost.ValueFrom)
+			assert.Equal(t, "status.hostIP", agentHost.ValueFrom.FieldRef.FieldPath)
+		})
+	}
 }

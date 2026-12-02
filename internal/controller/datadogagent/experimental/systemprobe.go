@@ -63,12 +63,15 @@ const (
 	systemProbeCallbackSocketFile = "system-probe.sock"
 
 	// Env names of the config contract (design v3).
-	DDCmdSocketPath               = "DD_CMD_SOCKET_PATH"
-	DDAgentIPCSocketPath          = "DD_AGENT_IPC_SOCKET_PATH"
-	DDRemoteAgentServerListenURI  = "DD_REMOTE_AGENT_SERVER_LISTEN_URI"
-	DDIPCCertFilePath             = "DD_IPC_CERT_FILE_PATH"
-	agentIPCEnvPrefix             = "DD_AGENT_IPC_"
-	appArmorContainerAnnotationKP = common.AppArmorAnnotationKey + "/"
+	DDCmdSocketPath                 = "DD_CMD_SOCKET_PATH"
+	DDAgentIPCSocketPath            = "DD_AGENT_IPC_SOCKET_PATH"
+	DDRemoteAgentServerListenURI    = "DD_REMOTE_AGENT_SERVER_LISTEN_URI"
+	DDIPCCertFilePath               = "DD_IPC_CERT_FILE_PATH"
+	DDDogstatsdSocket               = "DD_DOGSTATSD_SOCKET"
+	DDAgentHost                     = "DD_AGENT_HOST"
+	ddDynamicInstrumentationEnabled = "DD_DYNAMIC_INSTRUMENTATION_ENABLED"
+	agentIPCEnvPrefix               = "DD_AGENT_IPC_"
+	appArmorContainerAnnotationKP   = common.AppArmorAnnotationKey + "/"
 )
 
 // IsSystemProbeDaemonSetEnabled returns true when the experimental annotation opts into the split.
@@ -113,6 +116,7 @@ func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1
 		convertSharedHostPaths(&pod.Spec)
 	}
 	applyEnvContract(&ds.Spec.Template.Spec, &sp.Spec.Template.Spec)
+	applySystemProbeClientEnv(logger, spec, &ds.Spec.Template.Spec, &sp.Spec.Template.Spec)
 	for _, pod := range []*corev1.PodTemplateSpec{&ds.Spec.Template, &sp.Spec.Template} {
 		gcVolumes(&pod.Spec)
 	}
@@ -328,6 +332,44 @@ func applyEnvContract(nodePod, spPod *corev1.PodSpec) {
 			}
 			removeEnv(c, common.DDAgentIpcPort)
 		}
+	}
+}
+
+// applySystemProbeClientEnv points system-probe's own clients at the node Agent pod:
+//   - DogStatsD: the agent only uses UDS for system-probe's statsd when dogstatsd_socket is set,
+//     so set the core agent's DD_DOGSTATSD_SOCKET explicitly when the socket is a shared hostPath.
+//     Without UDS, system-probe's own statsd metrics are dropped (v1, by design).
+//   - dyninst: unix:// trace-agent URLs are not supported, so dyninst uploads go to the trace-agent
+//     through the node IP, which only works when the APM hostPort is enabled.
+func applySystemProbeClientEnv(logger logr.Logger, spec *v2alpha1.DatadogAgentSpec, nodePod, spPod *corev1.PodSpec) {
+	sp := &spPod.Containers[containerIndex(spPod.Containers, string(apicommon.SystemProbeContainerName))]
+
+	if v := volumeByName(spPod.Volumes, common.DogstatsdSocketVolumeName); v != nil && v.HostPath != nil {
+		if idx := containerIndex(nodePod.Containers, string(apicommon.CoreAgentContainerName)); idx >= 0 {
+			for _, e := range nodePod.Containers[idx].Env {
+				if e.Name == DDDogstatsdSocket && e.Value != "" {
+					setEnv(sp, DDDogstatsdSocket, e.Value)
+				}
+			}
+		}
+	}
+
+	dyninstEnabled := slices.ContainsFunc(sp.Env, func(e corev1.EnvVar) bool {
+		return e.Name == ddDynamicInstrumentationEnabled && e.Value == "true"
+	})
+	if !dyninstEnabled {
+		return
+	}
+	removeEnv(sp, DDAgentHost)
+	sp.Env = append(sp.Env, corev1.EnvVar{
+		Name:      DDAgentHost,
+		ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: common.FieldPathStatusHostIP}},
+	})
+	apmHostPort := spec != nil && spec.Features != nil && spec.Features.APM != nil &&
+		ptr.Deref(spec.Features.APM.Enabled, false) && spec.Features.APM.HostPortConfig != nil &&
+		ptr.Deref(spec.Features.APM.HostPortConfig.Enabled, false)
+	if !apmHostPort {
+		logger.Info("WARNING: dynamic instrumentation is enabled with the system-probe DaemonSet but the APM hostPort is not enabled; dyninst uploads will not reach the trace-agent")
 	}
 }
 
