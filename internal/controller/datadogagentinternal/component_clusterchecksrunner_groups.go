@@ -100,9 +100,7 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 	}
 
 	if group.Name == componentccr.CoreGroupName && deployment.Spec.Replicas == nil && coreGroupSizingEnabled(ddai) {
-		if err := r.sizeCoreGroup(ctx, deployment); err != nil {
-			objLogger.Error(err, "sizing the core cluster checks runner group, keeping its current replica count")
-		}
+		deployment.Spec.Replicas = new(r.coreSizer.replicas(ctx))
 	}
 
 	// The DDA-to-DDAI conversion only stamps the token checksum on the runner override when the default runners are on.
