@@ -249,7 +249,10 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 		nodes          []client.Object
 		// legacyLabelInUse simulates DaemonSets still selecting with the legacy label.
 		legacyLabelInUse bool
-		wantNodeLabels   map[string]map[string]string
+		// getErr, when set, is returned by every Get call.
+		getErr         error
+		wantErr        bool
+		wantNodeLabels map[string]map[string]string
 	}{
 		{
 			name:        "label multiple profile nodes and default node",
@@ -687,18 +690,59 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 				"node-profile": {agentprofile.NodeLabelKey("foo"): "profile"},
 			},
 		},
+		{
+			name:        "node removed before get is skipped",
+			description: "node-removed was listed earlier in the reconcile but no longer exists; it is skipped and node-1 is still labeled",
+			profilesByNode: map[string]types.NamespacedName{
+				"node-1":       {Namespace: "foo", Name: "profile-1"},
+				"node-removed": {Namespace: "foo", Name: "profile-1"},
+			},
+			nodes: []client.Object{
+				&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}},
+			},
+			wantNodeLabels: map[string]map[string]string{
+				"node-1": {agentprofile.NodeLabelKey("foo"): "profile-1"},
+			},
+		},
+		{
+			name:        "get error other than not found is returned",
+			description: "a Forbidden error from Get is returned and the node is not labeled",
+			profilesByNode: map[string]types.NamespacedName{
+				"node-1": {Namespace: "foo", Name: "profile-1"},
+			},
+			nodes: []client.Object{
+				&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}},
+			},
+			getErr:  apierrors.NewForbidden(corev1.Resource("nodes"), "node-1", errors.New("forbidden")),
+			wantErr: true,
+			wantNodeLabels: map[string]map[string]string{
+				"node-1": nil,
+			},
+		},
 	}
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(tt.nodes...).Build()
+			builder := fake.NewClientBuilder().WithScheme(sch).WithObjects(tt.nodes...)
+			if tt.getErr != nil {
+				builder = builder.WithInterceptorFuncs(interceptor.Funcs{
+					Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+						return tt.getErr
+					},
+				})
+			}
+			fakeClient := builder.Build()
 
 			r := &Reconciler{
 				client: fakeClient,
 			}
 
 			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, "foo", tt.legacyLabelInUse)
-			assert.NoError(t, err)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
 
 			nodeList := &corev1.NodeList{}
 			err = fakeClient.List(ctx, nodeList)
@@ -712,68 +756,6 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			}
 		})
 	}
-}
-
-func Test_labelNodesWithProfiles_nodeRemovedBeforeGet(t *testing.T) {
-	sch := runtime.NewScheme()
-	_ = scheme.AddToScheme(sch)
-	ctx := context.Background()
-
-	// node-removed is in profilesByNode (as if listed earlier in the reconcile)
-	// but its Get returns NotFound (as if it was deleted in the meantime).
-	fakeClient := fake.NewClientBuilder().WithScheme(sch).
-		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-				if key.Name == "node-removed" {
-					return apierrors.NewNotFound(corev1.Resource("nodes"), key.Name)
-				}
-				return c.Get(ctx, key, obj, opts...)
-			},
-		}).
-		Build()
-
-	r := &Reconciler{
-		client: fakeClient,
-	}
-
-	profilesByNode := map[string]types.NamespacedName{
-		"node-1":       {Namespace: "foo", Name: "profile-1"},
-		"node-removed": {Namespace: "foo", Name: "profile-1"},
-	}
-
-	err := r.labelNodesWithProfiles(ctx, profilesByNode, "foo", false)
-	assert.NoError(t, err)
-
-	node := &corev1.Node{}
-	assert.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-1"}, node))
-	assert.Equal(t, "profile-1", node.Labels[agentprofile.NodeLabelKey("foo")])
-}
-
-func Test_labelNodesWithProfiles_getErrorIsReturned(t *testing.T) {
-	sch := runtime.NewScheme()
-	_ = scheme.AddToScheme(sch)
-	ctx := context.Background()
-
-	fakeClient := fake.NewClientBuilder().WithScheme(sch).
-		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}).
-		WithInterceptorFuncs(interceptor.Funcs{
-			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-				return apierrors.NewForbidden(corev1.Resource("nodes"), key.Name, errors.New("forbidden"))
-			},
-		}).
-		Build()
-
-	r := &Reconciler{
-		client: fakeClient,
-	}
-
-	profilesByNode := map[string]types.NamespacedName{
-		"node-1": {Namespace: "foo", Name: "profile-1"},
-	}
-
-	err := r.labelNodesWithProfiles(ctx, profilesByNode, "foo", false)
-	assert.Error(t, err)
 }
 
 func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {

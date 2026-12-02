@@ -42,6 +42,7 @@ func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode 
 		if err := r.client.Get(ctx, types.NamespacedName{Name: nodeName}, node); err != nil {
 			if errors.IsNotFound(err) {
 				// The node was removed after the node list was read; nothing to label.
+				ctrl.LoggerFrom(ctx).V(1).Info("skipping node labeling, node no longer exists", "node", nodeName)
 				continue
 			}
 			return err
