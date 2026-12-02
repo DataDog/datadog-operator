@@ -20,7 +20,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 )
 
-const wantPreStop120 = "flock -s -w 120 /var/run/sysprobe/.running.lock true || true"
+const wantPreStop175 = "flock -s -w 175 /var/run/sysprobe/.running.lock true || true"
 
 var wantSystemProbeCommand = []string{"flock", "--exclusive", "--no-fork", "/var/run/sysprobe/.running.lock",
 	"system-probe", "--config=/etc/datadog-agent/system-probe.yaml"}
@@ -177,7 +177,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				assert.False(t, mounts[0].ReadOnly, "system-probe needs the socket volume read-write")
 
 				for _, name := range waiters {
-					assertWaiter(t, getContainer(t, spec, name), wantPreStop120)
+					assertWaiter(t, getContainer(t, spec, name), wantPreStop175)
 				}
 
 				for _, ic := range spec.InitContainers {
@@ -186,7 +186,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				}
 
 				require.NotNil(t, spec.TerminationGracePeriodSeconds)
-				assert.Equal(t, int64(135), *spec.TerminationGracePeriodSeconds)
+				assert.Equal(t, int64(190), *spec.TerminationGracePeriodSeconds)
 				assert.Len(t, spec.Volumes, 1)
 			},
 		},
@@ -227,27 +227,27 @@ func TestApplyOrderedShutdown(t *testing.T) {
 				require.Len(t, mounts, 1)
 				assert.False(t, mounts[0].ReadOnly)
 				// The core agent's existing read-only mount isn't duplicated either.
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop175)
 			},
 		},
 		{
-			name: "existing grace of 190 is kept",
+			name: "existing grace of 300 is kept",
 			mutate: func(tmpl *corev1.PodTemplateSpec) {
-				tmpl.Spec.TerminationGracePeriodSeconds = ptr.To[int64](190)
+				tmpl.Spec.TerminationGracePeriodSeconds = ptr.To[int64](300)
 			},
 			check: func(t *testing.T, spec *corev1.PodSpec) {
-				assert.Equal(t, int64(190), *spec.TerminationGracePeriodSeconds)
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
+				assert.Equal(t, int64(300), *spec.TerminationGracePeriodSeconds)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop175)
 			},
 		},
 		{
-			name: "existing grace of 40 is raised to 135",
+			name: "existing grace of 40 is raised to 190",
 			mutate: func(tmpl *corev1.PodTemplateSpec) {
 				tmpl.Spec.TerminationGracePeriodSeconds = ptr.To[int64](40)
 			},
 			check: func(t *testing.T, spec *corev1.PodSpec) {
-				assert.Equal(t, int64(135), *spec.TerminationGracePeriodSeconds)
-				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop120)
+				assert.Equal(t, int64(190), *spec.TerminationGracePeriodSeconds)
+				assertWaiter(t, getContainer(t, spec, apicommon.CoreAgentContainerName), wantPreStop175)
 			},
 		},
 	}

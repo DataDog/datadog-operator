@@ -28,7 +28,7 @@ const (
 	orderedShutdownAgentBudgetSeconds int64 = 15
 	// orderedShutdownSystemProbeBudgetSeconds is the longest the other
 	// containers wait for system-probe to exit before they receive SIGTERM.
-	orderedShutdownSystemProbeBudgetSeconds int64 = 120
+	orderedShutdownSystemProbeBudgetSeconds = common.NodeAgentExtendedTerminationGracePeriodSeconds - orderedShutdownAgentBudgetSeconds
 )
 
 // IsOrderedShutdownEnabled reports whether the DDA/DDAI opted in to ordered
@@ -87,9 +87,9 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 	_ = manager.VolumeMount().AddVolumeMountToContainerWithMergeFunc(&rwMount, apicommon.SystemProbeContainerName, merger.IgnoreNewVolumeMountMergeFunction)
 	_, roMount := volume.GetVolumesEmptyDir(common.SystemProbeSocketVolumeName, common.SystemProbeSocketVolumePath, true)
 
-	// Leave room for the wait plus the other containers' shutdown; keep a longer
-	// grace period (such as the private action runner's).
-	grace := orderedShutdownSystemProbeBudgetSeconds + orderedShutdownAgentBudgetSeconds
+	// Same grace period as the private action runner: the wait plus the other
+	// containers' 15s to shut down. A longer one is kept.
+	grace := common.NodeAgentExtendedTerminationGracePeriodSeconds
 	if podSpec.TerminationGracePeriodSeconds != nil && *podSpec.TerminationGracePeriodSeconds > grace {
 		grace = *podSpec.TerminationGracePeriodSeconds
 	}
