@@ -14,7 +14,7 @@
 set -euo pipefail
 shopt -s extglob
 
-SGC_BIN=/usr/local/bin/secret-generic-connector
+SGC_BIN=${SGC_BIN:-/usr/local/bin/secret-generic-connector}
 # Matches the historical limit of the "helpers read-secret" command.
 MAX_SECRET_FILE_SIZE=8192
 
