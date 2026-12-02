@@ -334,6 +334,8 @@ prepare_e2e_plugins:
     - rm -f e2e_go_cache.tar.zst
     - mkdir -p ~/.pulumi && tar -I zstd -xf pulumi_plugins.tar.zst -C ~/.pulumi
     - rm -f pulumi_plugins.tar.zst
+    # The e2e-framework runs the Pulumi CLI from $PULUMI_HOME/bin (~/.pulumi/bin), not from the PATH.
+    - mkdir -p ~/.pulumi/bin && ln -sf "$(command -v pulumi)" ~/.pulumi/bin/pulumi
     # Generate GitHub token to avoid rate limiting when downloading Pulumi plugins
     - dd-octo-sts version
     - dd-octo-sts debug --scope DataDog/datadog-operator --policy self.gitlab.e2e
