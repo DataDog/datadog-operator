@@ -65,6 +65,7 @@ The Datadog operator also allows you to:
 - [Configure and provide custom checks to the Agents][6].
 - [Deploy the Datadog Cluster Agent with your node Agents][7].
 - [Secrets Management with the Datadog Operator][8].
+- [Opt in to component health reporting](docs/component_health.md) for Cluster Agent and Cluster Check Runner issues (disabled by default).
 
 ## Deprecation Notice
 
