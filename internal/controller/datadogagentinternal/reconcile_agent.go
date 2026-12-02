@@ -31,6 +31,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
@@ -231,16 +232,79 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 			return reconcile.Result{}, err
 		}
 		deleteStatusWithAgent(newStatus)
+		if err := r.cleanupSystemProbeDaemonSet(ctx, ddai, daemonset, newStatus, ""); err != nil {
+			return reconcile.Result{}, err
+		}
 		return reconcile.Result{}, nil
+	}
+
+	// Experimental: move system-probe into its own DaemonSet, after every pod mutation and before
+	// the ConfigMap checksum so each DaemonSet only hashes the ConfigMaps it mounts.
+	daemonset, systemProbeDaemonset, skipReason := experimental.ApplySystemProbeSplit(objLogger, ddai, &ddai.Spec, daemonset, singleContainerStrategyEnabled, windowsProfile)
+	if systemProbeDaemonset == nil {
+		if err := r.cleanupSystemProbeDaemonSet(ctx, ddai, daemonset, newStatus, skipReason); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
 
 	if r.options.RolloutOnConfigMapChangeEnabled {
 		if err := r.annotateConfigMapsChecksum(ctx, ddai.Namespace, &daemonset.Spec.Template); err != nil {
 			return result, err
 		}
+		if systemProbeDaemonset != nil {
+			if err := r.annotateConfigMapsChecksum(ctx, ddai.Namespace, &systemProbeDaemonset.Spec.Template); err != nil {
+				return result, err
+			}
+		}
 	}
 
-	return r.createOrUpdateDaemonset(ctx, ddai, daemonset, newStatus, updateDSStatusV2WithAgent)
+	result, err = r.createOrUpdateDaemonset(ctx, ddai, daemonset, newStatus, updateDSStatusV2WithAgent)
+	if systemProbeDaemonset == nil || utils.ShouldReturn(result, err) {
+		return result, err
+	}
+	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.SystemProbeDaemonSetSkippedConditionType)
+	return r.createOrUpdateDaemonset(ctx, ddai, systemProbeDaemonset, newStatus, updateDSStatusV2WithSystemProbe)
+}
+
+// updateDSStatusV2WithSystemProbe sets the SystemProbeDaemonSetReconcile condition. It never
+// touches newStatus.Agent: the system-probe DaemonSet has no status field yet (conditions only).
+func updateDSStatusV2WithSystemProbe(_ string, _ *appsv1.DaemonSet, newStatus *datadoghqv1alpha1.DatadogAgentInternalStatus, updateTime metav1.Time, status metav1.ConditionStatus, reason, message string) {
+	condition.UpdateDatadogAgentInternalStatusConditions(newStatus, updateTime, common.SystemProbeDaemonSetReconcileConditionType, status, reason, message, true)
+}
+
+// cleanupSystemProbeDaemonSet deletes the system-probe DaemonSet of this node Agent DaemonSet,
+// if any, on every path that does not split. The generic extraneous DaemonSet cleanup is
+// disabled for DDAIs, so it is deleted by name. A non-empty skipReason records why the opt-in
+// annotation did not split.
+func (r *Reconciler) cleanupSystemProbeDaemonSet(ctx context.Context, ddai *datadoghqv1alpha1.DatadogAgentInternal, nodeAgentDS *appsv1.DaemonSet, newStatus *datadoghqv1alpha1.DatadogAgentInternalStatus, skipReason string) error {
+	name := experimental.SystemProbeDaemonSetName(nodeAgentDS.Name)
+	logger := ctrl.LoggerFrom(ctx).WithValues("object.kind", "DaemonSet", "object.namespace", nodeAgentDS.Namespace, "object.name", name)
+	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.SystemProbeDaemonSetReconcileConditionType)
+	if skipReason != "" {
+		logger.Info("WARNING: system-probe DaemonSet requested but skipped; system-probe stays in the node Agent pod", "reason", skipReason)
+		condition.UpdateDatadogAgentInternalStatusConditions(newStatus, metav1.NewTime(time.Now()), common.SystemProbeDaemonSetSkippedConditionType,
+			metav1.ConditionTrue, skipReason, fmt.Sprintf("system-probe DaemonSet not created: %s", skipReason), true)
+	} else {
+		condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.SystemProbeDaemonSetSkippedConditionType)
+	}
+
+	current := &appsv1.DaemonSet{}
+	if err := r.client.Get(ctx, types.NamespacedName{Namespace: nodeAgentDS.Namespace, Name: name}, current); err != nil {
+		if errors.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if !metav1.IsControlledBy(current, ddai) {
+		// Never delete a DaemonSet this DDAI does not own (e.g. a user object with the same name).
+		return nil
+	}
+	if err := r.client.Delete(ctx, current); err != nil && !errors.IsNotFound(err) {
+		return err
+	}
+	logger.Info("Deleted system-probe DaemonSet")
+	r.recordEvent(ddai, buildEventInfo(name, nodeAgentDS.Namespace, kubernetes.DaemonSetKind, datadog.DeletionEvent))
+	return nil
 }
 
 // updateDSStatusV2WithAgent sets the agent status and the AgentReconcile condition.
