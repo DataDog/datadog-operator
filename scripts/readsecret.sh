@@ -33,6 +33,7 @@ dir=${1//\\/\\\\}
 dir=${dir//\"/\\\"}
 
 payload=$(cat)
+payload=${payload##+([[:space:]])}
 payload=${payload%%+([[:space:]])}
 if [[ $payload != \{*\} ]]; then
     echo "Error: failed to unmarshal json input" >&2
