@@ -3,7 +3,7 @@ module github.com/DataDog/datadog-operator/test/e2e
 go 1.26.11
 
 require (
-	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201133315-83ddef2c5bca
+	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201175704-e174449ada55 // TODO: v0.88.0 (datadog-agent 7.88.0), see the replace block
 	github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20260825182512-689caf9a350d
 	github.com/DataDog/datadog-api-client-go/v2 v2.67.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0
@@ -263,7 +263,7 @@ require (
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/pkg/sftp v1.13.12 // indirect
+	github.com/pkg/sftp v1.13.13 // indirect
 	github.com/pkg/term v1.1.0 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
@@ -353,11 +353,12 @@ require (
 )
 
 replace (
-	// TODO: drop once DataDog/datadog-agent#61631 is merged and test/e2e-framework is re-pinned. The
-	// e2e-framework commit needs test/fakeintake and pkg/proto from the same commit, and the module
-	// requirements otherwise select older versions.
-	github.com/DataDog/datadog-agent/pkg/proto => github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261201133315-83ddef2c5bca
-	github.com/DataDog/datadog-agent/test/fakeintake => github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261201133315-83ddef2c5bca
+	// TODO: once datadog-agent 7.88.0 is released, require test/e2e-framework, test/fakeintake and
+	// pkg/proto at its v0.88.0 module tags and drop these two replaces. Until then, test/e2e-framework
+	// is pinned to the squash commit of DataDog/datadog-agent#61631 on main, which needs test/fakeintake
+	// and pkg/proto from the same commit: the module requirements would otherwise select older versions.
+	github.com/DataDog/datadog-agent/pkg/proto => github.com/DataDog/datadog-agent/pkg/proto v0.0.0-20261201175704-e174449ada55
+	github.com/DataDog/datadog-agent/test/fakeintake => github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261201175704-e174449ada55
 	github.com/DataDog/datadog-operator => ../..
 	github.com/DataDog/datadog-operator/api => ../../api
 )
