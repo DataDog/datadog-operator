@@ -23,8 +23,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 )
 
 // countsReader answers metadata-only lists the way the API server does with limit=1: one item plus
@@ -314,4 +316,97 @@ func TestReconcileCoreGroupSizing(t *testing.T) {
 		assert.NotContains(t, deployment.Annotations, coreGroupSizedReplicasAnnotation)
 		assert.Zero(t, reader.lists)
 	})
+}
+
+func TestDeploymentHashInput(t *testing.T) {
+	deployment := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Replicas: new(int32(2))}}
+	assert.Equal(t, deployment.Spec, deploymentHashInput(deployment), "Deployments without the sizing annotation hash their spec alone")
+
+	hashOf := func(sized string) string {
+		d := deployment.DeepCopy()
+		setDeploymentAnnotation(d, coreGroupSizedReplicasAnnotation, sized)
+		hash, err := comparison.GenerateMD5ForSpec(deploymentHashInput(d))
+		require.NoError(t, err)
+		return hash
+	}
+	assert.NotEqual(t, hashOf("2"), hashOf(""), "a change to the sizing annotation alone changes the hash")
+}
+
+func coreDeployment(t *testing.T, r *Reconciler) *appsv1.Deployment {
+	t.Helper()
+	deployment := &appsv1.Deployment{}
+	require.NoError(t, r.client.Get(context.Background(), types.NamespacedName{Namespace: "ns-1", Name: "foo-cluster-checks-runner-core"}, deployment))
+	return deployment
+}
+
+func scaleCoreDeployment(t *testing.T, r *Reconciler, replicas int32) {
+	t.Helper()
+	deployment := coreDeployment(t, r)
+	deployment.Spec.Replicas = &replicas
+	require.NoError(t, r.client.Update(context.Background(), deployment))
+}
+
+func withRunnerEnv(ddai *datadoghqv1alpha1.DatadogAgentInternal, value string) *datadoghqv1alpha1.DatadogAgentInternal {
+	if ddai.Spec.Override == nil {
+		ddai.Spec.Override = map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{}
+	}
+	ddai.Spec.Override[datadoghqv2alpha1.ClusterChecksRunnerComponentName] = &datadoghqv2alpha1.DatadogAgentComponentOverride{
+		Env: []corev1.EnvVar{{Name: "CORE_SIZING_TEST", Value: value}},
+	}
+	return ddai
+}
+
+func TestReconcileCoreGroupSizingOptOut(t *testing.T) {
+	r := newTestReconciler(testScheme())
+	reader := &countsReader{counts: podCounts(40_000)}
+	r.coreSizer = newCoreGroupSizer(reader)
+	optedOut := func(env string) *datadoghqv1alpha1.DatadogAgentInternal {
+		ddai := withRunnerEnv(newTestDDAI("foo", nil, true), env)
+		ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreGroupSizing] = "false"
+		return ddai
+	}
+
+	require.NoError(t, reconcileGroupsWith(r, optedOut("a"), true))
+	deployment := coreDeployment(t, r)
+	assert.Nil(t, deployment.Spec.Replicas, "the Operator leaves the count to the cluster default and autoscalers")
+	assert.Empty(t, deployment.Annotations[coreGroupSizedReplicasAnnotation])
+
+	scaleCoreDeployment(t, r, 5)
+	require.NoError(t, reconcileGroupsWith(r, optedOut("b"), true))
+	deployment = coreDeployment(t, r)
+	assert.Equal(t, "b", deployment.Spec.Template.Spec.Containers[0].Env[len(deployment.Spec.Template.Spec.Containers[0].Env)-1].Value, "the Deployment was updated")
+	assert.Equal(t, new(int32(5)), deployment.Spec.Replicas, "an update keeps the autoscaler's count")
+	assert.Zero(t, reader.lists, "no objects are counted when sizing is off")
+}
+
+func TestReconcileCoreGroupBacksOffThroughUpdates(t *testing.T) {
+	r := newTestReconciler(testScheme())
+	r.coreSizer = newCoreGroupSizer(&countsReader{counts: podCounts(4000)})
+
+	require.NoError(t, reconcileGroupsWith(r, withRunnerEnv(newTestDDAI("foo", nil, true), "a"), true))
+	assert.Equal(t, new(int32(2)), coreDeployment(t, r).Spec.Replicas)
+
+	scaleCoreDeployment(t, r, 5)
+	require.NoError(t, reconcileGroupsWith(r, withRunnerEnv(newTestDDAI("foo", nil, true), "b"), true))
+	deployment := coreDeployment(t, r)
+	assert.Equal(t, new(int32(5)), deployment.Spec.Replicas, "a spec change doesn't overwrite an external count")
+	assert.Equal(t, "2", deployment.Annotations[coreGroupSizedReplicasAnnotation])
+}
+
+func TestReconcileCoreGroupAnnotationOnlyChangeIsWritten(t *testing.T) {
+	r := newTestReconciler(testScheme())
+	r.coreSizer = newCoreGroupSizer(&countsReader{counts: podCounts(4000)})
+
+	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true))
+	deployment := coreDeployment(t, r)
+	require.Equal(t, new(int32(2)), deployment.Spec.Replicas)
+	require.Equal(t, "2", deployment.Annotations[coreGroupSizedReplicasAnnotation])
+
+	pinned := []componentccr.Group{{Name: componentccr.CoreGroupName, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(2))}}}
+	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", pinned, true), true))
+	deployment = coreDeployment(t, r)
+	assert.Equal(t, new(int32(2)), deployment.Spec.Replicas)
+	value, ok := deployment.Annotations[coreGroupSizedReplicasAnnotation]
+	assert.True(t, ok)
+	assert.Empty(t, value, "configuring the count the Operator already set still clears its record")
 }

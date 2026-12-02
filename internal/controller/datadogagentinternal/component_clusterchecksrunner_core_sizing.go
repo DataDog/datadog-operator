@@ -21,6 +21,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
 
 const (
@@ -142,6 +144,27 @@ func countObjects(ctx context.Context, reader client.Reader, listGVK schema.Grou
 		return 0, errors.New("the API server returned a partial list without remainingItemCount")
 	}
 	return int64(len(list.Items)), nil
+}
+
+// coreGroupSizingEnabled returns whether the Operator sizes the core group; only the opt-out annotation set to false
+// turns it off.
+func coreGroupSizingEnabled(obj metav1.Object) bool {
+	enabled, err := strconv.ParseBool(obj.GetAnnotations()[datadoghqv2alpha1.AnnotationExperimentalCoreGroupSizing])
+	return err != nil || enabled
+}
+
+// deploymentHashInput returns what a Deployment's spec hash covers. The core group's sizing annotation is included so a
+// change to it alone is written; that only touches Deployment metadata, never the pod template, so no pods restart.
+// Other Deployments hash their spec alone, as before.
+func deploymentHashInput(deployment *appsv1.Deployment) any {
+	sized, ok := deployment.Annotations[coreGroupSizedReplicasAnnotation]
+	if !ok {
+		return deployment.Spec
+	}
+	return struct {
+		Spec          appsv1.DeploymentSpec `json:"spec"`
+		SizedReplicas string                `json:"sizedReplicas"`
+	}{deployment.Spec, sized}
 }
 
 // sizeCoreGroup sets the core group Deployment's replica count from the cluster's size, unless something else has
