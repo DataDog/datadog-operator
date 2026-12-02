@@ -197,7 +197,7 @@ func hasDatadogWorkloadMetadata(labels map[string]string, component string) bool
 	if len(labels) == 0 {
 		return false
 	}
-	componentValue := strings.ToLower(labels[kubernetes.AppKubernetesComponentLabelKey] + " " + labels[apicommon.AgentDeploymentComponentLabelKey])
+	componentValue := strings.ToLower(strings.TrimSpace(labels[kubernetes.AppKubernetesComponentLabelKey] + " " + labels[apicommon.AgentDeploymentComponentLabelKey]))
 	nameValue := strings.ToLower(labels[kubernetes.AppKubernetesNameLabelKey] + " " + labels[kubernetes.AppKubernetesPartOfLabelKey] + " " + labels["app"])
 	if !strings.Contains(nameValue, "datadog") {
 		return false

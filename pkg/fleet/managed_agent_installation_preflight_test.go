@@ -45,6 +45,18 @@ func TestManagedAgentInstallationPreflightDetectsExistingInstallations(t *testin
 				Name: "agent", Image: "gcr.io/datadoghq/agent:latest",
 			}}}}},
 		},
+		"Agent-only installation with Datadog name and private image": &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "node-observer",
+				Namespace: "custom",
+				Labels: map[string]string{
+					kubernetes.AppKubernetesNameLabelKey: "datadog",
+				},
+			},
+			Spec: appsv1.DaemonSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+				Name: "node-observer", Image: "registry.example/observability/node-agent:latest",
+			}}}}},
+		},
 		"Cluster-Agent-only Helm installation": &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "control-plane-observer",
