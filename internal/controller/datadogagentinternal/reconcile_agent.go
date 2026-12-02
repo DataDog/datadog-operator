@@ -258,9 +258,9 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 		}
 	}
 
-	result, err = r.createOrUpdateDaemonset(ctx, ddai, daemonset, newStatus, updateDSStatusV2WithAgent)
-	if systemProbeDaemonset == nil || utils.ShouldReturn(result, err) {
-		return result, err
+	nodeResult, nodeErr := r.createOrUpdateDaemonset(ctx, ddai, daemonset, newStatus, updateDSStatusV2WithAgent)
+	if systemProbeDaemonset == nil || utils.ShouldReturn(nodeResult, nodeErr) {
+		return nodeResult, nodeErr
 	}
 	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.SystemProbeDaemonSetSkippedConditionType)
 	return r.createOrUpdateDaemonset(ctx, ddai, systemProbeDaemonset, newStatus, updateDSStatusV2WithSystemProbe)

@@ -6,6 +6,7 @@
 package experimental
 
 import (
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -135,8 +136,8 @@ func systemProbeSplitSkipReason(logger logr.Logger, spec *v2alpha1.DatadogAgentS
 		return SkipReasonGPUPrivilegedMode
 	}
 	version := images.FromString(pod.Containers[spIdx].Image).Version()
-	parseable := utils.IsAboveMinVersion(version, SystemProbeSplitMinAgentVersion, ptr.To(true)) ==
-		utils.IsAboveMinVersion(version, SystemProbeSplitMinAgentVersion, ptr.To(false))
+	parseable := utils.IsAboveMinVersion(version, SystemProbeSplitMinAgentVersion, new(true)) ==
+		utils.IsAboveMinVersion(version, SystemProbeSplitMinAgentVersion, new(false))
 	if !parseable {
 		logger.Info("Agent image tag is not a version; splitting system-probe anyway", "tag", version)
 		return ""
@@ -453,8 +454,6 @@ func copyMap(m map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
