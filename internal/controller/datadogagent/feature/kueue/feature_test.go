@@ -7,6 +7,7 @@ package kueue
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,28 @@ func Test_kueueFeature_Configure(t *testing.T) {
 				WithKueueEnabled(false).
 				Build(),
 			WantConfigure: false,
+		},
+		{
+			Name: "Kueue enabled with invalid annotation configuration",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(map[string]string{
+					"agent.datadoghq.com/kueue-enabled": "true",
+					"agent.datadoghq.com/kueue-config":  "{invalid",
+				}).Build(),
+			WantConfigure: false,
+		},
+		{
+			Name: "Kueue enabled with valid annotation configuration",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(map[string]string{
+					"agent.datadoghq.com/kueue-enabled": "true",
+					"agent.datadoghq.com/kueue-config":  `{"collectWorkloadEvents":false,"metricsService":{"name":"my-kueue-metrics","namespace":"my-kueue"}}`,
+				}).
+				WithClusterChecksEnabled(true).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig("my-kueue-metrics", "my-kueue", false), false),
+			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
 		},
 		{
 			Name: "Kueue enabled with Cluster Agent too old",
@@ -108,18 +131,6 @@ func Test_kueueFeature_Configure(t *testing.T) {
 			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
 		},
 		{
-			Name: "Kueue enabled with metrics service override and workload events disabled",
-			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
-				WithKueueEnabled(true).
-				WithKueueCollectWorkloadEvents(false).
-				WithKueueMetricsService("my-kueue-metrics", "my-kueue").
-				WithClusterChecksEnabled(true).
-				Build(),
-			WantConfigure:        true,
-			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig("my-kueue-metrics", "my-kueue", false), false),
-			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
-		},
-		{
 			Name: "Kueue enabled with custom config data",
 			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 				WithKueueEnabled(true).
@@ -158,9 +169,127 @@ func Test_kueueFeature_Configure(t *testing.T) {
 			},
 			ClusterAgent: clusterAgentWantFunc(basicVolume("user-kueue")),
 		},
+		{
+			Name: "Kueue enabled with ConfigMap projection items",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(map[string]string{
+					"agent.datadoghq.com/kueue-enabled": "true",
+					"agent.datadoghq.com/kueue-config":  `{"conf":{"configMap":{"name":"user-kueue","items":[{"key":"conf.yaml","path":"conf.yaml"}]}}}`,
+				}).
+				WithClusterChecksEnabled(true).
+				Build(),
+			WantConfigure: true,
+			ClusterAgent: clusterAgentWantFunc(&corev1.Volume{
+				Name: kueueConfigVolumeName,
+				VolumeSource: corev1.VolumeSource{
+					ConfigMap: &corev1.ConfigMapVolumeSource{
+						LocalObjectReference: corev1.LocalObjectReference{Name: "user-kueue"},
+						Items:                []corev1.KeyToPath{{Key: "conf.yaml", Path: "conf.yaml"}},
+					},
+				},
+			}),
+		},
+		{
+			Name: "Kueue Cluster Agent events with Cluster Agent 7.87.0",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(kueueAnnotations(`{"clusterAgentEvents":true}`)).
+				WithClusterChecksEnabled(true).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.87.0").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig(defaultMetricsServiceName, defaultMetricsServiceNamespace, false), false),
+			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName), DDClusterAgentKueueEventsEnabled),
+		},
+		{
+			Name: "Kueue Cluster Agent events with prerelease Cluster Agent overrides collectWorkloadEvents",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(kueueAnnotations(`{"clusterAgentEvents":true,"collectWorkloadEvents":true}`)).
+				WithClusterChecksEnabled(true).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.87.0-rc.1").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig(defaultMetricsServiceName, defaultMetricsServiceNamespace, false), false),
+			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName), DDClusterAgentKueueEventsEnabled),
+		},
+		{
+			Name: "Kueue Cluster Agent events without cluster checks",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(kueueAnnotations(`{"clusterAgentEvents":true}`)).
+				WithClusterChecksEnabled(false).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.87.0").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: metadataOnlyDepsWantFunc,
+			ClusterAgent:         clusterAgentWantFunc(nil, DDClusterAgentKueueEventsEnabled),
+		},
+		{
+			Name: "Kueue Cluster Agent events with Cluster Agent too old keeps node events",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(kueueAnnotations(`{"clusterAgentEvents":true}`)).
+				WithClusterChecksEnabled(true).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.86.0").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig(defaultMetricsServiceName, defaultMetricsServiceNamespace, true), true),
+			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
+		},
+		{
+			Name: "Kueue Cluster Agent events with unparsable Cluster Agent tag keeps node events",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(kueueAnnotations(`{"clusterAgentEvents":true}`)).
+				WithClusterChecksEnabled(true).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:my-custom-build").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig(defaultMetricsServiceName, defaultMetricsServiceNamespace, true), true),
+			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
+		},
+		{
+			Name: "Kueue Cluster Agent events set to false",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(kueueAnnotations(`{"clusterAgentEvents":false}`)).
+				WithClusterChecksEnabled(true).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.87.0").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig(defaultMetricsServiceName, defaultMetricsServiceNamespace, true), true),
+			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
+		},
+	}
+	for _, tc := range []struct {
+		name   string
+		config string
+	}{
+		{name: "uppercase service name", config: `{"metricsService":{"name":"Bad-Service"}}`},
+		{name: "service name over 63 characters", config: fmt.Sprintf(`{"metricsService":{"name":%q}}`, strings.Repeat("a", 64))},
+		{name: "newline in service namespace", config: fmt.Sprintf(`{"metricsService":{"namespace":%q}}`, "bad\nnamespace")},
+		{name: "unknown top-level field", config: `{"collectWorkloadEvent":false}`},
+		{name: "unknown metrics service field", config: `{"metricsService":{"nam":"custom-service"}}`},
+		{name: "unknown custom config field", config: `{"conf":{"configDate":"content"}}`},
+		{name: "ConfigMap item without key", config: `{"conf":{"configMap":{"name":"user-kueue","items":[{"path":"conf.yaml"}]}}}`},
+		{name: "ConfigMap item without path", config: `{"conf":{"configMap":{"name":"user-kueue","items":[{"key":"conf.yaml"}]}}}`},
+		{name: "trailing JSON value", config: `{} {}`},
+		{name: "non-boolean clusterAgentEvents", config: `{"clusterAgentEvents":"yes"}`},
+	} {
+		tests = append(tests, test.FeatureTest{
+			Name: "Kueue rejects " + tc.name,
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(map[string]string{
+					"agent.datadoghq.com/kueue-enabled": "true",
+					"agent.datadoghq.com/kueue-config":  tc.config,
+				}).Build(),
+			WantConfigure: false,
+		})
 	}
 
 	tests.Run(t, buildKueueFeature)
+}
+
+func kueueAnnotations(config string) map[string]string {
+	return map[string]string{
+		"agent.datadoghq.com/kueue-enabled": "true",
+		"agent.datadoghq.com/kueue-config":  config,
+	}
 }
 
 func basicVolume(cmName string) *corev1.Volume {
@@ -200,16 +329,17 @@ func assertClusterRoles(t testing.TB, s store.StoreClient, wantNodeRole bool) {
 	}
 }
 
-// clusterAgentWantFunc checks the Cluster Agent env var, and the check volume when wantVolume is set.
-func clusterAgentWantFunc(wantVolume *corev1.Volume) *test.ComponentTest {
+// clusterAgentWantFunc checks the Cluster Agent env vars (the enabled one plus extraEnvNames, set to "true"), and the check volume when wantVolume is set.
+func clusterAgentWantFunc(wantVolume *corev1.Volume, extraEnvNames ...string) *test.ComponentTest {
 	return test.NewDefaultComponentTest().WithWantFunc(
 		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 			mgr := mgrInterface.(*fake.PodTemplateManagers)
 
-			assert.Equal(t,
-				[]*corev1.EnvVar{{Name: DDClusterAgentKueueEnabled, Value: "true"}},
-				mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName],
-			)
+			wantEnv := []*corev1.EnvVar{{Name: DDClusterAgentKueueEnabled, Value: "true"}}
+			for _, name := range extraEnvNames {
+				wantEnv = append(wantEnv, &corev1.EnvVar{Name: name, Value: "true"})
+			}
+			assert.Equal(t, wantEnv, mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName])
 
 			mounts := mgr.VolumeMountMgr.VolumeMountsByC[apicommon.ClusterAgentContainerName]
 			if wantVolume == nil {

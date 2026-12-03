@@ -15,7 +15,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
@@ -50,26 +49,17 @@ func (r *DatadogGenericResourceReconciler) Reconcile(ctx context.Context, instan
 // SetupWithManager sets up the controller with the Manager.
 func (r *DatadogGenericResourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	r.internal = ddgr.NewReconciler(r.Client, r.CredsManager, r.Scheme, r.Log, r.Recorder, ddgr.ReconcilerOptions{
+		APIReader:     mgr.GetAPIReader(),
 		RequeuePeriod: r.Options.RequeuePeriod,
 	})
 
 	or := reconcile.AsReconciler[*v1alpha1.DatadogGenericResource](r.Client, r)
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.DatadogGenericResource{}).
-		WithEventFilter(predicate.GenerationChangedPredicate{}).
+		WithEventFilter(datadogResourcePredicate()).
 		WithOptions(ctrlcontroller.Options{
 			MaxConcurrentReconciles: r.Options.MaxConcurrentReconciles,
 		}).
-		// WithLogConstructor replaces the default log constructor. The default one adds
-		// both a nested "DatadogGenericResource":{name, namespace} object AND flat
-		// "namespace"/"name" fields, causing duplication. This constructor emits only
-		// flat fields, matching the format of other controllers.
-		WithLogConstructor(func(req *reconcile.Request) logr.Logger {
-			log := mgr.GetLogger().WithName("controllers").WithName("DatadogGenericResource")
-			if req != nil {
-				log = log.WithValues("namespace", req.Namespace, "name", req.Name)
-			}
-			return log
-		}).
+		WithLogConstructor(reconcileLogConstructor(mgr.GetLogger(), genericResourceControllerName)).
 		Complete(or)
 }

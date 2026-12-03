@@ -55,6 +55,7 @@ func (r *DatadogMonitorReconciler) Reconcile(ctx context.Context, instance *data
 // SetupWithManager creates a new DatadogMonitor controller.
 func (r *DatadogMonitorReconciler) SetupWithManager(mgr ctrl.Manager, metricForwardersMgr datadog.MetricsForwardersManager) error {
 	r.internal = datadogmonitor.NewReconciler(r.Client, r.CredsManager, r.Scheme, r.Log, r.Recorder, r.operatorMetricsEnabled, metricForwardersMgr, datadogmonitor.ReconcilerOptions{
+		APIReader:     mgr.GetAPIReader(),
 		RequeuePeriod: r.Options.RequeuePeriod,
 	})
 
@@ -62,24 +63,36 @@ func (r *DatadogMonitorReconciler) SetupWithManager(mgr ctrl.Manager, metricForw
 
 	var builderOptions []ctrlbuilder.ForOption
 	if r.operatorMetricsEnabled {
-		builderOptions = append(builderOptions, ctrlbuilder.WithPredicates(predicate.Funcs{
-			// On `DatadogMonitor` object creation, we register a metrics forwarder for it.
-			CreateFunc: func(e event.CreateEvent) bool {
-				metricForwardersMgr.Register(e.Object)
-				return true
-			},
-		}))
+		builderOptions = append(builderOptions, ctrlbuilder.WithPredicates(monitorMetricsForwarderPredicate(metricForwardersMgr)))
 	}
 	or := reconcile.AsReconciler[*datadoghqv1alpha1.DatadogMonitor](r.Client, r)
 	// Keep informer events at the default priority, including the initial list
 	// delivered after controller startup. This ensures that every existing
 	// DatadogMonitor is reconciled promptly; only controller-scheduled
 	// background requeues are assigned low priority by the internal reconciler.
-	if err := builder.For(&datadoghqv1alpha1.DatadogMonitor{}, builderOptions...).WithEventFilter(predicate.GenerationChangedPredicate{}).WithOptions(ctrlcontroller.Options{
-		MaxConcurrentReconciles: r.Options.MaxConcurrentReconciles,
-	}).Complete(or); err != nil {
+	if err := builder.For(&datadoghqv1alpha1.DatadogMonitor{}, builderOptions...).
+		WithEventFilter(datadogResourcePredicate()).
+		WithOptions(ctrlcontroller.Options{
+			MaxConcurrentReconciles: r.Options.MaxConcurrentReconciles,
+		}).
+		WithLogConstructor(reconcileLogConstructor(mgr.GetLogger(), monitorControllerName)).
+		Complete(or); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+func monitorMetricsForwarderPredicate(metricForwardersMgr datadog.MetricsForwardersManager) predicate.Predicate {
+	return predicate.Funcs{
+		// On `DatadogMonitor` object creation, we register a metrics forwarder for it
+		// unless it already has the orphan management policy (removing the annotation
+		// auto-registers it on the next reconcile).
+		CreateFunc: func(e event.CreateEvent) bool {
+			if e.Object != nil && !datadoghqv1alpha1.IsOrphaned(e.Object) {
+				metricForwardersMgr.Register(e.Object)
+			}
+			return true
+		},
+	}
 }

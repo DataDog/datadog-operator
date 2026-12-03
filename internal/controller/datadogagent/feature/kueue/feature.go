@@ -7,16 +7,19 @@ package kueue
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
+	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -45,8 +48,10 @@ type kueueFeature struct {
 	// collection is enabled.
 	checkEnabled          bool
 	collectWorkloadEvents bool
-	serviceName           string
-	serviceNamespace      string
+	// clusterAgentEvents is true when the Cluster Agent leader emits the Workload events.
+	clusterAgentEvents bool
+	serviceName        string
+	serviceNamespace   string
 
 	clusterAgentServiceAccountName string
 	agentServiceAccountName        string
@@ -58,6 +63,58 @@ type kueueFeature struct {
 	logger logr.Logger
 }
 
+// kueueConfig is experimental and deliberately absent from the DatadogAgent CRD.
+// The annotation can be changed without committing to a stable API shape.
+type kueueConfig struct {
+	CollectWorkloadEvents *bool `json:"collectWorkloadEvents,omitempty"`
+	// ClusterAgentEvents makes the Cluster Agent leader emit the Workload events
+	// (job_scheduler_events check) and turns them off in the node Agent check.
+	ClusterAgentEvents *bool                  `json:"clusterAgentEvents,omitempty"`
+	MetricsService     *kueueMetricsService   `json:"metricsService,omitempty"`
+	Conf               *v2alpha1.CustomConfig `json:"conf,omitempty"`
+}
+
+type kueueMetricsService struct {
+	Name      *string `json:"name,omitempty"`
+	Namespace *string `json:"namespace,omitempty"`
+}
+
+func (svc *kueueMetricsService) validate() error {
+	if svc == nil {
+		return nil
+	}
+	for _, field := range []struct {
+		name  string
+		value *string
+	}{
+		{name: "name", value: svc.Name},
+		{name: "namespace", value: svc.Namespace},
+	} {
+		if field.value == nil {
+			continue
+		}
+		if errs := validation.IsDNS1123Label(*field.value); len(errs) != 0 {
+			return fmt.Errorf("invalid metricsService.%s %q: %s", field.name, *field.value, strings.Join(errs, ", "))
+		}
+	}
+	return nil
+}
+
+func (config *kueueConfig) validate() error {
+	if err := config.MetricsService.validate(); err != nil {
+		return err
+	}
+	if config.Conf == nil || config.Conf.ConfigMap == nil {
+		return nil
+	}
+	for i, item := range config.Conf.ConfigMap.Items {
+		if item.Key == "" || item.Path == "" {
+			return fmt.Errorf("conf.configMap.items[%d] requires both key and path", i)
+		}
+	}
+	return nil
+}
+
 // ID returns the ID of the Feature
 func (f *kueueFeature) ID() feature.IDType {
 	return feature.KueueIDType
@@ -67,27 +124,42 @@ func (f *kueueFeature) ID() feature.IDType {
 func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, _ *v2alpha1.RemoteConfigConfiguration) (reqComp feature.RequiredComponents) {
 	f.owner = dda
 
-	if ddaSpec.Features == nil || ddaSpec.Features.Kueue == nil || !apiutils.BoolValue(ddaSpec.Features.Kueue.Enabled) {
+	if !featureutils.HasFeatureEnableAnnotation(dda, featureutils.EnableKueueAnnotation) {
 		return reqComp
 	}
-	kueue := ddaSpec.Features.Kueue
+	var kueue kueueConfig
+	if raw, ok := featureutils.GetFeatureConfigAnnotation(dda, featureutils.KueueConfigAnnotation); ok {
+		if err := featureutils.DecodeStrictJSON(raw, &kueue); err != nil {
+			f.logger.Error(err, "invalid Kueue configuration annotation")
+			return reqComp
+		}
+	}
+	if err := kueue.validate(); err != nil {
+		f.logger.Error(err, "invalid Kueue configuration annotation")
+		return reqComp
+	}
 
-	if !utils.IsAboveMinVersion(common.GetComponentVersion(dda, v2alpha1.ClusterAgentComponentName), kueueMinVersion, nil) {
-		f.logger.Info("Kueue feature requires Cluster Agent >= 7.82.0; not enabling it")
+	clusterAgentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName)
+	if !utils.IsAboveMinVersion(clusterAgentVersion, kueueMinVersion, nil) {
+		f.logger.V(1).Info("Kueue feature needs a newer Cluster Agent; not enabling it",
+			"version", clusterAgentVersion, "minVersion", kueueMinVersion)
 		return reqComp
 	}
 
 	reqComp.ClusterAgent.IsRequired = new(true)
 	reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
+	f.clusterAgentEvents = f.useClusterAgentEvents(kueue, clusterAgentVersion)
 	f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if !constants.IsClusterChecksEnabled(ddaSpec) {
-		f.logger.Info("Kueue check requires features.clusterChecks.enabled; only Kueue metadata collection is enabled in the Cluster Agent")
+		f.logger.V(1).Info("Kueue check requires features.clusterChecks.enabled; only Kueue metadata collection is enabled in the Cluster Agent")
 		return reqComp
 	}
 
-	if !utils.IsAboveMinVersion(common.GetComponentVersion(dda, v2alpha1.NodeAgentComponentName), kueueMinVersion, nil) {
-		f.logger.Info("Kueue check requires Agent >= 7.82.0; only Kueue metadata collection is enabled in the Cluster Agent")
+	agentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
+	if !utils.IsAboveMinVersion(agentVersion, kueueMinVersion, nil) {
+		f.logger.V(1).Info("Kueue check needs a newer Agent; only Kueue metadata collection is enabled in the Cluster Agent",
+			"version", agentVersion, "minVersion", kueueMinVersion)
 		return reqComp
 	}
 
@@ -97,10 +169,11 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	f.agentServiceAccountName = constants.GetAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if ddaSpec.Global != nil && apiutils.BoolValue(ddaSpec.Global.DisableNonResourceRules) {
-		f.logger.Info("Warning: global.disableNonResourceRules removes the node Agent permission on the /metrics non-resource URL; the Kueue check will get 403 errors unless it is granted separately")
+		f.logger.V(1).Info("Warning: global.disableNonResourceRules removes the node Agent permission on the /metrics non-resource URL; the Kueue check will get 403 errors unless it is granted separately")
 	}
 
-	f.collectWorkloadEvents = kueue.CollectWorkloadEvents == nil || *kueue.CollectWorkloadEvents
+	// The node check must not emit the events the Cluster Agent already sends.
+	f.collectWorkloadEvents = !f.clusterAgentEvents && (kueue.CollectWorkloadEvents == nil || *kueue.CollectWorkloadEvents)
 	f.serviceName = defaultMetricsServiceName
 	f.serviceNamespace = defaultMetricsServiceNamespace
 	if svc := kueue.MetricsService; svc != nil {
@@ -116,6 +189,22 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	f.configMapName = constants.GetConfName(dda, f.customConfig, defaultKueueConf)
 
 	return reqComp
+}
+
+// useClusterAgentEvents returns true when the Workload events are requested in the Cluster Agent
+// and the Cluster Agent image contains the job_scheduler_events check. The node check keeps
+// sending the events otherwise, so they are never lost. A version that cannot be parsed is
+// treated as too old.
+func (f *kueueFeature) useClusterAgentEvents(kueue kueueConfig, clusterAgentVersion string) bool {
+	if kueue.ClusterAgentEvents == nil || !*kueue.ClusterAgentEvents {
+		return false
+	}
+	if !utils.IsAboveMinVersion(clusterAgentVersion, clusterAgentEventsMinVersion, new(false)) {
+		f.logger.V(1).Info("Kueue Workload events in the Cluster Agent need a newer Cluster Agent; the node Agent check keeps sending them",
+			"version", clusterAgentVersion, "minVersion", clusterAgentEventsMinVersion)
+		return false
+	}
+	return true
 }
 
 // ManageDependencies allows a feature to manage its dependencies.
@@ -159,6 +248,12 @@ func (f *kueueFeature) ManageClusterAgent(managers feature.PodTemplateManagers) 
 		Name:  DDClusterAgentKueueEnabled,
 		Value: "true",
 	})
+	if f.clusterAgentEvents {
+		managers.EnvVar().AddEnvVarToContainer(apicommon.ClusterAgentContainerName, &corev1.EnvVar{
+			Name:  DDClusterAgentKueueEventsEnabled,
+			Value: "true",
+		})
+	}
 
 	if !f.checkEnabled {
 		return nil

@@ -199,6 +199,9 @@ spec:
 `features.cspm.customBenchmarks`
 : CustomBenchmarks contains CSPM benchmarks. The content of the ConfigMap will be merged with the benchmarks bundled with the agent. Any benchmarks with the same name as those existing in the agent will take precedence.
 
+`features.cspm.databaseBenchmarks.enabled`
+: Enables database benchmarks. Requires `features.cspm.enabled` to be set to `true`. Default: false
+
 `features.cspm.enabled`
 : Enables Cloud Security Posture Management, including Docker and Kubernetes benchmarks. Default: false
 
@@ -302,10 +305,13 @@ spec:
 : PatchCgroupPermissions enables the patch of cgroup permissions for GPU monitoring, in case the container runtime is not properly configured and the Agent containers lose access to GPU devices. Default: false
 
 `features.gpu.privilegedMode`
-: PrivilegedMode enables GPU Probe module in System Probe. The module's eBPF probes are disabled; privileged mode is retained for cgroup permission patching. To re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the core agent and system-probe containers via spec.override.nodeAgent.containers. Default: false
+: PrivilegedMode enables GPU Probe module in System Probe. The module's eBPF probes are disabled; privileged mode is retained for cgroup permission patching. To re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the core agent and system-probe containers via spec.override.nodeAgent.containers. Applies to NVIDIA GPUs only. Default: false
 
 `features.gpu.requiredRuntimeClassName`
-: PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature. If the value is an empty string, the runtime class is not set. Default: nvidia
+: PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature. If the value is an empty string, the runtime class is not set. Default: nvidia, or unset when vendor is amd
+
+`features.gpu.vendor`
+: Selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings, sets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.
 
 `features.helmCheck.collectEvents`
 : CollectEvents set to `true` enables event collection in the Helm check (Requires Agent 7.36.0+ and Cluster Agent 1.20.0+) Default: false
@@ -347,34 +353,13 @@ spec:
 : `ShardingEnabled` splits the `kubernetes_state_core` check into three check instances (pods, nodes, and all other resources), each dispatched as a separate cluster check. (Requires Cluster Agent 7.83.0+) Trade-off: label joins cannot cross shards, so pod metrics lose these six node-derived tags: `kube_region`, `kube_zone`, `container_runtime_version`, `kernel_version`, `kubelet_version`, `os_image`.  Default behavior is unchanged when this field is unset.
 
 `features.kubernetesActions.communication.privateActionRunner.enabled`
-: Enables delivery of Kubernetes actions through the Cluster Agent Private Action Runner. When enabled, the Cluster Agent Private Action Runner is enabled with self-enrollment, unless it is already configured with the cluster-agent.datadoghq.com/private-action-runner-* annotations. When disabled on Cluster Agent 7.86.0 or greater, Kubernetes actions are not allowed in the Private Action Runner even if it is enabled for other workflows. Default: true
+: Enables delivery of Kubernetes actions through the Cluster Agent Private Action Runner. When enabled, the Cluster Agent Private Action Runner is enabled with self-enrollment, unless it is already configured with spec.features.privateActionRunner or the cluster-agent.datadoghq.com/private-action-runner-* annotations. When disabled on Cluster Agent 7.86.0 or greater, Kubernetes actions are not allowed in the Private Action Runner even if it is enabled for other workflows. Default: true
 
 `features.kubernetesActions.communication.remoteConfiguration.enabled`
 : Enables delivery of Kubernetes actions through Remote Configuration. Disabling it requires Cluster Agent 7.86.0 or greater (older versions always use Remote Configuration). Default: true
 
 `features.kubernetesActions.enabled`
 : Enables the Kubernetes Actions feature on the Cluster Agent. Requires Cluster Agent 7.84.0 or greater. Default: false
-
-`features.kueue.collectWorkloadEvents`
-: CollectWorkloadEvents enables the collection of Kueue Workload lifecycle events, and grants the node Agent read access to Kueue Workloads. Also applies when `conf` is set. Default: true
-
-`features.kueue.conf.configData`
-: ConfigData corresponds to the configuration file content.
-
-`features.kueue.conf.configMap.items`
-: Maps a ConfigMap data `key` to a file `path` mount.
-
-`features.kueue.conf.configMap.name`
-: Is the name of the ConfigMap.
-
-`features.kueue.enabled`
-: Enables Kueue metadata collection in the Cluster Agent and the Kueue check, which runs as an endpoints check against each Kueue controller pod. The check requires `features.clusterChecks.enabled` and a node Agent scheduled on the Kueue controller nodes. With `global.disableNonResourceRules`, the node Agent service account must be granted `get` on the `/metrics` non-resource URL separately, as Kueue authorizes metrics scrapes against it. (Requires Agent and Cluster Agent 7.82.0+. Kueue with more than one replica requires Agent 7.86.0+.) Default: false
-
-`features.kueue.metricsService.name`
-: Is the name of the Kueue metrics Service. Default: kueue-controller-manager-metrics-service
-
-`features.kueue.metricsService.namespace`
-: Is the namespace of the Kueue metrics Service. Default: kueue-system
 
 `features.liveContainerCollection.enabled`
 : Enables container collection for the Live Container View. Default: true
@@ -468,6 +453,27 @@ spec:
 
 `features.otlp`
 : OTLP ingest configuration See [link](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/?tab=kubernetesoperator) for more information.
+
+`features.privateActionRunner.actionsAllowlist`
+: ActionsAllowlist contains additional action patterns allowed on both agents. Per-component ActionsAllowlist replaces this list when set, including an empty list. Typed allowlists take precedence over private_action_runner.actions_allowlist in customConfigurations. Built-in actions remain controlled by private_action_runner.default_actions_enabled.
+
+`features.privateActionRunner.clusterAgent.actionsAllowlist`
+: ActionsAllowlist replaces the shared additional action patterns for this component. An explicit empty list clears inherited additional action patterns. Takes precedence over private_action_runner.actions_allowlist in customConfigurations.
+
+`features.privateActionRunner.clusterAgent.enabled`
+: Overrides the shared Private Action Runner enablement for this component. Takes precedence over private_action_runner.enabled in customConfigurations.
+
+`features.privateActionRunner.enabled`
+: Enables Private Action Runner on both the Node Agent and Cluster Agent, with self-enrollment by default. Per-component Enabled takes precedence. Default: false
+
+`features.privateActionRunner.kubernetesRemediationsEnabled`
+: KubernetesRemediationsEnabled enables the built-in Kubernetes remediation actions and their RBAC permissions on the Cluster Agent Private Action Runner. Also enables Kubernetes Actions unless features.kubernetesActions.enabled is explicitly false. Default: false
+
+`features.privateActionRunner.nodeAgent.actionsAllowlist`
+: ActionsAllowlist replaces the shared additional action patterns for this component. An explicit empty list clears inherited additional action patterns. Takes precedence over private_action_runner.actions_allowlist in customConfigurations.
+
+`features.privateActionRunner.nodeAgent.enabled`
+: Overrides the shared Private Action Runner enablement for this component. Takes precedence over private_action_runner.enabled in customConfigurations.
 
 `features.processDiscovery.enabled`
 : Enables the Process Discovery check in the Agent. Default: true
