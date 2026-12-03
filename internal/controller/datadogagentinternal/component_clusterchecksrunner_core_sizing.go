@@ -16,6 +16,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -30,7 +31,8 @@ const (
 
 	coreGroupCountsTTL = 10 * time.Minute
 
-	// coreGroupFallbackReplicas is used until the Operator first manages to count the cluster's objects.
+	// coreGroupFallbackReplicas is used for a new core group Deployment until the Operator first manages to count the
+	// cluster's objects.
 	coreGroupFallbackReplicas int32 = 2
 )
 
@@ -77,8 +79,8 @@ func newCoreGroupSizer(reader client.Reader) *coreGroupSizer {
 }
 
 // replicas returns the core group's replica count. When counting fails, it uses the last counts that succeeded, however
-// old, and coreGroupFallbackReplicas if none ever did.
-func (s *coreGroupSizer) replicas(ctx context.Context) int32 {
+// old; ok is false when none ever did.
+func (s *coreGroupSizer) replicas(ctx context.Context) (replicas int32, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -89,24 +91,20 @@ func (s *coreGroupSizer) replicas(ctx context.Context) int32 {
 			s.counts = counts
 			s.fetchedAt = s.now()
 		case s.fetchedAt.IsZero():
-			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing, using the fallback replica count", "replicas", coreGroupFallbackReplicas)
+			ctrl.LoggerFrom(ctx).Error(err, "counting objects for core group sizing")
+			return 0, false
 		default:
 			ctrl.LoggerFrom(ctx).Error(err, "refreshing object counts for core group sizing, using the previous counts", "countedAt", s.fetchedAt)
 		}
 	}
-
-	replicas := coreGroupFallbackReplicas
-	fields := []any{}
-	if !s.fetchedAt.IsZero() {
-		replicas = coreGroupReplicasForScore(s.counts.score())
-		fields = []any{"score", s.counts.score(), "pods", s.counts.pods, "nodes", s.counts.nodes,
-			"deployments", s.counts.deployments, "replicaSets", s.counts.replicaSets, "jobs", s.counts.jobs}
-	}
+	replicas = coreGroupReplicasForScore(s.counts.score())
 	if replicas != s.logged {
-		ctrl.LoggerFrom(ctx).Info("Sizing the core cluster checks runner group", append([]any{"replicas", replicas}, fields...)...)
+		ctrl.LoggerFrom(ctx).Info("Sizing the core cluster checks runner group", "replicas", replicas, "score", s.counts.score(),
+			"pods", s.counts.pods, "nodes", s.counts.nodes, "deployments", s.counts.deployments, "replicaSets", s.counts.replicaSets,
+			"jobs", s.counts.jobs)
 		s.logged = replicas
 	}
-	return replicas
+	return replicas, true
 }
 
 func (s *coreGroupSizer) fetchCounts(ctx context.Context) (coreGroupCounts, error) {
@@ -152,4 +150,28 @@ func countObjects(ctx context.Context, reader client.Reader, listGVK schema.Grou
 func coreGroupSizingEnabled(obj metav1.Object) bool {
 	enabled, err := strconv.ParseBool(obj.GetAnnotations()[datadoghqv2alpha1.AnnotationExperimentalCoreGroupSizing])
 	return err != nil || enabled
+}
+
+// sizeCoreGroup sets the core group Deployment's replica count from the cluster's size. Until the Operator first manages
+// to count the cluster's objects, an existing Deployment keeps its current count and a new one gets
+// coreGroupFallbackReplicas. It must only be called when sizing is on and no replica count is configured.
+func (r *Reconciler) sizeCoreGroup(ctx context.Context, deployment *appsv1.Deployment) error {
+	if replicas, ok := r.coreSizer.replicas(ctx); ok {
+		deployment.Spec.Replicas = &replicas
+		return nil
+	}
+
+	current := &appsv1.Deployment{}
+	err := r.client.Get(ctx, client.ObjectKeyFromObject(deployment), current)
+	switch {
+	case err == nil:
+		// Leaving the count unset makes the update keep the live one.
+		return nil
+	case !apierrors.IsNotFound(err):
+		// createOrUpdateDeployment reads the same Deployment and stops on this error, so nothing is written.
+		return err
+	}
+	ctrl.LoggerFrom(ctx).Info("Sizing the core cluster checks runner group with the fallback replica count", "replicas", coreGroupFallbackReplicas)
+	deployment.Spec.Replicas = new(coreGroupFallbackReplicas)
+	return nil
 }

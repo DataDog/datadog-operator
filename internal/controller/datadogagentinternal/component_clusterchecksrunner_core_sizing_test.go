@@ -122,20 +122,26 @@ func TestCoreGroupSizerCachesCounts(t *testing.T) {
 	sizer.now = func() time.Time { return now }
 	ctx := context.Background()
 
-	assert.Equal(t, int32(2), sizer.replicas(ctx))
+	replicas, ok := sizer.replicas(ctx)
+	require.True(t, ok)
+	assert.Equal(t, int32(2), replicas)
 	assert.Equal(t, 5, reader.lists, "one list per counted kind")
 
 	reader.counts = podCounts(40_000)
-	assert.Equal(t, int32(2), sizer.replicas(ctx), "counts are cached")
+	replicas, _ = sizer.replicas(ctx)
+	assert.Equal(t, int32(2), replicas, "counts are cached")
 	assert.Equal(t, 5, reader.lists)
 
 	now = now.Add(coreGroupCountsTTL)
-	assert.Equal(t, int32(3), sizer.replicas(ctx), "counts are refreshed after the TTL")
+	replicas, _ = sizer.replicas(ctx)
+	assert.Equal(t, int32(3), replicas, "counts are refreshed after the TTL")
 	assert.Equal(t, 10, reader.lists)
 
 	now = now.Add(5 * coreGroupCountsTTL)
 	reader.err = errors.New("api server unavailable")
-	assert.Equal(t, int32(3), sizer.replicas(ctx), "a failed refresh uses the last counts, however old")
+	replicas, ok = sizer.replicas(ctx)
+	assert.True(t, ok)
+	assert.Equal(t, int32(3), replicas, "a failed refresh uses the last counts, however old")
 }
 
 func TestCoreGroupSizerNeverCounted(t *testing.T) {
@@ -143,12 +149,77 @@ func TestCoreGroupSizerNeverCounted(t *testing.T) {
 	sizer := newCoreGroupSizer(reader)
 	ctx := context.Background()
 
-	assert.Equal(t, coreGroupFallbackReplicas, sizer.replicas(ctx))
-	assert.Equal(t, coreGroupFallbackReplicas, sizer.replicas(ctx))
-	assert.Equal(t, 2, reader.lists, "every call retries until a count succeeds")
+	_, ok := sizer.replicas(ctx)
+	assert.False(t, ok)
 
 	reader.err = nil
-	assert.Equal(t, int32(1), sizer.replicas(ctx), "the first successful count sizes it")
+	replicas, ok := sizer.replicas(ctx)
+	assert.True(t, ok, "the next call retries without waiting for the TTL")
+	assert.Equal(t, int32(1), replicas)
+}
+
+func TestSizeCoreGroup(t *testing.T) {
+	key := types.NamespacedName{Namespace: "ns-1", Name: "foo-cluster-checks-runner-core"}
+	existing := func(replicas int32) *appsv1.Deployment {
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+			Spec:       appsv1.DeploymentSpec{Replicas: &replicas},
+		}
+	}
+
+	tests := []struct {
+		name         string
+		current      *appsv1.Deployment
+		reader       *countsReader
+		wantReplicas *int32
+	}{
+		{name: "new Deployment is sized from the counts", reader: &countsReader{counts: podCounts(4000)}, wantReplicas: new(int32(2))},
+		{name: "existing Deployment is resized", current: existing(2), reader: &countsReader{counts: podCounts(40_000)}, wantReplicas: new(int32(3))},
+		{name: "existing Deployment scaled by something else is resized", current: existing(5), reader: &countsReader{counts: podCounts(0)}, wantReplicas: new(int32(1))},
+		{name: "never counted: new Deployment gets the fallback", reader: &countsReader{err: errors.New("forbidden")}, wantReplicas: new(coreGroupFallbackReplicas)},
+		{name: "never counted: existing Deployment keeps its count", current: existing(3), reader: &countsReader{err: errors.New("forbidden")}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var objects []client.Object
+			if tt.current != nil {
+				objects = append(objects, tt.current)
+			}
+			r := newTestReconciler(testScheme(), objects...)
+			r.coreSizer = newCoreGroupSizer(tt.reader)
+
+			deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}
+			require.NoError(t, r.sizeCoreGroup(context.Background(), deployment))
+			assert.Equal(t, tt.wantReplicas, deployment.Spec.Replicas)
+		})
+	}
+}
+
+func TestSizeCoreGroupDeploymentReadFails(t *testing.T) {
+	newReconciler := func(reader *countsReader) *Reconciler {
+		fakeClient := fake.NewClientBuilder().WithScheme(testScheme()).WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return errors.New("cache unavailable")
+			},
+		}).Build()
+		return &Reconciler{client: fakeClient, coreSizer: newCoreGroupSizer(reader)}
+	}
+	deployment := func() *appsv1.Deployment {
+		return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "foo-cluster-checks-runner-core", Namespace: "ns-1"}}
+	}
+
+	t.Run("a score doesn't need the Deployment", func(t *testing.T) {
+		d := deployment()
+		require.NoError(t, newReconciler(&countsReader{counts: podCounts(40_000)}).sizeCoreGroup(context.Background(), d))
+		assert.Equal(t, new(int32(3)), d.Spec.Replicas)
+	})
+
+	t.Run("without a score the error is returned and no count is set", func(t *testing.T) {
+		d := deployment()
+		assert.Error(t, newReconciler(&countsReader{err: errors.New("forbidden")}).sizeCoreGroup(context.Background(), d))
+		assert.Nil(t, d.Spec.Replicas)
+	})
 }
 
 func coreDeployment(t *testing.T, r *Reconciler) *appsv1.Deployment {
@@ -235,26 +306,21 @@ func TestReconcileCoreGroupSizingOptOut(t *testing.T) {
 	assert.Zero(t, reader.lists, "no objects are counted when sizing is off")
 }
 
-func TestReconcileCoreGroupFallsBackUntilFirstScore(t *testing.T) {
+func TestReconcileCoreGroupKeepsCountUntilFirstScore(t *testing.T) {
 	r := newTestReconciler(testScheme())
 	r.coreSizer = newCoreGroupSizer(&countsReader{counts: podCounts(40_000)})
-	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true))
+	require.NoError(t, reconcileGroupsWith(r, withRunnerEnv(newTestDDAI("foo", nil, true), "a"), true))
 	require.Equal(t, new(int32(3)), coreDeployment(t, r).Spec.Replicas)
 
-	// A restarted Operator that can't count yet uses the fallback.
+	// A restarted Operator that can't count yet keeps the live count through an update.
 	reader := &countsReader{counts: podCounts(0), err: errors.New("api server unavailable")}
 	r.coreSizer = newCoreGroupSizer(reader)
-	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true))
-	assert.Equal(t, new(coreGroupFallbackReplicas), coreDeployment(t, r).Spec.Replicas)
+	require.NoError(t, reconcileGroupsWith(r, withRunnerEnv(newTestDDAI("foo", nil, true), "b"), true))
+	deployment := coreDeployment(t, r)
+	assert.Equal(t, "b", runnerEnvValue(deployment), "the Deployment was updated")
+	assert.Equal(t, new(int32(3)), deployment.Spec.Replicas)
 
 	reader.err = nil
-	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true))
+	require.NoError(t, reconcileGroupsWith(r, withRunnerEnv(newTestDDAI("foo", nil, true), "b"), true))
 	assert.Equal(t, new(int32(1)), coreDeployment(t, r).Spec.Replicas, "the first successful count sizes it")
-}
-
-func TestReconcileCoreGroupNewDeploymentFallsBack(t *testing.T) {
-	r := newTestReconciler(testScheme())
-	r.coreSizer = newCoreGroupSizer(&countsReader{err: errors.New("forbidden")})
-	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true))
-	assert.Equal(t, new(coreGroupFallbackReplicas), coreDeployment(t, r).Spec.Replicas)
 }
