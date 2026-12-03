@@ -16,7 +16,24 @@ spec:
     singular: datadogbyoccluster
   scope: Namespaced
   versions:
-    - name: v1alpha1
+    - additionalPrinterColumns:
+        - jsonPath: .spec.signal
+          name: Signal
+          type: string
+        - jsonPath: .status.conditions[?(@.type=='Available')].status
+          name: Available
+          type: string
+        - jsonPath: .status.conditions[?(@.type=='Reconciled')].status
+          name: Reconciled
+          type: string
+        - jsonPath: .status.conditions[?(@.type=='Available')].reason
+          name: Reason
+          priority: 1
+          type: string
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1alpha1
       schema:
         openAPIV3Schema:
           properties:
@@ -475,6 +492,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         autoscaling:
                           properties:
                             behavior:
@@ -3545,6 +3567,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         env:
                           items:
                             properties:
@@ -6270,6 +6297,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         autoscaling:
                           properties:
                             behavior:
@@ -9468,6 +9500,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         env:
                           items:
                             properties:
@@ -12193,6 +12230,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         database:
                           properties:
                             uriSecretRef:
@@ -14939,6 +14981,11 @@ spec:
                             additionalProperties:
                               type: string
                             type: object
+                          args:
+                            items:
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: atomic
                           autoscaling:
                             properties:
                               behavior:
@@ -17754,7 +17801,6 @@ spec:
                           - pipelineID
                           - ports
                         type: object
-                      minItems: 1
                       type: array
                       x-kubernetes-list-map-keys:
                         - name
@@ -18204,6 +18250,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         database:
                           properties:
                             uriSecretRef:
@@ -20949,6 +21000,11 @@ spec:
                           additionalProperties:
                             type: string
                           type: object
+                        args:
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
                         autoscaling:
                           properties:
                             behavior:
@@ -23707,7 +23763,6 @@ spec:
                     - indexer
                     - janitor
                     - metastore
-                    - pipelines
                     - searcher
                   type: object
                 datadog:
@@ -25284,6 +25339,7 @@ spec:
                     byoc:
                       properties:
                         digest:
+                          minLength: 1
                           type: string
                         imagePullSecrets:
                           items:
@@ -25314,6 +25370,7 @@ spec:
                     observabilityPipelinesWorker:
                       properties:
                         digest:
+                          minLength: 1
                           type: string
                         imagePullSecrets:
                           items:
@@ -25358,15 +25415,6 @@ spec:
                         region:
                           type: string
                       type: object
-                  type: object
-                release:
-                  properties:
-                    digest:
-                      type: string
-                    repository:
-                      type: string
-                    tag:
-                      type: string
                   type: object
                 signal:
                   default: logs

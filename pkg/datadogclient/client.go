@@ -40,14 +40,15 @@ func NewAPIClient() *datadogapi.APIClient {
 func NewAPIClientWithDelegatedAuth(auth DelegatedAuth) *datadogapi.APIClient {
 	config := datadogapi.NewConfiguration()
 	config.UserAgent = "Datadog Operator/" + version.GetVersion()
+	// Lets callers send If-None-Match, which the generated API methods cannot.
+	transport := NewETagTransport(nil)
 	if auth != nil {
 		if delegatedTokenConfig := auth.DelegatedTokenConfig(); delegatedTokenConfig != nil {
 			config.DelegatedTokenConfig = delegatedTokenConfig
-			config.HTTPClient = &http.Client{
-				Transport: &invalidateOnUnauthorized{base: http.DefaultTransport, invalidate: auth.InvalidateDelegatedToken},
-			}
+			transport = &invalidateOnUnauthorized{base: transport, invalidate: auth.InvalidateDelegatedToken}
 		}
 	}
+	config.HTTPClient = &http.Client{Transport: transport}
 	return datadogapi.NewAPIClient(config)
 }
 

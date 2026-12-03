@@ -6,6 +6,11 @@
 package utils
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -15,7 +20,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
@@ -26,6 +30,10 @@ const (
 	// DogStatsD when data_plane.enabled and data_plane.dogstatsd.enabled are both true. Below this
 	// version the Operator must set DD_USE_DOGSTATSD=false explicitly to avoid a bind conflict.
 	ADPDogstatsdDelegationMinVersion = "7.75.0-0"
+	// AgentIPCUnixSocketMinVersion is the minimum Agent version supporting the
+	// agent_ipc unix socket transport; older agents ignore it and would silently
+	// lose config sync, so they keep the TCP port.
+	AgentIPCUnixSocketMinVersion = "7.87.0-0"
 	// DefaultDataPlaneMinAgentVersion is the minimum Agent version that receives the Operator-level Data Plane default.
 	// Explicit Data Plane configuration remains available for older versions.
 	DefaultDataPlaneMinAgentVersion   = "7.84.0-0"
@@ -49,6 +57,9 @@ const (
 	EnableCNMDirectSendAnnotation = "agent.datadoghq.com/cnm-direct-send-enabled"
 	EnableKueueAnnotation         = "agent.datadoghq.com/kueue-enabled"
 	KueueConfigAnnotation         = "agent.datadoghq.com/kueue-config"
+
+	EnableKAISchedulerAnnotation = "agent.datadoghq.com/kai-scheduler-enabled"
+	KAISchedulerConfigAnnotation = "agent.datadoghq.com/kai-scheduler-config"
 
 	// DefaultAgentIpcPort and DefaultAgentIpcConfigRefreshInterval configure config sync, which
 	// serves resolved config (notably a secret-backed api_key) from the core agent to sub-processes.
@@ -85,13 +96,7 @@ const (
 )
 
 func agentSupportsRunInCoreAgent(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
-	// Agent version must >= 7.60.0 to run feature in core agent
-	if nodeAgent, ok := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; ok {
-		if nodeAgent.Image != nil {
-			return utils.IsAboveMinVersion(common.GetAgentVersionFromImage(*nodeAgent.Image), ProcessConfigRunInCoreAgentMinVersion, nil)
-		}
-	}
-	return utils.IsAboveMinVersion(images.AgentLatestVersion, ProcessConfigRunInCoreAgentMinVersion, nil)
+	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), ProcessConfigRunInCoreAgentMinVersion, nil)
 }
 
 // ShouldRunProcessChecksInCoreAgent determines whether process checks should run in the core agent
@@ -129,16 +134,27 @@ func GetFeatureConfigAnnotation(dda metav1.Object, annotation string) (string, b
 	return value, ok
 }
 
+// DecodeStrictJSON decodes a single JSON value into out, rejecting unknown fields and trailing values.
+func DecodeStrictJSON(raw string, out any) error {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return err
+	}
+	return nil
+}
+
 // AgentSupportsADPDogstatsdDelegation returns true if the agent version is >= 7.75.0, meaning it
 // natively disables Core DogStatsD when data_plane.enabled + data_plane.dogstatsd.enabled are true.
 // For older agents the Operator must set DD_USE_DOGSTATSD=false explicitly.
 func AgentSupportsADPDogstatsdDelegation(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
-	if nodeAgent, ok := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; ok {
-		if nodeAgent.Image != nil {
-			return utils.IsAboveMinVersion(common.GetAgentVersionFromImage(*nodeAgent.Image), ADPDogstatsdDelegationMinVersion, nil)
-		}
-	}
-	return utils.IsAboveMinVersion(images.AgentLatestVersion, ADPDogstatsdDelegationMinVersion, nil)
+	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), ADPDogstatsdDelegationMinVersion, nil)
 }
 
 // IsDataPlaneEnabled returns true if the Data Plane is enabled.
@@ -160,15 +176,13 @@ func IsDataPlaneEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, d
 	return defaultEnabled && AgentSupportsDefaultDataPlane(ddaSpec)
 }
 
-// AgentSupportsDefaultDataPlane returns whether the selected Agent image supports the Operator-level Data Plane default.
+// AgentSupportsDefaultDataPlane checks the Agent image selected by the spec.
+// The experimental per-container image override can later replace that image.
 // Unlike other version checks in this file, an unparseable version defaults to false: this gates an
 // implicit, Operator-level default rather than an explicit user opt-in, so an unknown Agent version
 // must not silently enable the Data Plane.
 func AgentSupportsDefaultDataPlane(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
-	if nodeAgent, ok := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; ok && nodeAgent != nil && nodeAgent.Image != nil {
-		return utils.IsAboveMinVersion(common.GetAgentVersionFromImage(*nodeAgent.Image), DefaultDataPlaneMinAgentVersion, new(bool))
-	}
-	return utils.IsAboveMinVersion(images.AgentLatestVersion, DefaultDataPlaneMinAgentVersion, new(bool))
+	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), DefaultDataPlaneMinAgentVersion, new(false))
 }
 
 // IsDataPlaneDogstatsdEnabled returns true if the Data Plane should handle DogStatsD.
@@ -190,25 +204,55 @@ func ShouldCreateLocalAgentService(ddaSpec *v2alpha1.DatadogAgentSpec, platformI
 	return common.ShouldCreateAgentLocalService(platformInfo.GetVersionInfo(), forceEnableLocalService)
 }
 
-// EnableConfigSyncForDirectSend sets the agent_ipc env vars that config sync requires, on the
-// given containers. system-probe wires the no-op secrets component, so with direct send it cannot
-// resolve an ENC[...] api_key itself; config sync is what supplies the resolved value from the
-// core agent. Both a refresh interval and an IPC transport are needed, since agent_ipc.port
-// defaults to 0 and is gated independently of agent_ipc.config_refresh_interval.
-//
-// Values match the otelcollector and hostprofiler features, which set the same core agent env
-// vars for the same reason; a mismatch there would leave the port up to feature ordering.
-// User-provided values win.
-func EnableConfigSyncForDirectSend(managers feature.PodTemplateManagers, containers []apicommon.AgentContainerName) {
-	keepCurrent := func(current, _ *corev1.EnvVar) (*corev1.EnvVar, error) { return current, nil }
-	for _, envVar := range []*corev1.EnvVar{
-		{Name: common.DDAgentIpcPort, Value: DefaultAgentIpcPort},
+// AgentIPCConfigSyncEnvVars returns the agent_ipc env vars that config sync
+// requires: the unix socket transport on agents that support it, the TCP port
+// otherwise.
+func AgentIPCConfigSyncEnvVars(ddaSpec *v2alpha1.DatadogAgentSpec) []*corev1.EnvVar {
+	transportEnvVar := &corev1.EnvVar{
+		Name:  common.DDAgentIpcPort,
+		Value: DefaultAgentIpcPort,
+	}
+	if utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), AgentIPCUnixSocketMinVersion, nil) {
+		transportEnvVar = &corev1.EnvVar{
+			Name:  common.DDAgentIpcUseSocket,
+			Value: "true",
+		}
+	}
+	return []*corev1.EnvVar{
+		transportEnvVar,
 		{Name: common.DDAgentIpcConfigRefreshInterval, Value: DefaultAgentIpcConfigRefreshInterval},
-	} {
+	}
+}
+
+// EnableConfigSyncForDirectSend sets the agent_ipc env vars that config sync requires
+// on the given containers: with direct send, system-probe cannot resolve an ENC[...]
+// api_key itself and needs the value resolved by the core agent. Values match the
+// otelcollector and hostprofiler features; user-provided values win.
+func EnableConfigSyncForDirectSend(managers feature.PodTemplateManagers, ddaSpec *v2alpha1.DatadogAgentSpec, containers []apicommon.AgentContainerName) {
+	keepCurrent := func(current, _ *corev1.EnvVar) (*corev1.EnvVar, error) { return current, nil }
+	for _, envVar := range AgentIPCConfigSyncEnvVars(ddaSpec) {
 		for _, container := range containers {
 			managers.EnvVar().AddEnvVarToContainerWithMergeFunc(container, envVar, keepCurrent)
 		}
 	}
+}
+
+// IsKubernetesRemediationEnabled resolves the typed remediation setting with a legacy
+// annotation fallback. Remediation requires an enabled Cluster Agent Private Action Runner.
+func IsKubernetesRemediationEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	enabled := HasFeatureEnableAnnotation(dda, ClusterAgentPrivateActionRunnerK8sRemediationEnabled)
+	if ddaSpec != nil && ddaSpec.Features != nil && ddaSpec.Features.PrivateActionRunner != nil {
+		par := ddaSpec.Features.PrivateActionRunner
+		if par.KubernetesRemediationsEnabled != nil {
+			enabled = *par.KubernetesRemediationsEnabled
+		}
+		parEnabled := apiutils.BoolValue(par.Enabled)
+		if par.ClusterAgent != nil && par.ClusterAgent.Enabled != nil {
+			parEnabled = *par.ClusterAgent.Enabled
+		}
+		return enabled && parEnabled
+	}
+	return enabled && (HasFeatureEnableAnnotation(dda, EnableClusterAgentPrivateActionRunnerAnnotation) || IsKubernetesActionsPAREnabled(ddaSpec))
 }
 
 // IsKubernetesActionsRCEnabled returns whether Kubernetes Actions should be delivered to the
@@ -230,18 +274,6 @@ func IsKubernetesActionsRCEnabled(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
 // KubernetesActionsMinVersion is the minimum Cluster Agent version that supports the Kubernetes
 // Actions feature, through both Remote Configuration and the Private Action Runner.
 const KubernetesActionsMinVersion = "7.84.0-0"
-
-// ClusterAgentVersion returns the Cluster Agent version from the image override, or the
-// latest supported version when the image is not overridden.
-func ClusterAgentVersion(ddaSpec *v2alpha1.DatadogAgentSpec) string {
-	if ddaSpec == nil {
-		return images.AgentLatestVersion
-	}
-	if clusterAgent, ok := ddaSpec.Override[v2alpha1.ClusterAgentComponentName]; ok && clusterAgent.Image != nil {
-		return common.GetAgentVersionFromImage(*clusterAgent.Image)
-	}
-	return images.AgentLatestVersion
-}
 
 // IsKubernetesActionsPARRequested returns whether the DatadogAgent asks for Kubernetes Actions to be
 // delivered through the Cluster Agent Private Action Runner, regardless of the Cluster Agent version.
@@ -265,5 +297,5 @@ func IsKubernetesActionsPARRequested(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
 // Agent supports Kubernetes Actions.
 func IsKubernetesActionsPAREnabled(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
 	return IsKubernetesActionsPARRequested(ddaSpec) &&
-		utils.IsAboveMinVersion(ClusterAgentVersion(ddaSpec), KubernetesActionsMinVersion, nil)
+		utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName), KubernetesActionsMinVersion, nil)
 }

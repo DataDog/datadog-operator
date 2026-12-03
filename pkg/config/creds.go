@@ -241,7 +241,9 @@ func (cm *CredentialManager) withServerVariables(ctx context.Context) context.Co
 // This function tries to decrypt the secrets using the secret backend if needed.
 // It returns an error if the creds aren't configured or if the secret backend fails to decrypt.
 func (cm *CredentialManager) GetCredentials() (Creds, error) {
-	if creds, found := cm.getCredsFromCache(); found {
+	// The cache can hold API-key-only credentials (see GetAPIKeyCredentials);
+	// only serve it here when it also has the App key this function guarantees.
+	if creds, found := cm.getCredsFromCache(); found && creds.AppKey != "" {
 		return creds, nil
 	}
 
@@ -296,10 +298,10 @@ func (cm *CredentialManager) fetchCredentials() (Creds, error) {
 	return Creds{APIKey: apiKey, AppKey: appKey}, nil
 }
 
-// GetCredentialsForMetadata retrieves credentials for metadata endpoints.
-// Only DD_API_KEY is required; DD_APP_KEY is optional since metadata endpoints
-// don't require application keys for authentication.
-func (cm *CredentialManager) GetCredentialsForMetadata() (Creds, error) {
+// GetAPIKeyCredentials retrieves credentials that only require an API key, for
+// callers that authenticate with it alone (Remote Config, metadata endpoints).
+// DD_APP_KEY is returned when set but is optional.
+func (cm *CredentialManager) GetAPIKeyCredentials() (Creds, error) {
 	if creds, found := cm.getCredsFromCache(); found {
 		return creds, nil
 	}
@@ -355,7 +357,7 @@ func (cm *CredentialManager) GetCredentialsForMetadata() (Creds, error) {
 // Only DD_API_KEY is required; DD_APP_KEY is optional since this is exclusively
 // used for metadata endpoints (/api/v1/metadata) which don't require application keys.
 func (cm *CredentialManager) GetCredsWithDDAFallback(getDDA func() (*v2alpha1.DatadogAgent, error)) (Creds, error) {
-	if creds, err := cm.GetCredentialsForMetadata(); err == nil {
+	if creds, err := cm.GetAPIKeyCredentials(); err == nil {
 		if site := os.Getenv("DD_SITE"); site != "" {
 			creds.Site = &site
 		}

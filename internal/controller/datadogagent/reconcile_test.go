@@ -1371,7 +1371,9 @@ func Test_otelImageTags(t *testing.T) {
 
 				assert.Equal(t, fmt.Sprintf("%s/testagent:7.65.0-full", images.DefaultImageRegistry), agentContainer[apicommon.CoreAgentContainerName].Image)
 				assert.Equal(t, fmt.Sprintf("%s/testagent:7.65.0-full", images.DefaultImageRegistry), agentContainer[apicommon.TraceAgentContainerName].Image)
-				assert.Equal(t, fmt.Sprintf("%s/testagent:7.65.0-full", images.DefaultImageRegistry), agentContainer[apicommon.OtelAgent].Image)
+				// A Name override is agent-specific and must not switch the otel-agent off its
+				// ddot-collector image; it stays on the default collector image.
+				assert.Equal(t, fmt.Sprintf("%s/ddot-collector:%s", images.DefaultImageRegistry, images.DdotCollectorLatestVersion), agentContainer[apicommon.OtelAgent].Image)
 
 			},
 		},
@@ -1396,7 +1398,9 @@ func Test_otelImageTags(t *testing.T) {
 
 				assert.Equal(t, fmt.Sprintf("%s/testagent:7.65.0-full", images.DefaultImageRegistry), agentContainer[apicommon.CoreAgentContainerName].Image)
 				assert.Equal(t, fmt.Sprintf("%s/testagent:7.65.0-full", images.DefaultImageRegistry), agentContainer[apicommon.TraceAgentContainerName].Image)
-				assert.Equal(t, fmt.Sprintf("%s/testagent:7.65.0-full", images.DefaultImageRegistry), agentContainer[apicommon.OtelAgent].Image)
+				// A Name override (even one that embeds a tag) is agent-specific; the otel-agent
+				// stays on the default ddot-collector image.
+				assert.Equal(t, fmt.Sprintf("%s/ddot-collector:%s", images.DefaultImageRegistry, images.DdotCollectorLatestVersion), agentContainer[apicommon.OtelAgent].Image)
 
 			},
 		},
@@ -1424,7 +1428,9 @@ func Test_otelImageTags(t *testing.T) {
 
 				assert.Equal(t, "gcr.io/datacat/testagent:latest", agentContainer[apicommon.CoreAgentContainerName].Image)
 				assert.Equal(t, "gcr.io/datacat/testagent:latest", agentContainer[apicommon.TraceAgentContainerName].Image)
-				assert.Equal(t, "gcr.io/datacat/testagent:latest", agentContainer[apicommon.OtelAgent].Image)
+				// Fully-qualified Name override is agent-specific; the otel-agent stays on the
+				// default ddot-collector image.
+				assert.Equal(t, fmt.Sprintf("%s/ddot-collector:%s", images.DefaultImageRegistry, images.DdotCollectorLatestVersion), agentContainer[apicommon.OtelAgent].Image)
 				assert.Equal(t, "gcr.io/datacat/testagent:latest", agentContainer[apicommon.SystemProbeContainerName].Image)
 
 			},
@@ -2555,7 +2561,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 													Values:   []string{"foo-profile"},
 												},
 												{
-													Key:      constants.ProfileLabelKey,
+													Key:      agentprofile.NodeLabelKey(dda.Namespace),
 													Operator: corev1.NodeSelectorOpIn,
 													Values:   []string{"foo-profile"},
 												},
@@ -2780,7 +2786,7 @@ func getDefaultDDAI(dda *v2alpha1.DatadogAgent) v1alpha1.DatadogAgentInternal {
 							{
 								MatchExpressions: []corev1.NodeSelectorRequirement{
 									{
-										Key:      constants.ProfileLabelKey,
+										Key:      agentprofile.NodeLabelKey(dda.Namespace),
 										Operator: corev1.NodeSelectorOpDoesNotExist,
 									},
 								},
@@ -3046,4 +3052,48 @@ func Test_AutopilotRegistryDefaulting(t *testing.T) {
 			runDDAReconcilerTest(t, tc, ReconcilerOptions{})
 		})
 	}
+}
+
+func TestReconcileDatadogAgentV2_MultipleOverrideConflicts(t *testing.T) {
+	runTestCases(t, []testCase{{
+		name: "all disabled components are reported",
+		loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
+			dda := testutils.NewInitializedDatadogAgentBuilder("bar", "foo").
+				WithClusterChecksEnabled(true).
+				WithClusterChecksUseCLCEnabled(true).
+				WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
+				WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
+				Build()
+			assert.NoError(t, c.Create(context.Background(), dda))
+			return dda
+		},
+		want: reconcile.Result{RequeueAfter: 15 * time.Second},
+		wantFunc: func(t *testing.T, c client.Client) {
+			ddai := &v1alpha1.DatadogAgentInternal{}
+			assert.NoError(t, c.Get(context.Background(), types.NamespacedName{Namespace: "bar", Name: "foo"}, ddai))
+			conflict := condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType)
+			assert.NotNil(t, conflict)
+			assert.Equal(t, "clusterAgent component is set to disabled; clusterChecksRunner component is set to disabled; Agent component is set to disabled", conflict.Message)
+
+			ri := datadogagentinternal.NewReconciler(ddaiReconcilerOptionsFromDDA(ReconcilerOptions{}), c, platformInfoForTest(testCase{}), c.Scheme(), record.NewFakeRecorder(100), dummyManager{})
+			// Reconcile again after resolving only the DCA and Node Agent conflicts.
+			delete(ddai.Spec.Override, v2alpha1.ClusterAgentComponentName)
+			delete(ddai.Spec.Override, v2alpha1.NodeAgentComponentName)
+			assert.NoError(t, c.Update(context.Background(), ddai))
+			_, err := ri.Reconcile(context.Background(), ddai)
+			assert.NoError(t, err)
+			assert.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(ddai), ddai))
+			conflict = condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType)
+			assert.NotNil(t, conflict)
+			assert.Equal(t, "clusterChecksRunner component is set to disabled", conflict.Message)
+
+			delete(ddai.Spec.Override, v2alpha1.ClusterChecksRunnerComponentName)
+			assert.NoError(t, c.Update(context.Background(), ddai))
+			_, err = ri.Reconcile(context.Background(), ddai)
+			assert.NoError(t, err)
+			assert.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(ddai), ddai))
+			assert.Nil(t, condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType))
+		},
+	}}, runFullReconcilerTest)
 }
