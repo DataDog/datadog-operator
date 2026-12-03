@@ -197,6 +197,7 @@ func TestResolveJSONInvalidConfig(t *testing.T) {
 	res, err := r.ResolveJSON(`{"v": "ENC[prod/password]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
 	assert.NotContains(t, err.Error(), "SENSITIVE")
+	assert.EqualError(t, Cause(err), "config contains SENSITIVE")
 	assert.Equal(t, Result{}, res)
 
 	res, err = r.ResolveJSON(`{"v": "plain"}`)
@@ -227,8 +228,11 @@ EOF
 
 	_, err = r.ResolveJSON(`{"key": "ENC[ns/client;tls.key]", "bad": "ENC[ns/bad;x]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.Contains(t, err.Error(), "ns/bad;x")
+	assert.Contains(t, err.Error(), "ns/bad;x (backend reported an error)")
 	assert.NotContains(t, err.Error(), "DUMMY")
+	// The backend's own message is kept only for operator logs.
+	assert.EqualError(t, Cause(err), "an error occurred while decrypting 'ns/bad;x': DUMMYBACKENDERROR")
+	assert.Nil(t, Cause(errors.New("other")))
 }
 
 func TestResolveJSONFailedHandlesWithoutRetries(t *testing.T) {
@@ -310,7 +314,7 @@ func (incompleteBackend) Decrypt(_ []string) (map[string]string, error) {
 func TestResolveJSONIncompleteBackendResponse(t *testing.T) {
 	res, err := New(incompleteBackend{}, nil).ResolveJSON(`["ENC[ok]","ENC[empty]","ENC[missing]"]`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: empty, missing")
+	assert.EqualError(t, err, "unable to resolve secret references: empty (empty value), missing (not returned)")
 	assert.Empty(t, res)
 }
 
@@ -321,7 +325,7 @@ func TestResolveJSONSafeBackendDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"exit", "echo SENSITIVE >&2; exit 7", "secret backend exited with code 7"},
 		{"invalid JSON", "printf SENSITIVE", "secret backend returned invalid JSON"},
-		{"failed handles", `printf '%s' '{"good":{"value":"SENSITIVE_VALUE"},"bad":{"error":"SENSITIVE_ERROR"},"SENSITIVE_KEY":{"error":"SENSITIVE_ERROR"}}'`, "bad, missing"},
+		{"failed handles", `printf '%s' '{"good":{"value":"SENSITIVE_VALUE"},"bad":{"error":"SENSITIVE_ERROR"},"SENSITIVE_KEY":{"error":"SENSITIVE_ERROR"}}'`, "bad (backend reported an error), missing (not returned)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "SENSITIVE-command.sh")

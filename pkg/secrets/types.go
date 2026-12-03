@@ -8,7 +8,6 @@ package secrets
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,11 +21,9 @@ type DecryptorError struct {
 	diagnostic string
 }
 
-// Error implements the Error interface
+// Error implements the Error interface. It may include backend output;
+// use Diagnostic and FailureSummary for text shown outside operator logs.
 func (e *DecryptorError) Error() string {
-	if e.diagnostic != "" {
-		return e.diagnostic
-	}
 	return e.Unwrap().Error()
 }
 
@@ -57,23 +54,48 @@ func Diagnostic(err error) string {
 	return "secret backend failed"
 }
 
+// Value-free reasons a requested handle failed, derived from the response shape, not its text.
+const (
+	ReasonNotReturned  = "not returned"
+	ReasonBackendError = "backend reported an error"
+	ReasonEmpty        = "empty value"
+)
+
 // HandleResolutionError identifies requested handles with missing, empty, or rejected values.
 // Handles must come from the request, never from backend error text or response keys.
 type HandleResolutionError struct {
 	Handles []string
+	// Reasons[i] is one of the Reason constants for Handles[i].
+	Reasons []string
+	// details holds per-handle messages for Error; they may include backend text.
+	details []string
 }
 
 func (e *HandleResolutionError) Error() string {
-	return "secret handles could not be resolved: " + strings.Join(e.Handles, ", ")
+	if len(e.details) > 0 {
+		return strings.Join(e.details, "; ")
+	}
+	return "secret handles could not be resolved: " + e.summary()
 }
 
-// FailedHandles returns the requested handles that failed in a backend response.
-// It never includes backend-supplied error text or unexpected response keys.
-func FailedHandles(err error) []string {
-	if e, ok := errors.AsType[*HandleResolutionError](err); ok {
-		return slices.Clone(e.Handles)
+// summary lists each handle with its reason, e.g. "a (not returned), b (empty value)".
+func (e *HandleResolutionError) summary() string {
+	parts := make([]string, len(e.Handles))
+	for i, h := range e.Handles {
+		parts[i] = h
+		if i < len(e.Reasons) && e.Reasons[i] != "" {
+			parts[i] += " (" + e.Reasons[i] + ")"
+		}
 	}
-	return nil
+	return strings.Join(parts, ", ")
+}
+
+// FailureSummary lists the failed handles with their value-free reasons, or "" if none.
+func FailureSummary(err error) string {
+	if e, ok := errors.AsType[*HandleResolutionError](err); ok {
+		return e.summary()
+	}
+	return ""
 }
 
 func backendError(err error, retriable bool, diagnostic string) *DecryptorError {

@@ -143,18 +143,29 @@ func (sb *SecretBackend) fetchSecret(encrypted []string) (map[string]string, err
 	}
 
 	decrypted := map[string]string{}
-	var failed []string
+	failed := &HandleResolutionError{}
 	for i, handle := range handles {
 		secretHandle, found := secrets[handle]
-		if !found || secretHandle.ErrorMsg != "" || secretHandle.Value == "" {
-			failed = append(failed, handle)
+		var reason, detail string
+		switch {
+		case !found:
+			reason, detail = ReasonNotReturned, fmt.Sprintf("secret handle '%s' was not decrypted by the secret_backend_command", handle)
+		case secretHandle.ErrorMsg != "":
+			reason, detail = ReasonBackendError, fmt.Sprintf("an error occurred while decrypting '%s': %s", handle, secretHandle.ErrorMsg)
+		case secretHandle.Value == "":
+			reason, detail = ReasonEmpty, fmt.Sprintf("decrypted secret for '%s' is empty", handle)
+		}
+		if reason != "" {
+			failed.Handles = append(failed.Handles, handle)
+			failed.Reasons = append(failed.Reasons, reason)
+			failed.details = append(failed.details, detail)
 			continue
 		}
 		// Key by the original input so callers can look up padded references as-is
 		decrypted[encrypted[i]] = secretHandle.Value
 	}
-	if len(failed) > 0 {
-		return nil, NewDecryptorError(&HandleResolutionError{Handles: failed}, false)
+	if len(failed.Handles) > 0 {
+		return nil, NewDecryptorError(failed, false)
 	}
 
 	return decrypted, nil
@@ -182,15 +193,16 @@ func (sb *SecretBackend) execCommand(inputPayload string) ([]byte, error) {
 
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, backendError(err, true, "secret backend timed out")
+			return nil, backendError(fmt.Errorf("error while running '%s': command timeout", sb.cmd), true, "secret backend timed out")
 		}
+		runErr := fmt.Errorf("error while running '%s': %w", sb.cmd, err)
 		if errors.Is(err, errOutputTooLong) {
-			return nil, backendError(err, true, "secret backend output exceeded size limit")
+			return nil, backendError(runErr, true, "secret backend output exceeded size limit")
 		}
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-			return nil, backendError(err, true, fmt.Sprintf("secret backend exited with code %d", exitErr.ExitCode()))
+			return nil, backendError(runErr, true, fmt.Sprintf("secret backend exited with code %d", exitErr.ExitCode()))
 		}
-		return nil, backendError(err, true, "secret backend command failed")
+		return nil, backendError(runErr, true, "secret backend command failed")
 	}
 
 	return stdout.buf.Bytes(), nil

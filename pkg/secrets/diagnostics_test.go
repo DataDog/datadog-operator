@@ -20,14 +20,14 @@ func TestBackendSafeDiagnostics(t *testing.T) {
 		t.Skip("requires shell")
 	}
 	for _, tc := range []struct {
-		name, script, diagnostic string
-		timeout                  time.Duration
-		max                      int
+		name, script, diagnostic, detail string
+		timeout                          time.Duration
+		max                              int
 	}{
-		{"timeout", "exec sleep 1", "secret backend timed out", 20 * time.Millisecond, 1024},
-		{"exit", "echo SENSITIVE >&2; exit 7", "secret backend exited with code 7", time.Second, 1024},
-		{"invalid JSON", "printf SENSITIVE", "secret backend returned invalid JSON", time.Second, 1024},
-		{"output limit", "printf SENSITIVE_OUTPUT_TOO_LONG", "secret backend output exceeded size limit", time.Second, 4},
+		{"timeout", "exec sleep 1", "secret backend timed out", "command timeout", 20 * time.Millisecond, 1024},
+		{"exit", "echo SENSITIVE >&2; exit 7", "secret backend exited with code 7", "exit status 7", time.Second, 1024},
+		{"invalid JSON", "printf SENSITIVE", "secret backend returned invalid JSON", "invalid character", time.Second, 1024},
+		{"output limit", "printf SENSITIVE_OUTPUT_TOO_LONG", "secret backend output exceeded size limit", "command output was too long", time.Second, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sb := &SecretBackend{cmd: "/bin/sh", cmdArgs: []string{"-c", tc.script}, cmdTimeout: tc.timeout, cmdOutputMaxSize: tc.max}
@@ -36,15 +36,15 @@ func TestBackendSafeDiagnostics(t *testing.T) {
 			assert.Nil(t, values)
 			assert.True(t, Retriable(err))
 			assert.Equal(t, tc.diagnostic, Diagnostic(err))
-			assert.EqualError(t, err, tc.diagnostic)
-			assert.Empty(t, FailedHandles(err))
+			assert.Contains(t, err.Error(), tc.detail)
+			assert.Empty(t, FailureSummary(err))
 		})
 	}
 	sb := &SecretBackend{cmd: "/SENSITIVE/missing-command", cmdTimeout: time.Second, cmdOutputMaxSize: 1024}
 	_, err := sb.Decrypt([]string{"ENC[requested]"})
 	require.Error(t, err)
 	assert.Equal(t, "secret backend command failed", Diagnostic(err))
-	assert.EqualError(t, err, "secret backend command failed")
+	assert.Contains(t, err.Error(), "error while running '/SENSITIVE/missing-command'")
 	assert.Equal(t, "secret backend failed", Diagnostic(errors.New("SENSITIVE")))
 }
 
@@ -60,18 +60,20 @@ func TestBackendCollectsOnlyRequestedFailedHandles(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, values)
 	assert.False(t, Retriable(err))
-	assert.Equal(t, []string{"rejected", "missing", "empty"}, FailedHandles(err))
-	assert.EqualError(t, err, "secret handles could not be resolved: rejected, missing, empty")
-	assert.NotContains(t, err.Error(), "SENSITIVE")
-	handles := FailedHandles(err)
-	handles[0] = "modified"
-	assert.Equal(t, "rejected", FailedHandles(err)[0])
+	// Error keeps backend detail for operator logs; Diagnostic and FailureSummary stay value-free.
+	assert.EqualError(t, err, "an error occurred while decrypting 'rejected': SENSITIVE_ERROR; "+
+		"secret handle 'missing' was not decrypted by the secret_backend_command; "+
+		"decrypted secret for 'empty' is empty")
+	assert.Equal(t, "secret backend failed", Diagnostic(err))
+	assert.Equal(t, "rejected (backend reported an error), missing (not returned), empty (empty value)", FailureSummary(err))
+	assert.NotContains(t, FailureSummary(err), "SENSITIVE")
 }
 
 func TestBackendDiagnosticPreservesCause(t *testing.T) {
 	cause := errors.New("SENSITIVE underlying failure")
 	err := backendError(cause, true, "secret backend timed out")
-	assert.EqualError(t, err, "secret backend timed out")
+	assert.EqualError(t, err, "SENSITIVE underlying failure")
+	assert.Equal(t, "secret backend timed out", Diagnostic(err))
 	assert.ErrorIs(t, err, cause)
 	assert.True(t, Retriable(err))
 }

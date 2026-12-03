@@ -21,6 +21,28 @@ import (
 // ErrUnresolved is returned when a payload references secrets that can't be resolved.
 var ErrUnresolved = errors.New("unable to resolve secret references")
 
+// unresolvedError has a value-free message and keeps the underlying error for logs.
+type unresolvedError struct {
+	msg   string
+	cause error
+}
+
+func (e *unresolvedError) Error() string        { return e.msg }
+func (e *unresolvedError) Is(target error) bool { return target == ErrUnresolved }
+
+func unresolved(cause error, detail string) error {
+	return &unresolvedError{msg: ErrUnresolved.Error() + ": " + detail, cause: cause}
+}
+
+// Cause returns the error behind a ResolveJSON failure, or nil. It may contain
+// backend output: log it for operators, never put it in status or events.
+func Cause(err error) error {
+	if e, ok := errors.AsType[*unresolvedError](err); ok {
+		return e.cause
+	}
+	return nil
+}
+
 // Resolver resolves whole-string ENC[] references in JSON values.
 type Resolver struct {
 	backend   secrets.Decryptor
@@ -59,7 +81,7 @@ func (r *Resolver) ResolveJSON(jsonSpec string) (Result, error) {
 		return unchanged, nil
 	}
 	if r.configErr != nil {
-		return Result{}, fmt.Errorf("%w: invalid secret backend configuration", ErrUnresolved)
+		return Result{}, unresolved(r.configErr, "invalid secret backend configuration")
 	}
 	// Sending references as literal text would overwrite working values in Datadog.
 	if r.backend == nil {
@@ -95,11 +117,11 @@ func (r *Resolver) fetch(handles []string) (map[string]string, error) {
 		return values, nil
 	}
 	if !secrets.Retriable(err) {
-		if failed := secrets.FailedHandles(err); len(failed) > 0 {
-			return nil, fmt.Errorf("%w: %s", ErrUnresolved, strings.Join(failed, ", "))
+		if summary := secrets.FailureSummary(err); summary != "" {
+			return nil, unresolved(err, summary)
 		}
 	}
-	return nil, fmt.Errorf("%w: %s", ErrUnresolved, secrets.Diagnostic(err))
+	return nil, unresolved(err, secrets.Diagnostic(err))
 }
 
 // decrypt resolves handles in one backend run, keyed by handle.
@@ -113,17 +135,22 @@ func (r *Resolver) decrypt(handles []string) (map[string]string, error) {
 		return nil, err
 	}
 	values := make(map[string]string, len(handles))
-	var failed []string
+	failed := &secrets.HandleResolutionError{}
 	for i, h := range handles {
 		v, ok := out[refs[i]]
 		if !ok || v == "" {
-			failed = append(failed, h)
+			reason := secrets.ReasonNotReturned
+			if ok {
+				reason = secrets.ReasonEmpty
+			}
+			failed.Handles = append(failed.Handles, h)
+			failed.Reasons = append(failed.Reasons, reason)
 			continue
 		}
 		values[h] = v
 	}
-	if len(failed) > 0 {
-		return nil, &secrets.HandleResolutionError{Handles: failed}
+	if len(failed.Handles) > 0 {
+		return nil, failed
 	}
 	return values, nil
 }
