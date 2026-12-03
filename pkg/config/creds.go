@@ -158,7 +158,12 @@ func (cm *CredentialManager) initDelegatedAuth() {
 	if settings == nil {
 		return
 	}
-	cm.delegatedAuth = newDelegatedTokenSource(settings)
+	source, err := newDelegatedTokenSource(settings)
+	if err != nil {
+		cm.logger.Error(err, "Unable to set up delegated authentication, falling back to API and application keys")
+		return
+	}
+	cm.delegatedAuth = source
 	cm.logger.Info("Delegated authentication enabled for the Datadog API", "provider", settings.Provider, "orgUUID", settings.OrgUUID)
 }
 

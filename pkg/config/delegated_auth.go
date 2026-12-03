@@ -6,24 +6,17 @@
 package config
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials/endpointcreds"
+	awsauth "github.com/DataDog/datadog-api-client-go/v2/auth/aws"
 
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
@@ -37,13 +30,10 @@ const (
 	// plus the Datadog token request. Exchanges are serialized behind the token cache lock,
 	// so an unbounded exchange would block every reconcile that needs a token.
 	delegatedTokenRequestTimeout = 30 * time.Second
-	// awsCredentialsHTTPTimeout bounds each HTTP request the AWS SDK makes to obtain
-	// credentials (EKS Pod Identity agent, STS for IRSA, instance metadata). The SDK
-	// credentials cache refreshes without the caller's cancellation, so this is what
-	// ends a hung refresh.
-	awsCredentialsHTTPTimeout = 10 * time.Second
-	// maxDelegatedTokenResponseSize caps the token endpoint response read into memory.
-	maxDelegatedTokenResponseSize = 1 << 20
+	// awsHTTPTimeout bounds each HTTP request of a token exchange: the requests the AWS SDK
+	// makes to obtain credentials (EKS Pod Identity agent, STS for IRSA, instance metadata)
+	// and the Datadog token request.
+	awsHTTPTimeout = 10 * time.Second
 )
 
 // DelegatedAuthSettings configures cloud-provider based ("delegated") authentication
@@ -56,7 +46,7 @@ type DelegatedAuthSettings struct {
 	// OrgUUID is the UUID of the Datadog organization the cloud identity is linked to.
 	OrgUUID string
 	// Region is the AWS region whose STS endpoint is used for the identity proof.
-	// When empty, the region resolved by the AWS SDK is used; if none, the global endpoint.
+	// When empty, the region resolved by the AWS SDK is used; if none, us-east-1.
 	Region string
 }
 
@@ -85,215 +75,42 @@ func DelegatedAuthSettingsFromEnv() (*DelegatedAuthSettings, error) {
 	}, nil
 }
 
-// awsCredentialsLoader returns AWS credentials and the region resolved by the SDK.
-type awsCredentialsLoader func(ctx context.Context) (aws.Credentials, string, error)
-
-// defaultAWSCredentialsLoader resolves credentials through the AWS SDK default chain, which
-// supports EKS Pod Identity (container credentials endpoint), IRSA (web identity token),
-// static environment variables, shared config and instance metadata. httpTimeout bounds
-// each HTTP request the SDK makes to obtain credentials.
-func defaultAWSCredentialsLoader(httpTimeout time.Duration) awsCredentialsLoader {
-	var (
-		once    sync.Once
-		cfg     aws.Config
-		loadErr error
+// newAWSTokenProvider returns the AWS delegated token provider of the Datadog API client.
+// It resolves credentials through the AWS SDK default chain, which supports EKS Pod
+// Identity (container credentials endpoint), IRSA (web identity token), static environment
+// variables, shared config and instance metadata. httpTimeout bounds each HTTP request of
+// the exchange: AWS credential requests and the Datadog token request.
+func newAWSTokenProvider(region string, httpTimeout time.Duration) (datadogapi.DelegatedTokenProvider, error) {
+	provider, err := awsauth.New(
+		awsauth.WithRegion(region),
+		// The SDK credentials cache refreshes without the caller's cancellation, so the
+		// client timeout is what ends a hung credential request.
+		awsauth.WithHTTPClient(&http.Client{Timeout: httpTimeout}),
 	)
-	return func(ctx context.Context) (aws.Credentials, string, error) {
-		once.Do(func() {
-			// LoadDefaultConfig wraps the provider chain in an aws.CredentialsCache,
-			// so credentials are only re-fetched when they are about to expire.
-			httpClient := awshttp.NewBuildableClient().WithTimeout(httpTimeout)
-			cfg, loadErr = awsconfig.LoadDefaultConfig(context.Background(),
-				awsconfig.WithHTTPClient(httpClient),
-				// The container credentials provider (EKS Pod Identity) does not use the
-				// client set by WithHTTPClient, so it gets the bounded client explicitly.
-				awsconfig.WithEndpointCredentialOptions(func(o *endpointcreds.Options) {
-					o.HTTPClient = httpClient
-				}),
-			)
-		})
-		if loadErr != nil {
-			return aws.Credentials{}, "", fmt.Errorf("unable to load AWS configuration: %w", loadErr)
-		}
-		if cfg.Credentials == nil {
-			return aws.Credentials{}, "", errors.New("no AWS credentials provider configured")
-		}
-		creds, err := cfg.Credentials.Retrieve(ctx)
-		if err != nil {
-			return aws.Credentials{}, "", fmt.Errorf("unable to retrieve AWS credentials: %w", err)
-		}
-		return creds, cfg.Region, nil
+	if err != nil {
+		return nil, err
 	}
+	return &boundedTokenProvider{provider: provider}, nil
 }
 
-// awsDelegatedTokenProvider implements datadogapi.DelegatedTokenProvider using AWS credentials
-// resolved by the AWS SDK. The built-in datadogapi.AWSAuth only reads static credentials from
-// environment variables, which are not available with EKS Pod Identity or IRSA.
-type awsDelegatedTokenProvider struct {
-	region          string
-	loadCredentials awsCredentialsLoader
-	httpClient      *http.Client
+// boundedTokenProvider bounds a whole token exchange. Exchanges are serialized behind the
+// token cache lock, so an unbounded exchange would block every reconcile that needs a token.
+type boundedTokenProvider struct {
+	provider datadogapi.DelegatedTokenProvider
 	// timeout bounds the whole exchange; zero means delegatedTokenRequestTimeout.
 	timeout time.Duration
 }
 
-var _ datadogapi.DelegatedTokenProvider = &awsDelegatedTokenProvider{}
+var _ datadogapi.DelegatedTokenProvider = &boundedTokenProvider{}
 
-// Authenticate signs an STS GetCallerIdentity request with the pod's AWS credentials and
-// exchanges it for a Datadog delegated token. The context must carry the Datadog server
-// variables so the token is requested from the configured Datadog site.
-func (p *awsDelegatedTokenProvider) Authenticate(ctx context.Context, config *datadogapi.DelegatedTokenConfig) (*datadogapi.DelegatedTokenCredentials, error) {
-	if config == nil || config.OrgUUID == "" {
-		return nil, errors.New("missing org UUID in delegated token config")
-	}
-
+func (p *boundedTokenProvider) Authenticate(ctx context.Context, config *datadogapi.DelegatedTokenConfig) (*datadogapi.DelegatedTokenCredentials, error) {
 	timeout := p.timeout
 	if timeout <= 0 {
 		timeout = delegatedTokenRequestTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-
-	awsCreds, sdkRegion, err := p.loadCredentials(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	region := p.region
-	if region == "" {
-		region = sdkRegion
-	}
-
-	awsAuth := &datadogapi.AWSAuth{AwsRegion: region}
-	proof, err := awsAuth.GenerateAwsAuthData(config.OrgUUID, &datadogapi.Credentials{
-		AccessKeyID:     awsCreds.AccessKeyID,
-		SecretAccessKey: awsCreds.SecretAccessKey,
-		SessionToken:    awsCreds.SessionToken,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("unable to generate AWS identity proof: %w", err)
-	}
-
-	authString := strings.Join([]string{proof.BodyEncoded, proof.HeadersEncoded, proof.Method, proof.URLEncoded}, "|")
-	token, err := p.requestDelegatedToken(ctx, config.OrgUUID, authString)
-	if err != nil {
-		return nil, fmt.Errorf("unable to exchange AWS identity for a Datadog delegated token: %w", err)
-	}
-	return token, nil
-}
-
-// requestDelegatedToken exchanges the identity proof for a delegated token. It mirrors
-// datadogapi.GetDelegatedToken, which has no timeout, drops the server error detail, and
-// echoes the response (including the token) in its parse errors.
-func (p *awsDelegatedTokenProvider) requestDelegatedToken(ctx context.Context, orgUUID, proof string) (*datadogapi.DelegatedTokenCredentials, error) {
-	url, err := datadogapi.GetDelegatedTokenUrl(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("unable to resolve the delegated token URL: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(nil))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Delegated "+proof)
-
-	httpClient := p.httpClient
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: delegatedTokenRequestTimeout}
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDelegatedTokenResponseSize))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("token request failed: %s%s", resp.Status, apiErrorDetail(body))
-	}
-	return parseDelegatedTokenResponse(body, orgUUID, proof)
-}
-
-// parseDelegatedTokenResponse reads the token from a successful response. Unlike
-// datadogapi.ParseDelegatedTokenResponse, its errors never include response content,
-// which may hold the token and would otherwise end up in logs.
-func parseDelegatedTokenResponse(body []byte, orgUUID, proof string) (*datadogapi.DelegatedTokenCredentials, error) {
-	var payload struct {
-		Data struct {
-			Attributes struct {
-				AccessToken string          `json:"access_token"`
-				Expires     json.RawMessage `json:"expires"`
-			} `json:"attributes"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		// json errors can quote offending values; report only the failure class.
-		return nil, errors.New("malformed delegated token response: invalid JSON")
-	}
-	attrs := payload.Data.Attributes
-	if attrs.AccessToken == "" {
-		return nil, errors.New("malformed delegated token response: missing data.attributes.access_token")
-	}
-
-	// Same default as the API client when the expiration is missing or unparsable.
-	expiration := time.Now().Add(15 * time.Minute)
-	if unix, ok := parseUnixSeconds(attrs.Expires); ok {
-		expiration = time.Unix(unix, 0)
-	}
-
-	return &datadogapi.DelegatedTokenCredentials{
-		OrgUUID:        orgUUID,
-		DelegatedToken: attrs.AccessToken,
-		DelegatedProof: proof,
-		Expiration:     expiration,
-	}, nil
-}
-
-// parseUnixSeconds accepts a Unix timestamp encoded as a JSON string or number.
-func parseUnixSeconds(raw json.RawMessage) (int64, bool) {
-	if len(raw) == 0 {
-		return 0, false
-	}
-	var str string
-	if err := json.Unmarshal(raw, &str); err == nil {
-		v, err := strconv.ParseInt(str, 10, 64)
-		return v, err == nil
-	}
-	var num int64
-	if err := json.Unmarshal(raw, &num); err == nil {
-		return num, true
-	}
-	return 0, false
-}
-
-// apiErrorDetail extracts the server-authored JSON:API error title/detail (for example,
-// "no identity mapping found" for an unmapped IAM role) without echoing the raw body.
-func apiErrorDetail(body []byte) string {
-	var payload struct {
-		Errors []struct {
-			Title  string `json:"title"`
-			Detail string `json:"detail"`
-		} `json:"errors"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return ""
-	}
-	var details []string
-	for _, e := range payload.Errors {
-		msg := strings.TrimSpace(strings.Join([]string{e.Title, e.Detail}, ": "))
-		msg = strings.Trim(msg, ": ")
-		if msg != "" {
-			details = append(details, msg)
-		}
-	}
-	if len(details) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(details, "; ") + ")"
+	return p.provider.Authenticate(ctx, config)
 }
 
 // delegatedTokenSource caches a delegated token and renews it shortly before it expires.
@@ -306,18 +123,19 @@ type delegatedTokenSource struct {
 	token *datadogapi.DelegatedTokenCredentials
 }
 
-func newDelegatedTokenSource(settings *DelegatedAuthSettings) *delegatedTokenSource {
+func newDelegatedTokenSource(settings *DelegatedAuthSettings) (*delegatedTokenSource, error) {
+	provider, err := newAWSTokenProvider(settings.Region, awsHTTPTimeout)
+	if err != nil {
+		return nil, err
+	}
 	return &delegatedTokenSource{
 		config: &datadogapi.DelegatedTokenConfig{
-			OrgUUID:  settings.OrgUUID,
-			Provider: settings.Provider,
-			ProviderAuth: &awsDelegatedTokenProvider{
-				region:          settings.Region,
-				loadCredentials: defaultAWSCredentialsLoader(awsCredentialsHTTPTimeout),
-			},
+			OrgUUID:      settings.OrgUUID,
+			Provider:     settings.Provider,
+			ProviderAuth: provider,
 		},
 		now: time.Now,
-	}
+	}, nil
 }
 
 // Token returns a valid delegated token, fetching a new one if the cached token is

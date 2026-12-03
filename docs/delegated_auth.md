@@ -93,7 +93,7 @@ Set these environment variables on the Operator deployment. They use the same na
 |---|---|---|
 | `DD_DELEGATED_AUTH_ORG_UUID` | yes | UUID of the Datadog organization. Setting it enables delegated authentication. |
 | `DD_DELEGATED_AUTH_PROVIDER` | no | Cloud provider. Only `aws` is supported, and it is the default. |
-| `DD_DELEGATED_AUTH_AWS_REGION` | no | Region of the STS endpoint used in the identity proof. Defaults to the region resolved by the AWS SDK. EKS Pod Identity sets `AWS_REGION` automatically. Without any region, the global endpoint is used. |
+| `DD_DELEGATED_AUTH_AWS_REGION` | no | Region of the STS endpoint used in the identity proof. Defaults to the region resolved by the AWS SDK. EKS Pod Identity sets `AWS_REGION` automatically. Without any region, `us-east-1` is used. |
 | `DD_SITE` / `DD_URL` | no | Datadog site. The token is requested from the same site as the API calls. |
 | `DD_API_KEY` | yes | Still required for intake. |
 

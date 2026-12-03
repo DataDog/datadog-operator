@@ -20,7 +20,6 @@ import (
 	"time"
 
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -223,15 +222,35 @@ func TestCredentialManager_InvalidateDelegatedToken(t *testing.T) {
 	assert.EqualValues(t, 2, provider.calls.Load())
 }
 
-// TestDefaultAWSCredentialsLoader_StalledPodIdentityEndpoint checks that a stalled EKS Pod
-// Identity agent cannot hang credential retrieval: the container credentials provider must
-// use the bounded HTTP client, otherwise the SDK credentials cache refresh never returns.
-func TestDefaultAWSCredentialsLoader_StalledPodIdentityEndpoint(t *testing.T) {
-	var stalled atomic.Bool
-	stalled.Store(true)
+// podIdentityEnv isolates the AWS SDK default chain so that only the container credentials
+// provider (EKS Pod Identity) can resolve credentials, from a server at url.
+func podIdentityEnv(t *testing.T, url, region string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
+	t.Setenv("AWS_ROLE_ARN", "")
+	t.Setenv("AWS_CONFIG_FILE", dir+"/config")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", dir+"/credentials")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
+	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN", "")
+	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", url+"/v1/credentials")
+	t.Setenv("AWS_REGION", region)
+	t.Setenv("AWS_DEFAULT_REGION", "")
+}
+
+// podIdentityServer serves EKS Pod Identity credentials. While stalled reports true,
+// requests hang until the client gives up.
+func podIdentityServer(t *testing.T, stalled *atomic.Bool) *httptest.Server {
+	t.Helper()
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if stalled.Load() {
+		if stalled != nil && stalled.Load() {
 			select {
 			case <-release:
 			case <-r.Context().Done():
@@ -246,30 +265,86 @@ func TestDefaultAWSCredentialsLoader_StalledPodIdentityEndpoint(t *testing.T) {
 		close(release)
 		server.Close()
 	})
+	return server
+}
 
-	// Only the container credentials provider may resolve credentials.
-	dir := t.TempDir()
-	t.Setenv("AWS_ACCESS_KEY_ID", "")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
-	t.Setenv("AWS_SESSION_TOKEN", "")
-	t.Setenv("AWS_PROFILE", "")
-	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
-	t.Setenv("AWS_ROLE_ARN", "")
-	t.Setenv("AWS_CONFIG_FILE", dir+"/config")
-	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", dir+"/credentials")
-	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
-	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN", "")
-	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "")
-	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", server.URL+"/v1/credentials")
-	t.Setenv("AWS_REGION", "us-east-1")
+// datadogTokenServer serves delegated tokens and reports the STS URL of each identity proof.
+func datadogTokenServer(t *testing.T, stsURLs chan<- string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v2/delegated-token", r.URL.Path)
+		authz, found := strings.CutPrefix(r.Header.Get("Authorization"), "Delegated ")
+		if !assert.True(t, found, "missing Delegated authorization header") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		parts := strings.Split(authz, "|")
+		if !assert.Len(t, parts, 4) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		headersJSON, _ := base64.StdEncoding.DecodeString(parts[1])
+		var headers map[string][]string
+		assert.NoError(t, json.Unmarshal(headersJSON, &headers))
+		assert.Equal(t, []string{"org-1"}, headers["X-Ddog-Org-Id"])
+		assert.Equal(t, []string{"session"}, headers["X-Amz-Security-Token"], "Pod Identity session credentials must sign the proof")
+		stsURL, _ := base64.StdEncoding.DecodeString(parts[3])
+		if stsURLs != nil {
+			stsURLs <- string(stsURL)
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"attributes":{"access_token":"dd-token","expires":"%d"}}}`, time.Now().Add(time.Hour).Unix())
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
 
-	load := defaultAWSCredentialsLoader(200 * time.Millisecond)
+func TestAWSTokenProvider_PodIdentity(t *testing.T) {
+	tests := []struct {
+		name         string
+		configRegion string
+		sdkRegion    string
+		wantSTSURL   string
+	}{
+		{name: "region from SDK", sdkRegion: "eu-west-1", wantSTSURL: "https://sts.eu-west-1.amazonaws.com"},
+		{name: "configured region wins", configRegion: "us-west-2", sdkRegion: "eu-west-1", wantSTSURL: "https://sts.us-west-2.amazonaws.com"},
+		{name: "us-east-1 without region", wantSTSURL: "https://sts.us-east-1.amazonaws.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			podIdentityEnv(t, podIdentityServer(t, nil).URL, tt.sdkRegion)
+			stsURLs := make(chan string, 1)
+			datadog := datadogTokenServer(t, stsURLs)
+
+			provider, err := newAWSTokenProvider(tt.configRegion, 5*time.Second)
+			require.NoError(t, err)
+			tok, err := provider.Authenticate(serverContext(t, datadog.URL), &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1", Provider: "aws"})
+			require.NoError(t, err)
+			assert.Equal(t, "dd-token", tok.DelegatedToken)
+			assert.True(t, tok.Expiration.After(time.Now().Add(30*time.Minute)))
+			assert.Equal(t, tt.wantSTSURL, strings.TrimSuffix(<-stsURLs, "/"))
+		})
+	}
+}
+
+// TestAWSTokenProvider_StalledPodIdentityEndpoint checks that a stalled EKS Pod Identity
+// agent cannot hang credential retrieval: the container credentials provider must use the
+// bounded HTTP client, otherwise the SDK credentials cache refresh never returns.
+func TestAWSTokenProvider_StalledPodIdentityEndpoint(t *testing.T) {
+	var stalled atomic.Bool
+	stalled.Store(true)
+	podIdentityEnv(t, podIdentityServer(t, &stalled).URL, "us-east-1")
+	datadog := datadogTokenServer(t, nil)
+
+	provider, err := newAWSTokenProvider("", 200*time.Millisecond)
+	require.NoError(t, err)
+	// Without its own deadline, only the HTTP client timeout can end the stall.
+	provider.(*boundedTokenProvider).timeout = time.Hour
+	config := &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1", Provider: "aws"}
 
 	// While the endpoint stalls, retrieval fails on the HTTP timeout instead of hanging.
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := load(context.Background())
+		_, err := provider.Authenticate(serverContext(t, datadog.URL), config)
 		done <- err
 	}()
 	select {
@@ -279,13 +354,11 @@ func TestDefaultAWSCredentialsLoader_StalledPodIdentityEndpoint(t *testing.T) {
 		t.Fatal("credential retrieval hung on a stalled Pod Identity endpoint")
 	}
 
-	// Once the endpoint answers, the next retrieval is not stuck behind the failed one.
+	// Once the endpoint answers, the next exchange is not stuck behind the failed one.
 	stalled.Store(false)
-	creds, region, err := load(context.Background())
+	tok, err := provider.Authenticate(serverContext(t, datadog.URL), config)
 	require.NoError(t, err)
-	assert.Equal(t, "AKIDTEST", creds.AccessKeyID)
-	assert.Equal(t, "session", creds.SessionToken)
-	assert.Equal(t, "us-east-1", region)
+	assert.Equal(t, "dd-token", tok.DelegatedToken)
 }
 
 func TestDelegatedTokenSource_Concurrent(t *testing.T) {
@@ -304,163 +377,27 @@ func TestDelegatedTokenSource_Concurrent(t *testing.T) {
 	assert.EqualValues(t, 1, provider.calls.Load())
 }
 
-func TestAWSDelegatedTokenProvider_Authenticate(t *testing.T) {
-	tests := []struct {
-		name           string
-		configRegion   string
-		sdkRegion      string
-		wantSTSBaseURL string
-	}{
-		{name: "region from SDK", sdkRegion: "eu-west-1", wantSTSBaseURL: "https://sts.eu-west-1.amazonaws.com"},
-		{name: "configured region wins", configRegion: "us-west-2", sdkRegion: "eu-west-1", wantSTSBaseURL: "https://sts.us-west-2.amazonaws.com"},
-		{name: "global endpoint without region", wantSTSBaseURL: "https://sts.amazonaws.com"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/v2/delegated-token", r.URL.Path)
-				authz, found := strings.CutPrefix(r.Header.Get("Authorization"), "Delegated ")
-				if !assert.True(t, found, "missing Delegated authorization header") {
-					w.WriteHeader(http.StatusUnauthorized)
-					return
-				}
-				parts := strings.Split(authz, "|")
-				if !assert.Len(t, parts, 4) {
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				stsURL, _ := base64.StdEncoding.DecodeString(parts[3])
-				assert.Equal(t, tt.wantSTSBaseURL, string(stsURL))
-				headersJSON, _ := base64.StdEncoding.DecodeString(parts[1])
-				var headers map[string][]string
-				assert.NoError(t, json.Unmarshal(headersJSON, &headers))
-				assert.Equal(t, []string{"org-1"}, headers["x-ddog-org-id"])
-				assert.Equal(t, []string{"session"}, headers["X-Amz-Security-Token"])
+// blockingTokenProvider simulates a token exchange that never completes.
+type blockingTokenProvider struct{}
 
-				_, _ = fmt.Fprintf(w, `{"data":{"attributes":{"access_token":"dd-token","expires":"%d"}}}`, time.Now().Add(time.Hour).Unix())
-			}))
-			defer server.Close()
-
-			provider := &awsDelegatedTokenProvider{
-				region: tt.configRegion,
-				loadCredentials: func(context.Context) (aws.Credentials, string, error) {
-					return aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "secret", SessionToken: "session"}, tt.sdkRegion, nil
-				},
-			}
-
-			ctx := serverContext(t, server.URL)
-			tok, err := provider.Authenticate(ctx, &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1", Provider: "aws"})
-			require.NoError(t, err)
-			assert.Equal(t, "dd-token", tok.DelegatedToken)
-			assert.True(t, tok.Expiration.After(time.Now().Add(30*time.Minute)))
-		})
-	}
-}
-
-func staticCredsLoader(context.Context) (aws.Credentials, string, error) {
-	return aws.Credentials{AccessKeyID: "AKID", SecretAccessKey: "secret", SessionToken: "session"}, "", nil
-}
-
-func TestAWSDelegatedTokenProvider_ErrorDetail(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"errors":[{"title":"Forbidden","detail":"no identity mapping found for arn:aws:sts::123:assumed-role/op"}]}`))
-	}))
-	defer server.Close()
-
-	provider := &awsDelegatedTokenProvider{loadCredentials: staticCredsLoader}
-	_, err := provider.Authenticate(serverContext(t, server.URL), &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1"})
-	require.ErrorContains(t, err, "403 Forbidden")
-	require.ErrorContains(t, err, "no identity mapping found")
-}
-
-func TestAWSDelegatedTokenProvider_Timeout(t *testing.T) {
-	release := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	defer server.Close()
-	defer close(release)
-
-	provider := &awsDelegatedTokenProvider{
-		loadCredentials: staticCredsLoader,
-		httpClient:      &http.Client{Timeout: 100 * time.Millisecond},
-	}
-	start := time.Now()
-	_, err := provider.Authenticate(serverContext(t, server.URL), &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1"})
-	require.Error(t, err)
-	assert.Less(t, time.Since(start), 5*time.Second)
-}
-
-func TestAWSDelegatedTokenProvider_MalformedResponseDoesNotLeakToken(t *testing.T) {
-	const secret = "secret-token-value"
-	bodies := map[string]string{
-		"token outside attributes": `{"data":{"access_token":"` + secret + `"}}`,
-		"token at top level":       `{"access_token":"` + secret + `"}`,
-		"data is a string":         `{"data":"` + secret + `"}`,
-		"wrong token type":         `{"data":{"attributes":{"access_token":123,"other":"` + secret + `"}}}`,
-		"invalid JSON":             `{"data":{"attributes":{"access_token":"` + secret + `"`,
-	}
-	for name, body := range bodies {
-		t.Run(name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte(body))
-			}))
-			defer server.Close()
-
-			provider := &awsDelegatedTokenProvider{loadCredentials: staticCredsLoader}
-			_, err := provider.Authenticate(serverContext(t, server.URL), &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1"})
-			require.Error(t, err)
-			assert.NotContains(t, err.Error(), secret)
-			assert.Contains(t, err.Error(), "malformed delegated token response")
-		})
-	}
-}
-
-func TestParseDelegatedTokenResponse_Expiration(t *testing.T) {
-	exp := time.Now().Add(time.Hour).Unix()
-	for name, expires := range map[string]string{
-		"string": fmt.Sprintf(`"%d"`, exp),
-		"number": fmt.Sprintf(`%d`, exp),
-	} {
-		t.Run(name, func(t *testing.T) {
-			tok, err := parseDelegatedTokenResponse([]byte(`{"data":{"attributes":{"access_token":"tok","expires":`+expires+`}}}`), "org-1", "proof")
-			require.NoError(t, err)
-			assert.Equal(t, "tok", tok.DelegatedToken)
-			assert.Equal(t, "org-1", tok.OrgUUID)
-			assert.Equal(t, exp, tok.Expiration.Unix())
-		})
-	}
-
-	t.Run("missing defaults to 15 minutes", func(t *testing.T) {
-		tok, err := parseDelegatedTokenResponse([]byte(`{"data":{"attributes":{"access_token":"tok"}}}`), "org-1", "proof")
-		require.NoError(t, err)
-		assert.WithinDuration(t, time.Now().Add(15*time.Minute), tok.Expiration, time.Minute)
-	})
-}
-
-// blockingCredsLoader simulates an AWS credential endpoint that never answers.
-func blockingCredsLoader(ctx context.Context) (aws.Credentials, string, error) {
+func (blockingTokenProvider) Authenticate(ctx context.Context, _ *datadogapi.DelegatedTokenConfig) (*datadogapi.DelegatedTokenCredentials, error) {
 	<-ctx.Done()
-	return aws.Credentials{}, "", ctx.Err()
+	return nil, ctx.Err()
 }
 
-func TestAWSDelegatedTokenProvider_CredentialRetrievalTimeout(t *testing.T) {
-	provider := &awsDelegatedTokenProvider{loadCredentials: blockingCredsLoader, timeout: 100 * time.Millisecond}
+func TestBoundedTokenProvider_Timeout(t *testing.T) {
+	provider := &boundedTokenProvider{provider: blockingTokenProvider{}, timeout: 100 * time.Millisecond}
 	start := time.Now()
 	_, err := provider.Authenticate(context.Background(), &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1"})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 5*time.Second)
 }
 
-func TestDelegatedTokenSource_HungCredentialsReleaseLock(t *testing.T) {
+func TestDelegatedTokenSource_HungExchangeReleasesLock(t *testing.T) {
 	source := &delegatedTokenSource{
 		config: &datadogapi.DelegatedTokenConfig{
 			OrgUUID:      "org-1",
-			ProviderAuth: &awsDelegatedTokenProvider{loadCredentials: blockingCredsLoader, timeout: 100 * time.Millisecond},
+			ProviderAuth: &boundedTokenProvider{provider: blockingTokenProvider{}, timeout: 100 * time.Millisecond},
 		},
 		now: time.Now,
 	}
@@ -476,16 +413,6 @@ func TestDelegatedTokenSource_HungCredentialsReleaseLock(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Less(t, time.Since(start), 5*time.Second)
-}
-
-func TestAWSDelegatedTokenProvider_CredentialsError(t *testing.T) {
-	provider := &awsDelegatedTokenProvider{
-		loadCredentials: func(context.Context) (aws.Credentials, string, error) {
-			return aws.Credentials{}, "", errors.New("no pod identity")
-		},
-	}
-	_, err := provider.Authenticate(context.Background(), &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1"})
-	require.ErrorContains(t, err, "no pod identity")
 }
 
 func TestGetAuth_DelegatedAuth(t *testing.T) {
