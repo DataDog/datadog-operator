@@ -96,8 +96,11 @@ func SystemProbeDaemonSetName(nodeAgentDSName string) string {
 //     pod (still holding its in-pod system-probe) waits for its turn in the node Agent rollout. Until
 //     then the node runs two system-probes: duplicate NPM/USM/CWS data and twice the eBPF load. They
 //     don't share a socket path (in-pod emptyDir vs. hostPath), and kernel probes allow several users.
-//   - Disabling or skipping: the system-probe DaemonSet is deleted first, so the node has no
-//     system-probe until its node Agent pod is replaced by one that contains it again.
+//   - Disabling or skipping: the system-probe DaemonSet is deleted in the same reconcile that
+//     updates the node Agent DaemonSet. Its pods take minutes to terminate (SIGKILLed system-probe
+//     still tears down eBPF state; measured ~3-4 min, kubelet FailedKillPod), while the node Agent
+//     pods with system-probe back inside roll in seconds. So this is also an overlap of two
+//     system-probes per node (measured ~2-3.5 min), not a gap.
 func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1.DatadogAgentSpec, ds *appsv1.DaemonSet, singleContainer, windows, gkeAutopilot bool) (*appsv1.DaemonSet, *appsv1.DaemonSet, string) {
 	if !IsSystemProbeDaemonSetEnabled(dda) {
 		warnOnChange(dda, dyninstWarning, false) // log again if the split comes back
