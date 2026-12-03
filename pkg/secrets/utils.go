@@ -54,7 +54,7 @@ func extractHandle(str string) (string, error) {
 	return "", fmt.Errorf("wrong format, want ENC[<handle>], got: %s", str)
 }
 
-var errOutputTooLong = errors.New("command output exceeded size limit")
+var errOutputTooLong = errors.New("command output was too long")
 
 type limitBuffer struct {
 	max int

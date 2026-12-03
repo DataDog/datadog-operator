@@ -96,7 +96,7 @@ func NewSecretBackend() *SecretBackend {
 // Decrypt tries to decrypt a given string slice using the secret backend command
 func (sb *SecretBackend) Decrypt(encrypted []string) (map[string]string, error) {
 	if !sb.IsConfigured() {
-		return nil, backendError(errors.New("secret backend command not configured"), false, "no secret backend is configured")
+		return nil, backendError(errors.New("secret backend command not configured"), false, "secret backend command not configured")
 	}
 
 	return sb.fetchSecret(encrypted)
@@ -150,7 +150,7 @@ func (sb *SecretBackend) fetchSecret(encrypted []string) (map[string]string, err
 			failed = append(failed, handle)
 			continue
 		}
-		// Key by the original input so callers can look up padded references as-is.
+		// Key by the original input so callers can look up padded references as-is
 		decrypted[encrypted[i]] = secretHandle.Value
 	}
 	if len(failed) > 0 {

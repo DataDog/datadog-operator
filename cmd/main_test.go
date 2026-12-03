@@ -200,7 +200,7 @@ func TestConfigureSecretBackend(t *testing.T) {
 		secretBackendConfig: "not-json",
 	}))
 	_, err := secrets.NewSecretBackend().Decrypt([]string{"ENC[vault://test]"})
-	require.EqualError(t, err, "no secret backend is configured")
+	require.EqualError(t, err, "secret backend command not configured")
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {
