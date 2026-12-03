@@ -115,6 +115,11 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 		}
 		c.RestartPolicy = &always
 		if c.Name == string(apicommon.CoreAgentContainerName) {
+			// The kubelet starts the next sidecar, and system-probe after the
+			// last one, only once this one's startup probe has passed. The
+			// default probe first checks after 15s, so it would hold all of them
+			// back ~24s even though the core agent is up in ~2s. Only the
+			// operator default is changed; a user-set probe is kept.
 			if apiequality.Semantic.DeepEqual(c.StartupProbe, constants.GetDefaultStartupProbe()) {
 				c.StartupProbe = fastStartupProbe(c.StartupProbe)
 			}
@@ -140,8 +145,11 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 	logger.V(1).Info("Ordered shutdown applied: system-probe is the only regular container", "sidecars", len(sidecars))
 }
 
-// fastStartupProbe returns a copy of probe checked every second, which gives up
-// after the same time as probe: initialDelay + period * failureThreshold.
+// fastStartupProbe returns a copy of probe checked every second, so it passes
+// as soon as the container is up instead of at the next 15s check. It still
+// gives up after the same time as probe (initialDelay + period *
+// failureThreshold, ~105s for the default), so a slow-starting core agent is
+// restarted no sooner than before.
 func fastStartupProbe(probe *corev1.Probe) *corev1.Probe {
 	budget := probe.InitialDelaySeconds + probe.PeriodSeconds*probe.FailureThreshold
 	fast := probe.DeepCopy()
