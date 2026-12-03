@@ -240,7 +240,7 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 
 	// Experimental: move system-probe into its own DaemonSet, after every pod mutation and before
 	// the ConfigMap checksum so each DaemonSet only hashes the ConfigMaps it mounts.
-	daemonset, systemProbeDaemonset, skipReason := experimental.ApplySystemProbeSplit(objLogger, ddai, &ddai.Spec, daemonset, singleContainerStrategyEnabled, windowsProfile)
+	daemonset, systemProbeDaemonset, skipReason := experimental.ApplySystemProbeSplit(objLogger, ddai, &ddai.Spec, daemonset, singleContainerStrategyEnabled, windowsProfile, provider == kubernetes.GKEAutopilotProvider)
 	if systemProbeDaemonset == nil {
 		if err := r.cleanupSystemProbeDaemonSet(ctx, ddai, daemonset, newStatus, skipReason); err != nil {
 			return reconcile.Result{}, err
@@ -281,7 +281,10 @@ func (r *Reconciler) cleanupSystemProbeDaemonSet(ctx context.Context, ddai *data
 	logger := ctrl.LoggerFrom(ctx).WithValues("object.kind", "DaemonSet", "object.namespace", nodeAgentDS.Namespace, "object.name", name)
 	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.SystemProbeDaemonSetReconcileConditionType)
 	if skipReason != "" {
-		logger.Info("WARNING: system-probe DaemonSet requested but skipped; system-probe stays in the node Agent pod", "reason", skipReason)
+		// Log once per new skip reason, not on every reconcile.
+		if previous := condition.GetDDAICondition(newStatus, common.SystemProbeDaemonSetSkippedConditionType); previous == nil || previous.Reason != skipReason || previous.Status != metav1.ConditionTrue {
+			logger.Info("WARNING: system-probe DaemonSet requested but skipped; system-probe stays in the node Agent pod", "reason", skipReason)
+		}
 		condition.UpdateDatadogAgentInternalStatusConditions(newStatus, metav1.NewTime(time.Now()), common.SystemProbeDaemonSetSkippedConditionType,
 			metav1.ConditionTrue, skipReason, fmt.Sprintf("system-probe DaemonSet not created: %s", skipReason), true)
 	} else {

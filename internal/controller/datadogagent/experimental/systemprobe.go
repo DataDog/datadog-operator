@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/go-logr/logr"
 	appsv1 "k8s.io/api/apps/v1"
@@ -37,6 +38,7 @@ const (
 	// Skip reasons, checked in this order.
 	SkipReasonSingleContainer        = "SingleContainer"
 	SkipReasonWindows                = "Windows"
+	SkipReasonGKEAutopilot           = "GKEAutopilot"
 	SkipReasonNoSystemProbeContainer = "NoSystemProbeContainer"
 	SkipReasonGPUPrivilegedMode      = "GPUPrivilegedMode"
 	SkipReasonAgentVersionTooOld     = "AgentVersionTooOld"
@@ -88,11 +90,19 @@ func SystemProbeDaemonSetName(nodeAgentDSName string) string {
 // DaemonSet. It returns the node Agent DaemonSet (mutated in place), the system-probe DaemonSet,
 // and a skip reason. When the annotation is absent it returns (ds, nil, "") and changes nothing.
 // When the split is skipped it returns (ds, nil, reason) and changes nothing.
-func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1.DatadogAgentSpec, ds *appsv1.DaemonSet, singleContainer, windows bool) (*appsv1.DaemonSet, *appsv1.DaemonSet, string) {
+//
+// Transition windows, per node (the two DaemonSets roll independently):
+//   - Enabling: the system-probe DaemonSet starts on every node at once, while the old node Agent
+//     pod (still holding its in-pod system-probe) waits for its turn in the node Agent rollout. Until
+//     then the node runs two system-probes: duplicate NPM/USM/CWS data and twice the eBPF load. They
+//     don't share a socket path (in-pod emptyDir vs. hostPath), and kernel probes allow several users.
+//   - Disabling or skipping: the system-probe DaemonSet is deleted first, so the node has no
+//     system-probe until its node Agent pod is replaced by one that contains it again.
+func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1.DatadogAgentSpec, ds *appsv1.DaemonSet, singleContainer, windows, gkeAutopilot bool) (*appsv1.DaemonSet, *appsv1.DaemonSet, string) {
 	if !IsSystemProbeDaemonSetEnabled(dda) {
 		return ds, nil, ""
 	}
-	if reason := systemProbeSplitSkipReason(logger, spec, &ds.Spec.Template.Spec, singleContainer, windows); reason != "" {
+	if reason := systemProbeSplitSkipReason(logger, spec, &ds.Spec.Template.Spec, singleContainer, windows, gkeAutopilot); reason != "" {
 		return ds, nil, reason
 	}
 
@@ -116,7 +126,7 @@ func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1
 		convertSharedHostPaths(&pod.Spec)
 	}
 	applyEnvContract(&ds.Spec.Template.Spec, &sp.Spec.Template.Spec)
-	applySystemProbeClientEnv(logger, spec, &ds.Spec.Template.Spec, &sp.Spec.Template.Spec)
+	applySystemProbeClientEnv(logger, dda, spec, &ds.Spec.Template.Spec, &sp.Spec.Template.Spec)
 	for _, pod := range []*corev1.PodTemplateSpec{&ds.Spec.Template, &sp.Spec.Template} {
 		gcVolumes(&pod.Spec)
 	}
@@ -124,12 +134,16 @@ func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1
 	return ds, sp, ""
 }
 
-func systemProbeSplitSkipReason(logger logr.Logger, spec *v2alpha1.DatadogAgentSpec, pod *corev1.PodSpec, singleContainer, windows bool) string {
+func systemProbeSplitSkipReason(logger logr.Logger, spec *v2alpha1.DatadogAgentSpec, pod *corev1.PodSpec, singleContainer, windows, gkeAutopilot bool) string {
 	if singleContainer {
 		return SkipReasonSingleContainer
 	}
 	if windows {
 		return SkipReasonWindows
+	}
+	if gkeAutopilot {
+		// Autopilot admission rejects the new hostPaths, which would break the node Agent too.
+		return SkipReasonGKEAutopilot
 	}
 	spIdx := containerIndex(pod.Containers, string(apicommon.SystemProbeContainerName))
 	if spIdx < 0 {
@@ -190,8 +204,12 @@ func buildSystemProbePod(pod *corev1.PodTemplateSpec) {
 	rewriteAntiAffinity(spec.Affinity)
 
 	// system-probe keeps its own run dir: never share the core agent's (possibly hostPath) run path.
-	if v := volumeByName(spec.Volumes, common.RunPathVolumeName); v != nil {
-		v.VolumeSource = corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+	// system-probe runs no checks: reset the check and integration config volumes init-config
+	// mounts, so extraConfd/extraChecksd ConfigMaps don't roll system-probe.
+	for _, name := range []string{common.RunPathVolumeName, common.ConfdVolumeName, common.ChecksdVolumeName} {
+		if v := volumeByName(spec.Volumes, name); v != nil {
+			v.VolumeSource = corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+		}
 	}
 
 	sp := &spec.Containers[0]
@@ -225,8 +243,9 @@ func stripSystemProbeFromNodePod(pod *corev1.PodTemplateSpec) {
 	delete(pod.Annotations, common.SystemProbeAppArmorAnnotationKey)
 
 	for i := range spec.Containers {
-		if spec.Containers[i].Name == string(apicommon.ProcessAgentContainerName) {
-			continue // process-agent reads system-probe.yaml
+		switch spec.Containers[i].Name {
+		case string(apicommon.CoreAgentContainerName), string(apicommon.ProcessAgentContainerName):
+			continue // both read system-probe.yaml (process checks run in the core agent on recent Agents)
 		}
 		pruneCustomConfigMounts(&spec.Containers[i], v2alpha1.AgentGeneralConfigFile, v2alpha1.SecurityAgentConfigFile)
 	}
@@ -341,7 +360,7 @@ func applyEnvContract(nodePod, spPod *corev1.PodSpec) {
 //     Without UDS, system-probe's own statsd metrics are dropped (v1, by design).
 //   - dyninst: unix:// trace-agent URLs are not supported, so dyninst uploads go to the trace-agent
 //     through the node IP, which only works when the APM hostPort is enabled.
-func applySystemProbeClientEnv(logger logr.Logger, spec *v2alpha1.DatadogAgentSpec, nodePod, spPod *corev1.PodSpec) {
+func applySystemProbeClientEnv(logger logr.Logger, dda metav1.Object, spec *v2alpha1.DatadogAgentSpec, nodePod, spPod *corev1.PodSpec) {
 	sp := &spPod.Containers[containerIndex(spPod.Containers, string(apicommon.SystemProbeContainerName))]
 
 	if v := volumeByName(spPod.Volumes, common.DogstatsdSocketVolumeName); v != nil && v.HostPath != nil {
@@ -358,6 +377,7 @@ func applySystemProbeClientEnv(logger logr.Logger, spec *v2alpha1.DatadogAgentSp
 		return e.Name == ddDynamicInstrumentationEnabled && e.Value == "true"
 	})
 	if !dyninstEnabled {
+		warnOnChange(dda, "dyninst-apm-hostport", false)
 		return
 	}
 	removeEnv(sp, DDAgentHost)
@@ -368,7 +388,7 @@ func applySystemProbeClientEnv(logger logr.Logger, spec *v2alpha1.DatadogAgentSp
 	apmHostPort := spec != nil && spec.Features != nil && spec.Features.APM != nil &&
 		ptr.Deref(spec.Features.APM.Enabled, false) && spec.Features.APM.HostPortConfig != nil &&
 		ptr.Deref(spec.Features.APM.HostPortConfig.Enabled, false)
-	if !apmHostPort {
+	if warnOnChange(dda, "dyninst-apm-hostport", !apmHostPort) {
 		logger.Info("WARNING: dynamic instrumentation is enabled with the system-probe DaemonSet but the APM hostPort is not enabled; dyninst uploads will not reach the trace-agent")
 	}
 }
@@ -498,4 +518,27 @@ func copyMap(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m))
 	maps.Copy(out, m)
 	return out
+}
+
+// warnedObjects remembers, per object and warning, whether the warning currently applies, so a
+// warning is logged when it starts applying rather than on every reconcile.
+// shortcut: in memory, so each warning is logged again once after an operator restart, and entries
+// of deleted objects are never removed (a few bytes each); move to a status condition if that matters.
+var warnedObjects sync.Map
+
+// warnOnChange records whether the warning applies to obj and returns true when it just started applying.
+func warnOnChange(obj metav1.Object, warning string, applies bool) bool {
+	key := string(obj.GetUID()) + "/" + obj.GetNamespace() + "/" + obj.GetName() + "/" + warning
+	previous, _ := warnedObjects.Swap(key, applies)
+	return applies && previous != true
+}
+
+// SystemProbePodSelector returns the node Agent pod selector rewritten for the system-probe pods.
+func SystemProbePodSelector(nodeAgent metav1.LabelSelector) metav1.LabelSelector {
+	sel := *nodeAgent.DeepCopy()
+	if sel.MatchLabels == nil {
+		sel.MatchLabels = map[string]string{}
+	}
+	sel.MatchLabels[apicommon.AgentDeploymentComponentLabelKey] = constants.DefaultSystemProbeResourceSuffix
+	return sel
 }

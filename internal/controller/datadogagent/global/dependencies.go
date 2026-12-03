@@ -27,6 +27,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
+	cilium "github.com/DataDog/datadog-operator/pkg/cilium/v1"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
@@ -360,25 +361,40 @@ func otelAgentGatewayDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.Datad
 
 func addNetworkPolicyDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, manager feature.ResourceManagers, componentName v2alpha1.ComponentName) error {
 	config := ddaSpec.Global
+	// The experimental system-probe DaemonSet pods get a copy of the node Agent policy (intake
+	// egress for CNM/CWS/CSPM direct send), selecting component=system-probe.
+	systemProbe := componentName == v2alpha1.NodeAgentComponentName && experimental.IsSystemProbeDaemonSetEnabled(ddaMeta)
 	if enabled, flavor := constants.IsNetworkPolicyEnabled(ddaSpec); enabled {
 		switch flavor {
 		case v2alpha1.NetworkPolicyFlavorKubernetes:
-			return manager.NetworkPolicyManager().AddKubernetesNetworkPolicy(objects.BuildKubernetesNetworkPolicy(ddaMeta, componentName))
+			name, namespace, podSelector, policyTypes, ingress, egress := objects.BuildKubernetesNetworkPolicy(ddaMeta, componentName)
+			if err := manager.NetworkPolicyManager().AddKubernetesNetworkPolicy(name, namespace, podSelector, policyTypes, ingress, egress); err != nil || !systemProbe {
+				return err
+			}
+			return manager.NetworkPolicyManager().AddKubernetesNetworkPolicy(experimental.SystemProbeDaemonSetName(name), namespace,
+				experimental.SystemProbePodSelector(podSelector), policyTypes, ingress, egress)
 		case v2alpha1.NetworkPolicyFlavorCilium:
 			var dnsSelectorEndpoints []metav1.LabelSelector
 			if config.NetworkPolicy.DNSSelectorEndpoints != nil {
 				dnsSelectorEndpoints = config.NetworkPolicy.DNSSelectorEndpoints
 			}
-			return manager.CiliumPolicyManager().AddCiliumPolicy(
-				objects.BuildCiliumPolicy(
-					ddaMeta,
-					*config.Site,
-					getURLEndpoint(ddaSpec),
-					constants.IsHostNetworkEnabled(ddaSpec, v2alpha1.ClusterAgentComponentName),
-					dnsSelectorEndpoints,
-					componentName,
-				),
+			name, namespace, specs := objects.BuildCiliumPolicy(
+				ddaMeta,
+				*config.Site,
+				getURLEndpoint(ddaSpec),
+				constants.IsHostNetworkEnabled(ddaSpec, v2alpha1.ClusterAgentComponentName),
+				dnsSelectorEndpoints,
+				componentName,
 			)
+			if err := manager.CiliumPolicyManager().AddCiliumPolicy(name, namespace, specs); err != nil || !systemProbe {
+				return err
+			}
+			spSpecs := make([]cilium.NetworkPolicySpec, len(specs))
+			for i := range specs {
+				spSpecs[i] = specs[i] // rules are shared read-only; only the selector differs
+				spSpecs[i].EndpointSelector = experimental.SystemProbePodSelector(specs[i].EndpointSelector)
+			}
+			return manager.CiliumPolicyManager().AddCiliumPolicy(experimental.SystemProbeDaemonSetName(name), namespace, spSpecs)
 		}
 	}
 

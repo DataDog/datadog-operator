@@ -33,7 +33,7 @@ func TestApplySystemProbeSplit_AnnotationOffReturnsInput(t *testing.T) {
 	ds := testDaemonSet()
 	before := ds.DeepCopy()
 	for _, ann := range []map[string]string{nil, {getExperimentalAnnotationKey(ExperimentalSystemProbeDaemonSetSubkey): "false"}} {
-		node, sp, reason := ApplySystemProbeSplit(logr.Discard(), &metav1.ObjectMeta{Annotations: ann}, nil, ds, false, false)
+		node, sp, reason := ApplySystemProbeSplit(logr.Discard(), &metav1.ObjectMeta{Annotations: ann}, nil, ds, false, false, false)
 		assert.Same(t, ds, node)
 		assert.Nil(t, sp)
 		assert.Empty(t, reason)
@@ -41,10 +41,10 @@ func TestApplySystemProbeSplit_AnnotationOffReturnsInput(t *testing.T) {
 	}
 }
 
-// process-agent keeps system-probe.yaml (it reads it); other node containers drop it.
+// The core agent and process-agent keep system-probe.yaml (they read it); other node containers drop it.
 func TestApplySystemProbeSplit_CustomConfigOnProcessAgent(t *testing.T) {
 	ds := testDaemonSet()
-	node, sp, reason := ApplySystemProbeSplit(logr.Discard(), optIn(), nil, ds, false, false)
+	node, sp, reason := ApplySystemProbeSplit(logr.Discard(), optIn(), nil, ds, false, false, false)
 	require.Empty(t, reason)
 	require.NotNil(t, sp)
 	files := func(c corev1.Container) []string {
@@ -61,7 +61,7 @@ func TestApplySystemProbeSplit_CustomConfigOnProcessAgent(t *testing.T) {
 		byName[c.Name] = c
 	}
 	assert.ElementsMatch(t, []string{"datadog.yaml", "system-probe.yaml"}, files(byName["process-agent"]))
-	assert.ElementsMatch(t, []string{"datadog.yaml"}, files(byName["agent"]))
+	assert.ElementsMatch(t, []string{"datadog.yaml", "system-probe.yaml"}, files(byName["agent"]), "the core agent reads system-probe.yaml")
 	assert.ElementsMatch(t, []string{"datadog.yaml", "system-probe.yaml"}, files(sp.Spec.Template.Spec.Containers[0]))
 	// process-agent has configsync env, so it dials the agent_ipc socket through a read-only mount.
 	var ipc *corev1.VolumeMount
@@ -177,11 +177,50 @@ func TestApplySystemProbeSplit_DyninstWarnsWithoutAPMHostPort(t *testing.T) {
 			spec := &v2alpha1.DatadogAgentSpec{Features: &v2alpha1.DatadogFeatures{APM: &v2alpha1.APMFeatureConfig{
 				Enabled: new(true), HostPortConfig: &v2alpha1.HostPortConfig{Enabled: new(hostPort)},
 			}}}
-			_, spDS, reason := ApplySystemProbeSplit(logger, optIn(), spec, ds, false, false)
+			obj := optIn()
+			obj.(*metav1.ObjectMeta).Name = "dyninst-" + name
+			_, spDS, reason := ApplySystemProbeSplit(logger, obj, spec, ds, false, false, false)
 			require.Empty(t, reason)
 			require.NotNil(t, spDS)
 			warned := slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "APM hostPort is not enabled") })
 			assert.Equal(t, !hostPort, warned)
 		})
 	}
+}
+
+// The dyninst warning is logged when it starts applying, not on every reconcile, and again after
+// it stopped applying and came back.
+func TestApplySystemProbeSplit_DyninstWarningLoggedOnChange(t *testing.T) {
+	obj := optIn()
+	obj.(*metav1.ObjectMeta).Name = "dyninst-dedupe"
+	count := 0
+	logger := funcr.New(func(_, args string) {
+		if strings.Contains(args, "APM hostPort is not enabled") {
+			count++
+		}
+	}, funcr.Options{})
+	run := func(dyninst bool) {
+		ds := testDaemonSet()
+		if dyninst {
+			sp := &ds.Spec.Template.Spec.Containers[2]
+			sp.Env = append(sp.Env, corev1.EnvVar{Name: ddDynamicInstrumentationEnabled, Value: "true"})
+		}
+		_, spDS, _ := ApplySystemProbeSplit(logger, obj, &v2alpha1.DatadogAgentSpec{}, ds, false, false, false)
+		require.NotNil(t, spDS)
+	}
+	run(true)
+	run(true)
+	assert.Equal(t, 1, count, "logged once while the condition holds")
+	run(false)
+	run(true)
+	assert.Equal(t, 2, count, "logged again when the condition comes back")
+}
+
+func TestApplySystemProbeSplit_GKEAutopilotSkips(t *testing.T) {
+	ds := testDaemonSet()
+	before := ds.DeepCopy()
+	node, sp, reason := ApplySystemProbeSplit(logr.Discard(), optIn(), nil, ds, false, false, true)
+	assert.Equal(t, SkipReasonGKEAutopilot, reason)
+	assert.Nil(t, sp)
+	assert.Equal(t, before, node, "a skip leaves the node Agent DaemonSet unchanged")
 }

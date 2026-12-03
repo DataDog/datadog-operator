@@ -8,10 +8,12 @@ package datadogagentinternal
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
@@ -19,6 +21,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/yaml"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
@@ -29,7 +33,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 )
 
 const (
@@ -139,8 +142,9 @@ func ddaiCondition(status *datadoghqv1alpha1.DatadogAgentInternalStatus, t strin
 	return condition.GetDDAICondition(status, t)
 }
 
-// The annotation off must give the same node Agent DaemonSet as without the feature.
-func TestSystemProbeSplit_AnnotationOff_ByteIdentical(t *testing.T) {
+// The annotation absent or "false" gives the same node Agent DaemonSet, no system-probe
+// DaemonSet and no conditions (byte-identity with main: TestSystemProbeSplit_AnnotationOff_MatchesMain).
+func TestSystemProbeSplit_AnnotationOff_SameAsAbsent(t *testing.T) {
 	for _, value := range []string{"", "false"} {
 		t.Run("annotation="+value, func(t *testing.T) {
 			ddai := newSystemProbeTestDDAI(false, func(d *datadoghqv1alpha1.DatadogAgentInternal) {
@@ -167,15 +171,27 @@ func TestSystemProbeSplit_AnnotationOff_ByteIdentical(t *testing.T) {
 	}
 }
 
-// The annotation-off output must not depend on the new code at all: compare against a pod built
-// without ever calling the split (hash of the spec the reconciler would have created on main).
-func TestSystemProbeSplit_AnnotationOff_HashStable(t *testing.T) {
-	r := newRolloutTestReconciler(false)
-	renderNodeAgent(t, r, newSystemProbeTestDDAI(false), "")
-	ds := getDS(t, r, spTestAgentDS)
-	hash, err := comparison.GenerateMD5ForSpec(ds.Spec)
+// The annotation-off output must match origin/main. The golden file is the node Agent DaemonSet
+// rendered by this same pipeline on origin/main (9a58d7d13) for the NPM+USM+CWS DDAI without the
+// annotation. Regenerate it from a main checkout, never from this branch, when main changes the default path.
+func TestSystemProbeSplit_AnnotationOff_MatchesMain(t *testing.T) {
+	want, err := os.ReadFile("testdata/node_agent_npm_usm_cws_main.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, ds.Annotations[constants.MD5AgentDeploymentAnnotationKey], hash)
+	for _, value := range []string{"", "false"} {
+		t.Run("annotation="+value, func(t *testing.T) {
+			ddai := newSystemProbeTestDDAI(false, func(d *datadoghqv1alpha1.DatadogAgentInternal) {
+				if value != "" {
+					d.Annotations = map[string]string{spAnnotation: value}
+				}
+			})
+			r := newRolloutTestReconciler(false)
+			renderNodeAgent(t, r, ddai, "")
+			ds := getDS(t, r, spTestAgentDS)
+			got, err := yaml.Marshal(map[string]any{"labels": ds.Labels, "annotations": ds.Annotations, "spec": ds.Spec})
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(got))
+		})
+	}
 }
 
 func TestSystemProbeSplit_NPMUSMCWS(t *testing.T) {
@@ -317,6 +333,12 @@ func TestSystemProbeSplit_SkipReasons(t *testing.T) {
 			reason: experimental.SkipReasonGPUPrivilegedMode,
 		},
 		{
+			name:     "gke autopilot",
+			mutate:   func(*datadoghqv1alpha1.DatadogAgentInternal) {},
+			provider: "gke-autopilot",
+			reason:   experimental.SkipReasonGKEAutopilot,
+		},
+		{
 			name: "agent version too old",
 			mutate: func(d *datadoghqv1alpha1.DatadogAgentInternal) {
 				d.Spec.Override[datadoghqv2alpha1.NodeAgentComponentName].Image.Tag = "7.86.0"
@@ -330,7 +352,7 @@ func TestSystemProbeSplit_SkipReasons(t *testing.T) {
 			r := newRolloutTestReconciler(false)
 			// A system-probe DaemonSet left over from an earlier split must be deleted.
 			leftover := &appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: experimental.SystemProbeDaemonSetName(dsNameFor(ddai)), Namespace: spTestNS}}
-			require.NoError(t, setOwner(r, ddai, leftover))
+			setOwner(ddai, leftover)
 			require.NoError(t, r.client.Create(context.Background(), leftover))
 
 			status := renderNodeAgent(t, r, ddai, tt.provider)
@@ -516,7 +538,9 @@ func TestSystemProbeSplit_CustomConfigPruning(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, []string{"datadog.yaml", "system-probe.yaml"}, subPaths(findContainer(t, sp.Spec.Template.Spec, "system-probe")))
-	assert.Equal(t, []string{"datadog.yaml", "security-agent.yaml"}, subPaths(findContainer(t, node.Spec.Template.Spec, "agent")))
+	// The core agent reads system-probe.yaml (process checks run in it on 7.88+); trace-agent does not.
+	assert.Equal(t, []string{"datadog.yaml", "security-agent.yaml", "system-probe.yaml"}, subPaths(findContainer(t, node.Spec.Template.Spec, "agent")))
+	assert.Equal(t, []string{"datadog.yaml", "security-agent.yaml"}, subPaths(findContainer(t, node.Spec.Template.Spec, "trace-agent")))
 }
 
 // Rollout independence: a change that only concerns one DaemonSet must not change the other one.
@@ -561,6 +585,19 @@ func TestSystemProbeSplit_RolloutIndependence(t *testing.T) {
 	node, sp = render([]corev1.ConfigMap{cm(seccomp, "1"), cm(installInfo, "1")}, spEnv)
 	assert.Equal(t, baseNode, node, "system-probe-only override must not roll the node Agent")
 	assert.NotEqual(t, baseSP, sp)
+
+	// extraConfd/extraChecksd: adding the ConfigMap or editing it rolls only the node Agent.
+	extraConfd := func(d *datadoghqv1alpha1.DatadogAgentInternal) {
+		o := d.Spec.Override[datadoghqv2alpha1.NodeAgentComponentName]
+		o.ExtraConfd = &datadoghqv2alpha1.MultiCustomConfig{ConfigMap: &datadoghqv2alpha1.ConfigMapConfig{Name: "my-confd"}}
+		o.ExtraChecksd = &datadoghqv2alpha1.MultiCustomConfig{ConfigMap: &datadoghqv2alpha1.ConfigMapConfig{Name: "my-checksd"}}
+	}
+	confd1, confdSP1 := render([]corev1.ConfigMap{cm(seccomp, "1"), cm(installInfo, "1"), cm("my-confd", "1"), cm("my-checksd", "1")}, extraConfd)
+	assert.NotEqual(t, baseNode, confd1)
+	assert.Equal(t, baseSP, confdSP1, "adding extraConfd/extraChecksd must not roll system-probe")
+	confd2, confdSP2 := render([]corev1.ConfigMap{cm(seccomp, "1"), cm(installInfo, "1"), cm("my-confd", "2"), cm("my-checksd", "2")}, extraConfd)
+	assert.NotEqual(t, confd1, confd2, "an extraConfd edit must roll the node Agent")
+	assert.Equal(t, baseSP, confdSP2, "an extraConfd edit must not roll system-probe")
 }
 
 // The unchanged-DaemonSet path must go through the status func: reconciling an unchanged
@@ -596,49 +633,31 @@ func dsNameFor(ddai *datadoghqv1alpha1.DatadogAgentInternal) string {
 	return ddai.Name + "-agent"
 }
 
-func setOwner(r *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal, ds *appsv1.DaemonSet) error {
+func setOwner(ddai *datadoghqv1alpha1.DatadogAgentInternal, ds *appsv1.DaemonSet) {
 	ds.OwnerReferences = []metav1.OwnerReference{{
 		APIVersion: "datadoghq.com/v1alpha1", Kind: "DatadogAgentInternal", Name: ddai.Name, UID: ddai.UID,
 		Controller: ptr.To(true), BlockOwnerDeletion: ptr.To(true),
 	}}
-	_ = r
-	return nil
 }
 
-// dyninst: unix:// trace-agent URLs are unsupported, so system-probe reaches the trace-agent through the node IP.
-func TestSystemProbeSplit_DyninstAgentHost(t *testing.T) {
-	for name, tt := range map[string]struct {
-		dyninst, apmHostPort bool
-	}{
-		"dyninst with APM hostPort":    {true, true},
-		"dyninst without APM hostPort": {true, false},
-		"no dyninst":                   {false, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newRolloutTestReconciler(false)
-			renderNodeAgent(t, r, newSystemProbeTestDDAI(true, func(d *datadoghqv1alpha1.DatadogAgentInternal) {
-				d.Spec.Features.DynamicInstrumentation = &datadoghqv2alpha1.DynamicInstrumentationFeatureConfig{Enabled: ptr.To(tt.dyninst)}
-				d.Spec.Features.APM = &datadoghqv2alpha1.APMFeatureConfig{
-					Enabled:        ptr.To(true),
-					HostPortConfig: &datadoghqv2alpha1.HostPortConfig{Enabled: ptr.To(tt.apmHostPort)},
-				}
-			}), "")
-			sp := getDS(t, r, spTestSPDS)
-			require.NotNil(t, sp)
-			spc := findContainer(t, sp.Spec.Template.Spec, string(apicommon.SystemProbeContainerName))
-			var agentHost *corev1.EnvVar
-			for i := range spc.Env {
-				if spc.Env[i].Name == "DD_AGENT_HOST" {
-					agentHost = &spc.Env[i]
-				}
-			}
-			if !tt.dyninst {
-				assert.Nil(t, agentHost)
-				return
-			}
-			require.NotNil(t, agentHost)
-			require.NotNil(t, agentHost.ValueFrom)
-			assert.Equal(t, "status.hostIP", agentHost.ValueFrom.FieldRef.FieldPath)
-		})
+// The skip warning is logged when the skip reason is new or changes, not on every reconcile.
+func TestSystemProbeSplit_SkipWarningLoggedOnChange(t *testing.T) {
+	count := 0
+	logger := funcr.New(func(_, args string) {
+		if strings.Contains(args, "requested but skipped") {
+			count++
+		}
+	}, funcr.Options{})
+	ctx := ctrl.LoggerInto(context.Background(), logger)
+	r := newRolloutTestReconciler(false)
+	ddai := newSystemProbeTestDDAI(true)
+	nodeDS := &appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: spTestAgentDS, Namespace: spTestNS}}
+	status := &datadoghqv1alpha1.DatadogAgentInternalStatus{}
+
+	for _, reason := range []string{experimental.SkipReasonAgentVersionTooOld, experimental.SkipReasonAgentVersionTooOld, experimental.SkipReasonGPUPrivilegedMode} {
+		// newStatus starts from the previous status, as in reconcileInstance.
+		status = status.DeepCopy()
+		require.NoError(t, r.cleanupSystemProbeDaemonSet(ctx, ddai, nodeDS, status, reason))
 	}
+	assert.Equal(t, 2, count, "logged for the first reason and for the changed reason only")
 }
