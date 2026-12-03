@@ -24,7 +24,7 @@ const (
 	// HostProfilerLatestVersion corresponds to the latest ddot-ebpf release used by the host profiler
 	HostProfilerLatestVersion = "7.86.0"
 	// FIPSProxyLatestVersion corresponds to the latest stable fips-proxy release
-	FIPSProxyLatestVersion = "1.1.34"
+	FIPSProxyLatestVersion = "1.1.35"
 	// DDOTFIPSMinimumVersion is the minimum version at which ddot-collector publishes a -fips variant.
 	// Note: the regular agent -fips image predates this; this constant only applies to ddot-collector.
 	// Add "-0" so that pre-release versions are considered sufficient. https://github.com/Masterminds/semver#working-with-prerelease-versions
