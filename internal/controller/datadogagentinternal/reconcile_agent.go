@@ -11,6 +11,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -130,6 +131,21 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 	}
 
 	experimental.ApplyExperimentalOverrides(objLogger, ddai, podManagers)
+
+	// Runs after the features and the user overrides so it sees the final
+	// container list. Not on Windows, which has no system-probe, nor on GKE
+	// Autopilot, whose WorkloadAllowlist pins the pod's container layout.
+	if experimental.IsOrderedShutdownEnabled(ddai) {
+		autopilot := experimental.IsAutopilotEnabled(ddai)
+		if windowsProfile || autopilot {
+			objLogger.Info("Ordered shutdown not applied: unsupported on Windows and on GKE Autopilot",
+				"windowsProfile", windowsProfile, "autopilot", autopilot)
+		} else if ok, reason := r.nativeSidecarsSupported(ctx); !ok {
+			objLogger.Info("Ordered shutdown not applied: native sidecar containers unsupported", "reason", reason)
+		} else {
+			experimental.ApplyOrderedShutdown(objLogger, podManagers)
+		}
+	}
 
 	if r.options.UntaintControllerEnabled {
 		componentagent.EnsureAgentNotReadyStartupToleration(objLogger, &podManagers.PodTemplateSpec().Spec)
@@ -280,4 +296,23 @@ func isDDAILabeledWithProfile(ddai *datadoghqv1alpha1.DatadogAgentInternal) bool
 		return false
 	}
 	return labels[constants.ProfileLabelKey] != ""
+}
+
+// nativeSidecarsSupported reports whether the API server and every node's
+// kubelet support native sidecar containers, with the reason when they don't.
+// A node list error counts as unsupported.
+func (r *Reconciler) nativeSidecarsSupported(ctx context.Context) (bool, string) {
+	apiServerVersion := ""
+	if vi := r.platformInfo.GetVersionInfo(); vi != nil {
+		apiServerVersion = vi.GitVersion
+	}
+	nodes := &corev1.NodeList{}
+	if err := r.client.List(ctx, nodes); err != nil {
+		return false, fmt.Sprintf("unable to list nodes: %v", err)
+	}
+	kubeletVersions := make(map[string]string, len(nodes.Items))
+	for i := range nodes.Items {
+		kubeletVersions[nodes.Items[i].Name] = nodes.Items[i].Status.NodeInfo.KubeletVersion
+	}
+	return experimental.NativeSidecarsSupported(apiServerVersion, kubeletVersions)
 }
