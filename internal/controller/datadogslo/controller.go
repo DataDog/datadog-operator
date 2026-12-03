@@ -246,6 +246,7 @@ func updateErrStatus(status *v1alpha1.DatadogSLOStatus, now metav1.Time, syncSta
 
 func (r *Reconciler) updateStatusIfNeeded(logger logr.Logger, instance *v1alpha1.DatadogSLO, status *v1alpha1.DatadogSLOStatus, result ctrl.Result) (ctrl.Result, error) {
 	if !apiequality.Semantic.DeepEqual(&instance.Status, status) {
+		originalID := instance.Status.ID
 		instance.Status = *status
 		err := r.client.Status().Update(context.TODO(), instance)
 		if apierrors.IsConflict(err) {
@@ -258,6 +259,13 @@ func (r *Reconciler) updateStatusIfNeeded(logger logr.Logger, instance *v1alpha1
 				latest := &v1alpha1.DatadogSLO{}
 				if getErr := r.client.Get(context.TODO(), client.ObjectKeyFromObject(instance), latest); getErr != nil {
 					return getErr
+				}
+				// A stale reconcile may have failed to create an SLO whose ID has since been
+				// persisted. Keep that newer status instead of overwriting it with the stale
+				// error, but still allow resetting the ID this reconcile observed.
+				if status.ID == "" && latest.Status.ID != "" && latest.Status.ID != originalID {
+					latest.DeepCopyInto(instance)
+					return nil
 				}
 				latest.Status = *status
 				if updErr := r.client.Status().Update(context.TODO(), latest); updErr != nil {
