@@ -7,6 +7,7 @@ package secrets
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -53,6 +54,8 @@ func extractHandle(str string) (string, error) {
 	return "", fmt.Errorf("wrong format, want ENC[<handle>], got: %s", str)
 }
 
+var errOutputTooLong = errors.New("command output exceeded size limit")
+
 type limitBuffer struct {
 	max int
 	buf *bytes.Buffer
@@ -60,7 +63,7 @@ type limitBuffer struct {
 
 func (b *limitBuffer) Write(p []byte) (n int, err error) {
 	if len(p)+b.buf.Len() > b.max {
-		return 0, fmt.Errorf("command output was too long: exceeded %d bytes", b.max)
+		return 0, fmt.Errorf("%w: exceeded %d bytes", errOutputTooLong, b.max)
 	}
 
 	return b.buf.Write(p)

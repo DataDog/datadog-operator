@@ -38,14 +38,20 @@ type fakeBackend struct{ runs [][]string }
 func (f *fakeBackend) Decrypt(refs []string) (map[string]string, error) {
 	f.runs = append(f.runs, refs)
 	out := map[string]string{}
+	var failed []string
 	for _, ref := range refs {
 		h, _ := secrets.ParseEnc(ref)
 		v, ok := dummyValues[h]
 		if !ok {
-			return nil, errors.New("backend said DUMMYBACKENDERROR")
+			failed = append(failed, h)
+			continue
 		}
 		out[ref] = v
 	}
+	if len(failed) > 0 {
+		return nil, secrets.NewDecryptorError(&secrets.HandleResolutionError{Handles: failed}, false)
+	}
+
 	return out, nil
 }
 
@@ -227,15 +233,13 @@ EOF
 	assert.NotContains(t, err.Error(), "DUMMY")
 }
 
-func TestResolveJSONRetriesHandlesAlone(t *testing.T) {
+func TestResolveJSONFailedHandlesWithoutRetries(t *testing.T) {
 	r, b := newTestResolver()
 	_, err := r.ResolveJSON(`{"p": "ENC[prod/password]", "bad": "ENC[ns/bad;x]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
 	assert.Equal(t, [][]string{
 		{"ENC[ns/bad;x]", "ENC[prod/password]"},
-		{"ENC[ns/bad;x]"},
-		{"ENC[prod/password]"},
-	}, b.runs, "a failed batch is retried per handle")
+	}, b.runs, "structured handle errors do not need individual retries")
 
 	r, b = newTestResolver()
 	_, err = r.ResolveJSON(`{"bad": "ENC[ns/bad;x]"}`)
@@ -257,4 +261,79 @@ func TestResolveJSONBackendRunFails(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnresolved)
 	assert.EqualError(t, err, "unable to resolve secret references: secret backend failed")
 	assert.Len(t, b.runs, 1, "a failed run isn't retried per handle")
+}
+
+func TestResolveJSONInconsistentBackendConfiguration(t *testing.T) {
+	var nilBackend *secrets.SecretBackend
+	for name, backend := range map[string]secrets.Decryptor{
+		"nil interface":        nil,
+		"typed nil":            nilBackend,
+		"unconfigured command": &secrets.SecretBackend{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := New(backend, true, nil)
+			res, err := r.ResolveJSON(`{"v":"ENC[prod/password]"}`)
+			require.ErrorIs(t, err, ErrUnresolved)
+			assert.EqualError(t, err, "unable to resolve secret references: no secret backend is configured")
+			assert.Empty(t, res)
+			res, err = r.ResolveJSON(`{"v":"plain"}`)
+			require.NoError(t, err)
+			assert.Equal(t, `{"v":"plain"}`, res.JSON)
+		})
+	}
+}
+
+// retryTimeoutBackend would time out if the resolver retried individual handles.
+type retryTimeoutBackend struct{ calls int }
+
+func (b *retryTimeoutBackend) Decrypt(_ []string) (map[string]string, error) {
+	b.calls++
+	if b.calls == 1 {
+		return nil, secrets.NewDecryptorError(errors.New("SENSITIVE batch failure"), false)
+	}
+	return nil, secrets.NewDecryptorError(errors.New("SENSITIVE timeout"), true)
+}
+
+func TestResolveJSONUnknownFailureDoesNotRetryHandles(t *testing.T) {
+	b := &retryTimeoutBackend{}
+	res, err := New(b, true, nil).ResolveJSON(`["ENC[first]","ENC[second]"]`)
+	require.ErrorIs(t, err, ErrUnresolved)
+	assert.EqualError(t, err, "unable to resolve secret references: secret backend failed")
+	assert.Empty(t, res)
+	assert.Equal(t, 1, b.calls)
+}
+
+type incompleteBackend struct{}
+
+func (incompleteBackend) Decrypt(_ []string) (map[string]string, error) {
+	return map[string]string{"ENC[ok]": "SENSITIVE", "ENC[empty]": ""}, nil
+}
+
+func TestResolveJSONIncompleteBackendResponse(t *testing.T) {
+	res, err := New(incompleteBackend{}, true, nil).ResolveJSON(`["ENC[ok]","ENC[empty]","ENC[missing]"]`)
+	require.ErrorIs(t, err, ErrUnresolved)
+	assert.EqualError(t, err, "unable to resolve secret references: empty, missing")
+	assert.Empty(t, res)
+}
+
+func TestResolveJSONSafeBackendDiagnostics(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires shell")
+	}
+	for _, tc := range []struct{ name, body, want string }{
+		{"exit", "echo SENSITIVE >&2; exit 7", "secret backend exited with code 7"},
+		{"invalid JSON", "printf SENSITIVE", "secret backend returned invalid JSON"},
+		{"failed handles", `printf '%s' '{"good":{"value":"SENSITIVE_VALUE"},"bad":{"error":"SENSITIVE_ERROR"},"SENSITIVE_KEY":{"error":"SENSITIVE_ERROR"}}'`, "bad, missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := filepath.Join(t.TempDir(), "SENSITIVE-command.sh")
+			require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ncat >/dev/null\n"+tc.body+"\n"), 0o700))
+			secrets.SetSecretBackendCommand(script)
+			t.Cleanup(func() { secrets.SetSecretBackendCommand("") })
+			res, err := New(secrets.NewSecretBackend(), true, nil).ResolveJSON(`["ENC[good]","ENC[bad]","ENC[missing]"]`)
+			require.ErrorIs(t, err, ErrUnresolved)
+			assert.EqualError(t, err, "unable to resolve secret references: "+tc.want)
+			assert.Empty(t, res)
+		})
+	}
 }

@@ -8,6 +8,8 @@ package secrets
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/stretchr/testify/mock"
@@ -15,12 +17,16 @@ import (
 
 // DecryptorError describes the error returned by a Decryptor
 type DecryptorError struct {
-	err       error
-	retriable bool
+	err        error
+	retriable  bool
+	diagnostic string
 }
 
 // Error implements the Error interface
 func (e *DecryptorError) Error() string {
+	if e.diagnostic != "" {
+		return e.diagnostic
+	}
 	return e.Unwrap().Error()
 }
 
@@ -40,6 +46,40 @@ func NewDecryptorError(err error, retriable bool) *DecryptorError {
 		err:       err,
 		retriable: retriable,
 	}
+}
+
+// Diagnostic returns only value-free diagnostics assigned by the secret backend.
+// Unknown errors are deliberately reduced to a generic message.
+func Diagnostic(err error) string {
+	if e, ok := errors.AsType[*DecryptorError](err); ok && e.diagnostic != "" {
+		return e.diagnostic
+	}
+	return "secret backend failed"
+}
+
+// HandleResolutionError identifies requested handles with missing, empty, or rejected values.
+// Handles must come from the request, never from backend error text or response keys.
+type HandleResolutionError struct {
+	Handles []string
+}
+
+func (e *HandleResolutionError) Error() string {
+	return "secret handles could not be resolved: " + strings.Join(e.Handles, ", ")
+}
+
+// FailedHandles returns the requested handles that failed in a backend response.
+// It never includes backend-supplied error text or unexpected response keys.
+func FailedHandles(err error) []string {
+	if e, ok := errors.AsType[*HandleResolutionError](err); ok {
+		return slices.Clone(e.Handles)
+	}
+	return nil
+}
+
+func backendError(err error, retriable bool, diagnostic string) *DecryptorError {
+	e := NewDecryptorError(err, retriable)
+	e.diagnostic = diagnostic
+	return e
 }
 
 // Retriable can be used to evaluate whether an error should be retried
