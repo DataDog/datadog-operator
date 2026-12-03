@@ -30,6 +30,7 @@ import (
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
+	"github.com/DataDog/datadog-operator/pkg/secrets"
 	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
 
@@ -193,6 +194,25 @@ func TestSecretsCreateResolutionFailure(t *testing.T) {
 	assert.Equal(t, 1, mockCreateCalls)
 	assert.Equal(t, mockResourceID, env.get(t).Status.Id)
 	env.assertNoSecretValue(t)
+}
+
+// failingDecryptor fails every Decrypt with a backend message.
+type failingDecryptor struct{}
+
+func (failingDecryptor) Decrypt([]string) (map[string]string, error) {
+	return nil, secrets.NewDecryptorError(errors.New("DUMMY_BACKEND_DETAIL"), false)
+}
+
+func TestSecretsResolutionFailureLogsCause(t *testing.T) {
+	env := newSecretsTestEnv(t, specWithRef)
+	env.r.secretResolver = resolver.New(failingDecryptor{}, nil)
+
+	env.reconcile(t)
+	obj := env.get(t)
+	assert.Equal(t, datadoghqv1alpha1.DatadogSyncStatusCreateError, obj.Status.SyncStatus)
+	assert.Contains(t, errorMessage(obj), "unable to resolve secret references: secret backend failed")
+	assert.NotContains(t, errorMessage(obj), "DUMMY_BACKEND_DETAIL", "backend output must stay out of status")
+	assert.Contains(t, env.logs.String(), "DUMMY_BACKEND_DETAIL", "backend output must reach operator logs")
 }
 
 func TestSecretsUpdateResolutionFailure(t *testing.T) {

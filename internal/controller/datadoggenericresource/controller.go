@@ -245,7 +245,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		var sent payload
 		sent, err = r.resolveSecrets(instance)
 		if err != nil {
-			logger.Error(err, "error resolving secret references", "generic resource Id", instance.Status.Id)
+			// The cause may include backend output, so it goes to logs only, not status.
+			logArgs := []any{"generic resource Id", instance.Status.Id}
+			if cause := resolver.Cause(err); cause != nil {
+				logArgs = append(logArgs, "cause", cause.Error())
+			}
+			logger.Error(err, "error resolving secret references", logArgs...)
 			syncStatus := v1alpha1.DatadogSyncStatusUpdateError
 			if shouldCreate {
 				syncStatus = v1alpha1.DatadogSyncStatusCreateError
