@@ -23,9 +23,8 @@ var ErrUnresolved = errors.New("unable to resolve secret references")
 
 // Resolver resolves whole-string ENC[] references in JSON values.
 type Resolver struct {
-	backend    secrets.Decryptor
-	configured bool
-	configErr  error
+	backend   secrets.Decryptor
+	configErr error
 }
 
 // Result is the outcome of ResolveJSON.
@@ -36,15 +35,9 @@ type Result struct {
 	Values []string
 }
 
-// New returns a Resolver using backend. The configured flag can disable resolution,
-// but cannot enable a nil backend or an unconfigured SecretBackend. References
-// fail if no backend is configured or configErr is set.
-func New(backend secrets.Decryptor, configured bool, configErr error) *Resolver {
-	configured = configured && backend != nil
-	if b, ok := backend.(interface{ IsConfigured() bool }); ok {
-		configured = configured && b.IsConfigured()
-	}
-	return &Resolver{backend: backend, configured: configured, configErr: configErr}
+// New returns a Resolver using backend. References fail if no backend is configured or configErr is set.
+func New(backend secrets.Decryptor, configErr error) *Resolver {
+	return &Resolver{backend: backend, configErr: configErr}
 }
 
 // HasReferences reports whether jsonSpec contains whole-string secret references.
@@ -65,12 +58,15 @@ func (r *Resolver) ResolveJSON(jsonSpec string) (Result, error) {
 	if len(handles) == 0 {
 		return unchanged, nil
 	}
-	// Sending references as literal text would overwrite working values in Datadog.
-	if !r.configured {
-		return Result{}, fmt.Errorf("%w: no secret backend is configured", ErrUnresolved)
-	}
 	if r.configErr != nil {
 		return Result{}, fmt.Errorf("%w: invalid secret backend configuration", ErrUnresolved)
+	}
+	// Sending references as literal text would overwrite working values in Datadog.
+	if r.backend == nil {
+		return Result{}, fmt.Errorf("%w: no secret backend is configured", ErrUnresolved)
+	}
+	if b, ok := r.backend.(interface{ IsConfigured() bool }); ok && !b.IsConfigured() {
+		return Result{}, fmt.Errorf("%w: no secret backend is configured", ErrUnresolved)
 	}
 	if slices.Contains(handles, "") {
 		return Result{}, fmt.Errorf("%w: empty ENC[] reference", ErrUnresolved)
