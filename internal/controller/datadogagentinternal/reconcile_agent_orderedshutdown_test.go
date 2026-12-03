@@ -126,10 +126,11 @@ func TestReconcileV2AgentOrderedShutdown(t *testing.T) {
 				return
 			}
 			assert.Equal(t, []string{"system-probe"}, containerNames(spec.Containers))
-			assert.Equal(t, []string{"init-volume", "init-config", "seccomp-setup", "trace-agent", "agent"}, containerNames(spec.InitContainers))
+			assert.Equal(t, []string{"init-volume", "init-config", "seccomp-setup", "agent", "trace-agent"}, containerNames(spec.InitContainers))
 			assert.Equal(t, "agent", ds.Spec.Template.Annotations[experimental.DefaultContainerAnnotation])
-			assert.Equal(t, experimental.OrderedShutdownGracePeriodSeconds, *spec.TerminationGracePeriodSeconds)
-			traceAgent := spec.InitContainers[3]
+			assert.Equal(t, int32(1), spec.InitContainers[3].StartupProbe.PeriodSeconds, "fast core agent startup probe")
+			assert.Nil(t, spec.TerminationGracePeriodSeconds, "grace period unchanged")
+			traceAgent := spec.InitContainers[4]
 			assert.Contains(t, traceAgent.Env, corev1.EnvVar{Name: "FROM_OVERRIDE", Value: "1"}, "user overrides still apply")
 			assert.Equal(t, corev1.ContainerRestartPolicyAlways, *traceAgent.RestartPolicy)
 		})

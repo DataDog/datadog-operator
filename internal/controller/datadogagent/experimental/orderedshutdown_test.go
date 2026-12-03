@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
 func TestIsOrderedShutdownEnabled(t *testing.T) {
@@ -63,13 +64,16 @@ func names(cs []corev1.Container) []string {
 }
 
 func TestApplyOrderedShutdown(t *testing.T) {
+	grace := int64(30)
 	tmpl := &corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-		InitContainers: []corev1.Container{container("init-volume"), container("init-config"), container("seccomp-setup")},
+		TerminationGracePeriodSeconds: &grace,
+		InitContainers:                []corev1.Container{container("init-volume"), container("init-config"), container("seccomp-setup")},
 		Containers: []corev1.Container{
-			container("agent"), container("trace-agent"), container("process-agent"), container("system-probe"), container("security-agent"),
+			container("trace-agent"), container("agent"), container("process-agent"), container("system-probe"), container("security-agent"),
 		},
 	}}
-	tmpl.Spec.Containers[0].LivenessProbe = &corev1.Probe{PeriodSeconds: 15}
+	tmpl.Spec.Containers[1].LivenessProbe = &corev1.Probe{PeriodSeconds: 15}
+	tmpl.Spec.Containers[1].StartupProbe = constants.GetDefaultStartupProbe()
 	manager := fake.NewPodTemplateManagers(t, *tmpl)
 
 	ApplyOrderedShutdown(logr.Discard(), manager)
@@ -77,8 +81,8 @@ func TestApplyOrderedShutdown(t *testing.T) {
 
 	assert.Equal(t, []string{"system-probe"}, names(spec.Containers))
 	assert.Nil(t, spec.Containers[0].RestartPolicy, "system-probe stays a regular container")
-	assert.Equal(t, []string{"init-volume", "init-config", "seccomp-setup", "trace-agent", "process-agent", "security-agent", "agent"},
-		names(spec.InitContainers), "real init containers first, core agent last")
+	assert.Equal(t, []string{"init-volume", "init-config", "seccomp-setup", "agent", "trace-agent", "process-agent", "security-agent"},
+		names(spec.InitContainers), "real init containers first, then the core agent, then the others in order")
 	for _, c := range spec.InitContainers[:3] {
 		assert.Nil(t, c.RestartPolicy, "%s stays a run-to-completion init container", c.Name)
 	}
@@ -86,26 +90,36 @@ func TestApplyOrderedShutdown(t *testing.T) {
 		require.NotNil(t, c.RestartPolicy, c.Name)
 		assert.Equal(t, corev1.ContainerRestartPolicyAlways, *c.RestartPolicy, c.Name)
 	}
-	assert.Equal(t, int32(15), spec.InitContainers[6].LivenessProbe.PeriodSeconds, "container fields are kept")
-	require.NotNil(t, spec.TerminationGracePeriodSeconds)
-	assert.Equal(t, OrderedShutdownGracePeriodSeconds, *spec.TerminationGracePeriodSeconds)
+	agent := spec.InitContainers[3]
+	assert.Equal(t, int32(15), agent.LivenessProbe.PeriodSeconds, "container fields are kept")
+	require.NotNil(t, agent.StartupProbe)
+	def := constants.GetDefaultStartupProbe()
+	assert.Equal(t, int32(1), agent.StartupProbe.PeriodSeconds)
+	assert.Equal(t, int32(1), agent.StartupProbe.InitialDelaySeconds)
+	assert.Equal(t, def.InitialDelaySeconds+def.PeriodSeconds*def.FailureThreshold,
+		agent.StartupProbe.InitialDelaySeconds+agent.StartupProbe.PeriodSeconds*agent.StartupProbe.FailureThreshold,
+		"same startup budget as the default probe")
+	assert.Equal(t, def.ProbeHandler, agent.StartupProbe.ProbeHandler)
+	assert.Equal(t, int64(30), *spec.TerminationGracePeriodSeconds, "grace period unchanged")
 	assert.Equal(t, "agent", manager.PodTemplateSpec().Annotations[DefaultContainerAnnotation])
 }
 
-func TestApplyOrderedShutdownKeepsLongerGracePeriodAndDefaultContainer(t *testing.T) {
-	grace := int64(600)
+func TestApplyOrderedShutdownKeepsUserStartupProbeAndDefaultContainer(t *testing.T) {
+	userProbe := constants.GetDefaultStartupProbe()
+	userProbe.FailureThreshold = 20
 	tmpl := corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{DefaultContainerAnnotation: "trace-agent"}},
 		Spec: corev1.PodSpec{
-			TerminationGracePeriodSeconds: &grace,
-			Containers:                    []corev1.Container{container("agent"), container("system-probe"), container("trace-agent")},
+			Containers: []corev1.Container{container("agent"), container("system-probe"), container("trace-agent")},
 		},
 	}
+	tmpl.Spec.Containers[0].StartupProbe = userProbe.DeepCopy()
 	manager := fake.NewPodTemplateManagers(t, tmpl)
 
 	ApplyOrderedShutdown(logr.Discard(), manager)
 
-	assert.Equal(t, int64(600), *manager.PodTemplateSpec().Spec.TerminationGracePeriodSeconds)
+	assert.Equal(t, userProbe, manager.PodTemplateSpec().Spec.InitContainers[0].StartupProbe)
+	assert.Nil(t, manager.PodTemplateSpec().Spec.TerminationGracePeriodSeconds, "grace period unchanged")
 	assert.Equal(t, "trace-agent", manager.PodTemplateSpec().Annotations[DefaultContainerAnnotation])
 }
 
