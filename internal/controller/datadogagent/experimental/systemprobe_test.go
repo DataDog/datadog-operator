@@ -214,6 +214,13 @@ func TestApplySystemProbeSplit_DyninstWarningLoggedOnChange(t *testing.T) {
 	run(false)
 	run(true)
 	assert.Equal(t, 2, count, "logged again when the condition comes back")
+
+	// The split stops applying (here a GKE Autopilot skip) and comes back: logged again.
+	_, spDS, reason := ApplySystemProbeSplit(logger, obj, &v2alpha1.DatadogAgentSpec{}, testDaemonSet(), false, false, true)
+	require.Nil(t, spDS)
+	require.Equal(t, SkipReasonGKEAutopilot, reason)
+	run(true)
+	assert.Equal(t, 3, count, "logged again after the split stopped applying")
 }
 
 func TestApplySystemProbeSplit_GKEAutopilotSkips(t *testing.T) {

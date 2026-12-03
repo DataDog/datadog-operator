@@ -74,7 +74,11 @@ func newSystemProbeTestDDAI(split bool, mutate ...func(*datadoghqv1alpha1.Datado
 // renderNodeAgent runs the real node Agent pipeline (features, overrides, split) against a fake client.
 func renderNodeAgent(t *testing.T, r *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal, provider string) *datadoghqv1alpha1.DatadogAgentInternalStatus {
 	t.Helper()
-	ctx := context.Background()
+	return renderNodeAgentCtx(t, context.Background(), r, ddai, provider)
+}
+
+func renderNodeAgentCtx(t *testing.T, ctx context.Context, r *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal, provider string) *datadoghqv1alpha1.DatadogAgentInternalStatus {
+	t.Helper()
 	configured, enabled, required, _ := feature.BuildFeatures(ddai, &ddai.Spec, nil, r.reconcilerOptionsToFeatureOptions(ctx, ddai))
 	_, managers := r.setupDependencies(ctx, ddai)
 	status := &datadoghqv1alpha1.DatadogAgentInternalStatus{}
@@ -173,7 +177,17 @@ func TestSystemProbeSplit_AnnotationOff_SameAsAbsent(t *testing.T) {
 
 // The annotation-off output must match origin/main. The golden file is the node Agent DaemonSet
 // rendered by this same pipeline on origin/main (9a58d7d13) for the NPM+USM+CWS DDAI without the
-// annotation. Regenerate it from a main checkout, never from this branch, when main changes the default path.
+// annotation. Regenerate it from a main checkout, never from this branch, when main changes the
+// default path (for example after a rebase), from the repository root:
+//
+//	git worktree add --detach ~/.cache/worktrees/op-main origin/main
+//	cp internal/controller/datadogagentinternal/testdata/render_main_golden_test.go.txt \
+//	   ~/.cache/worktrees/op-main/internal/controller/datadogagentinternal/zz_golden_test.go
+//	(cd ~/.cache/worktrees/op-main && GOLDEN_OUT=$OLDPWD/internal/controller/datadogagentinternal/testdata/node_agent_npm_usm_cws_main.yaml \
+//	   go test ./internal/controller/datadogagentinternal/ -run TestZZGolden -count=1)
+//	git worktree remove --force ~/.cache/worktrees/op-main
+//
+// Keep the DDAI in the generator in sync with newSystemProbeTestDDAI(false).
 func TestSystemProbeSplit_AnnotationOff_MatchesMain(t *testing.T) {
 	want, err := os.ReadFile("testdata/node_agent_npm_usm_cws_main.yaml")
 	require.NoError(t, err)
@@ -660,4 +674,54 @@ func TestSystemProbeSplit_SkipWarningLoggedOnChange(t *testing.T) {
 		require.NoError(t, r.cleanupSystemProbeDaemonSet(ctx, ddai, nodeDS, status, reason))
 	}
 	assert.Equal(t, 2, count, "logged for the first reason and for the changed reason only")
+}
+
+// A-2 dyninst: unix:// trace-agent URLs are unsupported, so system-probe reaches the trace-agent
+// through the node IP (DD_AGENT_HOST from status.hostIP), with a warning when the APM hostPort is off.
+func TestSystemProbeSplit_DyninstAgentHost(t *testing.T) {
+	for name, tt := range map[string]struct {
+		dyninst, apmHostPort, warn bool
+	}{
+		"dyninst with APM hostPort":    {dyninst: true, apmHostPort: true},
+		"dyninst without APM hostPort": {dyninst: true, warn: true},
+		"no dyninst":                   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			warned := false
+			logger := funcr.New(func(_, args string) {
+				if strings.Contains(args, "APM hostPort is not enabled") {
+					warned = true
+				}
+			}, funcr.Options{})
+			r := newRolloutTestReconciler(false)
+			renderNodeAgentCtx(t, ctrl.LoggerInto(context.Background(), logger), r, newSystemProbeTestDDAI(true, func(d *datadoghqv1alpha1.DatadogAgentInternal) {
+				// A distinct UID per case: the warning is deduplicated per object.
+				d.UID = types.UID("dyninst-" + name)
+				d.Spec.Features.DynamicInstrumentation = &datadoghqv2alpha1.DynamicInstrumentationFeatureConfig{Enabled: ptr.To(tt.dyninst)}
+				d.Spec.Features.APM = &datadoghqv2alpha1.APMFeatureConfig{
+					Enabled:        ptr.To(true),
+					HostPortConfig: &datadoghqv2alpha1.HostPortConfig{Enabled: ptr.To(tt.apmHostPort)},
+				}
+			}), "")
+			assert.Equal(t, tt.warn, warned)
+			sp := getDS(t, r, spTestSPDS)
+			require.NotNil(t, sp)
+			spc := findContainer(t, sp.Spec.Template.Spec, string(apicommon.SystemProbeContainerName))
+			var agentHost *corev1.EnvVar
+			for i := range spc.Env {
+				if spc.Env[i].Name == "DD_AGENT_HOST" {
+					agentHost = &spc.Env[i]
+				}
+			}
+			if !tt.dyninst {
+				assert.Nil(t, agentHost)
+				return
+			}
+			require.NotNil(t, agentHost)
+			require.NotNil(t, agentHost.ValueFrom)
+			require.NotNil(t, agentHost.ValueFrom.FieldRef)
+			assert.Equal(t, "status.hostIP", agentHost.ValueFrom.FieldRef.FieldPath)
+			assert.Empty(t, agentHost.Value)
+		})
+	}
 }

@@ -100,9 +100,11 @@ func SystemProbeDaemonSetName(nodeAgentDSName string) string {
 //     system-probe until its node Agent pod is replaced by one that contains it again.
 func ApplySystemProbeSplit(logger logr.Logger, dda metav1.Object, spec *v2alpha1.DatadogAgentSpec, ds *appsv1.DaemonSet, singleContainer, windows, gkeAutopilot bool) (*appsv1.DaemonSet, *appsv1.DaemonSet, string) {
 	if !IsSystemProbeDaemonSetEnabled(dda) {
+		warnOnChange(dda, dyninstWarning, false) // log again if the split comes back
 		return ds, nil, ""
 	}
 	if reason := systemProbeSplitSkipReason(logger, spec, &ds.Spec.Template.Spec, singleContainer, windows, gkeAutopilot); reason != "" {
+		warnOnChange(dda, dyninstWarning, false)
 		return ds, nil, reason
 	}
 
@@ -377,7 +379,7 @@ func applySystemProbeClientEnv(logger logr.Logger, dda metav1.Object, spec *v2al
 		return e.Name == ddDynamicInstrumentationEnabled && e.Value == "true"
 	})
 	if !dyninstEnabled {
-		warnOnChange(dda, "dyninst-apm-hostport", false)
+		warnOnChange(dda, dyninstWarning, false)
 		return
 	}
 	removeEnv(sp, DDAgentHost)
@@ -388,7 +390,7 @@ func applySystemProbeClientEnv(logger logr.Logger, dda metav1.Object, spec *v2al
 	apmHostPort := spec != nil && spec.Features != nil && spec.Features.APM != nil &&
 		ptr.Deref(spec.Features.APM.Enabled, false) && spec.Features.APM.HostPortConfig != nil &&
 		ptr.Deref(spec.Features.APM.HostPortConfig.Enabled, false)
-	if warnOnChange(dda, "dyninst-apm-hostport", !apmHostPort) {
+	if warnOnChange(dda, dyninstWarning, !apmHostPort) {
 		logger.Info("WARNING: dynamic instrumentation is enabled with the system-probe DaemonSet but the APM hostPort is not enabled; dyninst uploads will not reach the trace-agent")
 	}
 }
@@ -519,6 +521,8 @@ func copyMap(m map[string]string) map[string]string {
 	maps.Copy(out, m)
 	return out
 }
+
+const dyninstWarning = "dyninst-apm-hostport"
 
 // warnedObjects remembers, per object and warning, whether the warning currently applies, so a
 // warning is logged when it starts applying rather than on every reconcile.
