@@ -13,19 +13,16 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
 const (
-	// OrderedShutdownGracePeriodSeconds is the node Agent pod's minimum grace
-	// period with ordered shutdown: system-probe's teardown plus the other
-	// containers' own shutdown, which only starts once system-probe has exited.
-	OrderedShutdownGracePeriodSeconds int64 = 190
-
 	// nativeSidecarMinKubernetesVersion is the first version where native
 	// sidecar containers (restartable init containers, KEP-753) are on by
 	// default and terminated after the regular containers. On older API servers
@@ -37,6 +34,12 @@ const (
 	// and `kubectl logs` use when -c is omitted. Without it they would pick
 	// system-probe, the only regular container.
 	DefaultContainerAnnotation = "kubectl.kubernetes.io/default-container"
+
+	// fastStartupProbePeriodSeconds is the core agent's startup probe period
+	// with ordered shutdown. The other sidecars and system-probe only start once
+	// the core agent's startup probe has passed, so it is checked every second
+	// instead of every 15s.
+	fastStartupProbePeriodSeconds int32 = 1
 )
 
 // IsOrderedShutdownEnabled reports whether the DDA/DDAI opted in to ordered
@@ -73,9 +76,14 @@ func NativeSidecarsSupported(apiServerVersion string, kubeletVersions map[string
 // exited, in reverse order. A sidecar restarted on its own (failed liveness
 // probe, crash) restarts at once and never waits for system-probe.
 //
-// The core agent is the last sidecar: sidecars start one after the other, each
-// once the previous one has started, and the core agent's startup probe would
-// otherwise hold back the others. So it is also the first sidecar to stop.
+// The core agent is the first sidecar: the other containers connect to it, so
+// it starts first and stops last. Sidecars start one after the other, each once
+// the previous one has started, so the core agent's default startup probe is
+// made to check every second (with the same overall budget) to not hold the
+// others back. A startup probe set by the user is kept.
+//
+// The pod's grace period is unchanged: the sidecars get what is left of it once
+// system-probe has exited, and at least the kubelet's 2s minimum.
 //
 // It is a no-op without a system-probe container or when it is the only
 // container. It must run after the features and the user overrides so it sees
@@ -98,8 +106,8 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 	}
 
 	always := corev1.ContainerRestartPolicyAlways
-	sidecars := make([]corev1.Container, 0, len(podSpec.Containers)-1)
-	var coreAgent *corev1.Container
+	var coreAgent []corev1.Container
+	others := make([]corev1.Container, 0, len(podSpec.Containers)-1)
 	for i := range podSpec.Containers {
 		c := podSpec.Containers[i]
 		if i == spIdx {
@@ -107,27 +115,20 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 		}
 		c.RestartPolicy = &always
 		if c.Name == string(apicommon.CoreAgentContainerName) {
-			coreAgent = &c
+			if apiequality.Semantic.DeepEqual(c.StartupProbe, constants.GetDefaultStartupProbe()) {
+				c.StartupProbe = fastStartupProbe(c.StartupProbe)
+			}
+			coreAgent = append(coreAgent, c)
 			continue
 		}
-		sidecars = append(sidecars, c)
+		others = append(others, c)
 	}
-	if coreAgent != nil {
-		sidecars = append(sidecars, *coreAgent)
-	}
+	sidecars := append(coreAgent, others...)
 
 	podSpec.InitContainers = append(podSpec.InitContainers, sidecars...)
 	podSpec.Containers = []corev1.Container{podSpec.Containers[spIdx]}
 
-	// The kubelet gives the sidecars what is left of the pod's grace period once
-	// system-probe has exited. A longer one is kept.
-	grace := OrderedShutdownGracePeriodSeconds
-	if podSpec.TerminationGracePeriodSeconds != nil && *podSpec.TerminationGracePeriodSeconds > grace {
-		grace = *podSpec.TerminationGracePeriodSeconds
-	}
-	podSpec.TerminationGracePeriodSeconds = &grace
-
-	if coreAgent != nil {
+	if len(coreAgent) > 0 {
 		if tmpl.Annotations == nil {
 			tmpl.Annotations = map[string]string{}
 		}
@@ -136,6 +137,16 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 		}
 	}
 
-	logger.V(1).Info("Ordered shutdown applied: system-probe is the only regular container",
-		"sidecars", len(sidecars), "terminationGracePeriodSeconds", grace)
+	logger.V(1).Info("Ordered shutdown applied: system-probe is the only regular container", "sidecars", len(sidecars))
+}
+
+// fastStartupProbe returns a copy of probe checked every second, which gives up
+// after the same time as probe: initialDelay + period * failureThreshold.
+func fastStartupProbe(probe *corev1.Probe) *corev1.Probe {
+	budget := probe.InitialDelaySeconds + probe.PeriodSeconds*probe.FailureThreshold
+	fast := probe.DeepCopy()
+	fast.InitialDelaySeconds = fastStartupProbePeriodSeconds
+	fast.PeriodSeconds = fastStartupProbePeriodSeconds
+	fast.FailureThreshold = max(1, (budget-fast.InitialDelaySeconds)/fastStartupProbePeriodSeconds)
+	return fast
 }
