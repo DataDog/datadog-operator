@@ -66,9 +66,14 @@ const (
 	featureEnabledValue         = 1.0
 	featureEnabledFormat        = "%s.%s.feature.enabled"
 	customResourceFormat        = "%s.%s.custom_resource.count"
-	datadogOperatorSourceType   = "datadog"
 	defaultbaseURL              = "https://api.datadoghq.com"
+	defaultEventsURL            = "https://event-management-intake.datadoghq.com"
 	urlPrefix                   = "https://api."
+	eventsURLPrefix             = "https://event-management-intake."
+	// Limit enforced by the v2 events intake on changed_resource.name
+	maxEventChangedResourceNameLen = 128
+	// Not in the client's enum, but accepted by the intake; reports the event with the same "Datadog" source as v1 events.
+	eventIntegrationID datadogV2.EventPayloadIntegrationId = "system"
 )
 
 var (
@@ -135,7 +140,7 @@ type metricsForwarder struct {
 	id                  string
 	monitoredObjectKind string
 	datadogMetricsAPI   *datadogV2.MetricsApi // metrics
-	datadogEventsAPI    *datadogV1.EventsApi  // events
+	datadogEventsAPI    *datadogV2.EventsApi  // events
 	k8sClient           client.Client
 
 	platformInfo *kubernetes.PlatformInfo
@@ -165,6 +170,7 @@ type metricsForwarder struct {
 	decryptor           secrets.Decryptor
 	creds               sync.Map
 	baseURL             string
+	eventsURL           string
 	status              *ConditionCommon
 	credsManager        *config.CredentialManager
 	sync.RWMutex
@@ -191,6 +197,7 @@ func newMetricsForwarder(k8sClient client.Client, decryptor secrets.Decryptor, o
 		decryptor:           decryptor,
 		creds:               sync.Map{},
 		baseURL:             defaultbaseURL,
+		eventsURL:           defaultEventsURL,
 		logger:              logger,
 		credsManager:        credsManager,
 		EnabledFeatures:     make(map[string][]string),
@@ -356,14 +363,15 @@ func (mf *metricsForwarder) setupFromOperator() bool {
 	mf.apiKey = creds.APIKey
 
 	// base URL
-	mf.baseURL = defaultbaseURL
+	mf.baseURL, mf.eventsURL = defaultbaseURL, defaultEventsURL
 
-	if os.Getenv(constants.DDddURL) != "" {
-		mf.baseURL = os.Getenv(constants.DDddURL)
-	} else if os.Getenv(constants.DDURL) != "" {
-		mf.baseURL = os.Getenv(constants.DDURL)
+	if u := os.Getenv(constants.DDddURL); u != "" {
+		mf.baseURL, mf.eventsURL = u, u
+	} else if u := os.Getenv(constants.DDURL); u != "" {
+		mf.baseURL, mf.eventsURL = u, u
 	} else if site := os.Getenv(constants.DDSite); site != "" {
 		mf.baseURL = urlPrefix + strings.TrimSpace(site)
+		mf.eventsURL = eventsURLPrefix + strings.TrimSpace(site)
 	}
 
 	// cluster name
@@ -374,6 +382,7 @@ func (mf *metricsForwarder) setupFromOperator() bool {
 func (mf *metricsForwarder) setupFromDDA(dda *v2alpha1.DatadogAgent, credsSetFromOperator bool) error {
 	if !credsSetFromOperator {
 		mf.baseURL = getbaseURL(&dda.Spec)
+		mf.eventsURL = getEventsURL(&dda.Spec)
 
 		// set apiKey
 		apiKey, err := mf.getCredentialsFromDDA(dda)
@@ -400,6 +409,7 @@ func (mf *metricsForwarder) setupFromDDA(dda *v2alpha1.DatadogAgent, credsSetFro
 func (mf *metricsForwarder) setupFromDDAI(ddai *v1alpha1.DatadogAgentInternal, credsSetFromOperator bool) error {
 	if !credsSetFromOperator {
 		mf.baseURL = getbaseURL(&ddai.Spec)
+		mf.eventsURL = getEventsURL(&ddai.Spec)
 
 		// set apiKey
 		apiKey, err := mf.getCredentialsFromDDAI(ddai)
@@ -890,17 +900,33 @@ func (mf *metricsForwarder) forwardEvent(event Event) error {
 
 // delegatedSendEvent is separated from forwardEvent to facilitate mocking the Datadog API
 func (mf *metricsForwarder) delegatedSendEvent(eventTitle string, eventType EventType) error {
-	eventRequest := datadogV1.EventCreateRequest{
-		DateHappened:   new(time.Now().Unix()),
-		Title:          eventTitle,
-		Text:           "",
-		Tags:           append(mf.globalTags, mf.tags...),
-		SourceTypeName: new(datadogOperatorSourceType),
+	ctx := mf.generateDatadogContextForURL(mf.eventsURL)
+	_, _, err := mf.datadogEventsAPI.CreateEvent(ctx, mf.newEventRequest(eventTitle, eventType))
+	return err
+}
+
+func (mf *metricsForwarder) newEventRequest(eventTitle string, eventType EventType) datadogV2.EventCreateRequestPayload {
+	resourceName := mf.id
+	if len(resourceName) > maxEventChangedResourceNameLen {
+		resourceName = resourceName[:maxEventChangedResourceNameLen]
+	}
+	changedResource := datadogV2.NewChangeEventCustomAttributesChangedResource(resourceName, datadogV2.CHANGEEVENTCUSTOMATTRIBUTESCHANGEDRESOURCETYPE_CONFIGURATION)
+	attributes := datadogV2.NewChangeEventCustomAttributes(*changedResource)
+	attributes.ChangeMetadata = map[string]any{
+		"kind":   mf.monitoredObjectKind,
+		"action": string(eventType),
 	}
 
-	ctx := mf.generateDatadogContext()
-	_, _, err := mf.datadogEventsAPI.CreateEvent(ctx, eventRequest)
-	return err
+	payload := datadogV2.NewEventPayload(
+		datadogV2.ChangeEventCustomAttributesAsEventPayloadAttributes(attributes),
+		datadogV2.EVENTCATEGORY_CHANGE,
+		eventTitle,
+	)
+	payload.Timestamp = new(time.Now().UTC().Format(time.RFC3339))
+	payload.IntegrationId = new(eventIntegrationID)
+	payload.Tags = append(mf.globalTags, mf.tags...)
+
+	return *datadogV2.NewEventCreateRequestPayload(*datadogV2.NewEventCreateRequest(*payload, datadogV2.EVENTCREATEREQUESTTYPE_EVENT))
 }
 
 // sendFeatureMetric is used to forward feature enabled metrics to Datadog
@@ -950,6 +976,17 @@ func getbaseURL(dda *v2alpha1.DatadogAgentSpec) string {
 	return defaultbaseURL
 }
 
+// getEventsURL mirrors getbaseURL: v2 events are served from their own intake host, but an explicit
+// endpoint URL (e.g. a proxy) is used as-is.
+func getEventsURL(dda *v2alpha1.DatadogAgentSpec) string {
+	if dda.Global != nil && dda.Global.Endpoint != nil && dda.Global.Endpoint.URL != nil {
+		return *dda.Global.Endpoint.URL
+	} else if dda.Global != nil && dda.Global.Site != nil && *dda.Global.Site != "" {
+		return eventsURLPrefix + *dda.Global.Site
+	}
+	return defaultEventsURL
+}
+
 // setEnabledFeatures updates the list of enabled features for a namespaced object
 func (mf *metricsForwarder) setEnabledFeatures(features []string) {
 	mf.Lock()
@@ -963,21 +1000,24 @@ func (mf *metricsForwarder) setEnabledFeatures(features []string) {
 }
 
 func (mf *metricsForwarder) setUpDatadogAPIClient() {
-	// v2 client is used for metrics and events
 	apiClient := datadogclient.NewAPIClient()
 	mf.datadogMetricsAPI = datadogV2.NewMetricsApi(apiClient)
-	mf.datadogEventsAPI = datadogV1.NewEventsApi(apiClient) // Initialize events API
+	mf.datadogEventsAPI = datadogV2.NewEventsApi(apiClient)
 }
 
 // generateDatadogContext configures the API key and endpoint used by API calls.
 func (mf *metricsForwarder) generateDatadogContext() context.Context {
+	return mf.generateDatadogContextForURL(mf.baseURL)
+}
+
+func (mf *metricsForwarder) generateDatadogContextForURL(url string) context.Context {
 	ctx := context.Background()
 	ctx = context.WithValue(ctx, datadogapi.ContextAPIKeys,
 		map[string]datadogapi.APIKey{"apiKeyAuth": {Key: mf.apiKey}},
 	)
 	ctx = context.WithValue(ctx, datadogapi.ContextServerIndex, 1)
 	ctx = context.WithValue(ctx, datadogapi.ContextServerVariables,
-		map[string]string{"name": strings.TrimPrefix(mf.baseURL, "https://")},
+		map[string]string{"name": strings.TrimPrefix(url, "https://")},
 	)
 
 	return ctx

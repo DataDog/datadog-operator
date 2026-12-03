@@ -55,6 +55,24 @@ func TestGetLatestWindowsAgentImage(t *testing.T) {
 	}
 }
 
+func TestGetLatestHostProfilerImage(t *testing.T) {
+	want := fmt.Sprintf("%s/ddot-ebpf:%s", DatadogContainerRegistry, HostProfilerLatestVersion)
+	if got := GetLatestHostProfilerImage(); got != want {
+		t.Errorf("GetLatestHostProfilerImage() = %v, want %v", got, want)
+	}
+}
+
+func TestHostProfilerImageFIPSVersionError(t *testing.T) {
+	// Mirrors the global useFIPSAgent rewrite applied to every container image.
+	fipsImage := FromString(GetLatestHostProfilerImage()).WithFIPS(true)
+	if err := fipsImage.FIPSVersionError(); err == nil {
+		t.Errorf("FIPSVersionError() = nil for %s, want an error", fipsImage.ToString())
+	}
+	if err := FromString(GetLatestHostProfilerImage()).FIPSVersionError(); err != nil {
+		t.Errorf("FIPSVersionError() = %v for non-FIPS host profiler image, want nil", err)
+	}
+}
+
 func TestGetLatestClusterAgentImage(t *testing.T) {
 	tests := []struct {
 		name string
@@ -555,6 +573,15 @@ func Test_OverrideAgentImage(t *testing.T) {
 				Tag:  "7.64.0",
 			},
 			want: "gcr.io/datadoghq/custom-agent:7.64.0",
+		},
+		{
+			name:         "registry port with a tag field",
+			currentImage: "gcr.io/datadoghq/agent:7.64.0",
+			overrideImageSpec: &v2alpha1.AgentImageConfig{
+				Name: "registry.example:5000/datadog/agent",
+				Tag:  "7.65.0",
+			},
+			want: "registry.example:5000/datadog/agent:7.65.0",
 		},
 		{
 			name:         "override image tag",
