@@ -111,7 +111,7 @@ func TestReconcileV2AgentOrderedShutdown(t *testing.T) {
 				Containers: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.TraceAgentContainerName, apicommon.SystemProbeContainerName},
 			}}
 
-			_, err := r.reconcileV2Agent(ctx, required, nil, ddai, managers, &datadoghqv1alpha1.DatadogAgentInternalStatus{}, "")
+			_, err := r.reconcileV2Agent(ctx, required, nil, ddai, managers, &datadoghqv1alpha1.DatadogAgentInternalStatus{}, "", make(map[string][]string))
 			require.NoError(t, err)
 
 			ds := &appsv1.DaemonSet{}
