@@ -146,6 +146,8 @@ Kubernetes supports exposing Secrets as files inside a pod. Datadog provides a h
    helm [install|upgrade] dd-operator --set "secretBackend.command=/readsecret.sh" --set "secretBackend.arguments=/etc/secret-volume" ./chart/datadog-operator
    ```
 
+**Note**: `/readsecret.sh` reads the files with the embedded [secret-generic-connector][6] `k8s.file` backend. Secret handles must resolve inside the configured directory (for example, `ENC[../other/key]` is rejected), and each secret file is limited to 8 KiB.
+
 With this helper, reference files by their path within the mounted directory, for example `ENC[tls.key]`.
 
 ### Deploying Agent components using the secret backend feature with the DatadogAgent

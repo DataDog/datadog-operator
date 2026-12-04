@@ -567,7 +567,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
-		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, secretBackendConfigured, secretBackendErr),
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, secretBackendErr),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -650,11 +650,11 @@ func configureSecretBackend(opts *options) error {
 }
 
 // newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
-func newGenericResourceSecretResolver(enabled, configured bool, configErr error) ddgr.SecretResolver {
+func newGenericResourceSecretResolver(enabled bool, configErr error) ddgr.SecretResolver {
 	if !enabled {
 		return nil
 	}
-	return resolver.New(secrets.NewSecretBackend(), configured, configErr)
+	return resolver.New(secrets.NewSecretBackend(), configErr)
 }
 
 func getVersionAndPlatformInfo(configCopy *rest.Config) (*apimversion.Info, kubernetes.PlatformInfo, error) {

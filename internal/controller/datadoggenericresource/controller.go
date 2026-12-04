@@ -55,10 +55,12 @@ type Reconciler struct {
 	handlers        map[v1alpha1.SupportedResourcesType]ResourceHandler
 	requeuePeriod   time.Duration
 	forceSyncPeriod time.Duration
-	scheme          *runtime.Scheme
-	log             logr.Logger
-	recorder        record.EventRecorder
-	secretResolver  SecretResolver
+	// statePollingDisabled is inverted so the zero value keeps polling on.
+	statePollingDisabled bool
+	scheme               *runtime.Scheme
+	log                  logr.Logger
+	recorder             record.EventRecorder
+	secretResolver       SecretResolver
 }
 
 type ReconcilerOptions struct {
@@ -86,10 +88,12 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 		handlers:        buildHandlers(datadogclient.InitGenericClients()),
 		requeuePeriod:   requeuePeriod(log, options.RequeuePeriod),
 		forceSyncPeriod: forceSyncPeriodFromEnv(log),
-		scheme:          scheme,
-		log:             log,
-		recorder:        recorder,
-		secretResolver:  options.SecretResolver,
+		// Shared with DatadogMonitor so one setting gates both controllers.
+		statePollingDisabled: !ctrutils.StatePollingEnabledFromEnv(log),
+		scheme:               scheme,
+		log:                  log,
+		recorder:             recorder,
+		secretResolver:       options.SecretResolver,
 	}
 }
 
@@ -283,19 +287,28 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		}
 	} else if shouldRefreshStatus {
 		result.Priority = ptr.To(ctrlhandler.LowPriority)
-		state, refreshErr := handler.refreshState(auth, instance)
-		if refreshErr != nil {
-			if resolver.HasReferences(instance.Spec.JsonSpec) {
-				refreshErr = hideDecodeErrorBody(refreshErr)
+		if hasLiveState {
+			read, refreshErr := refresher.refreshState(auth, instance)
+			if refreshErr != nil {
+				if resolver.HasReferences(instance.Spec.JsonSpec) {
+					refreshErr = hideDecodeErrorBody(refreshErr)
+				}
+				logger.V(1).Info("state refresh failed", "err", refreshErr, "custom resource Id", instance.Status.Id, "resource type", instance.Spec.Type)
+				// Preserve last-known state and surface the failure via the StateSynced condition.
+				// Do not fail reconcile.
+				condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeStateSynced, metav1.ConditionFalse, "GetError", refreshErr.Error())
+			} else {
+				recordETag(read, status)
+				if read.NotModified {
+					// The state has not changed since the read that returned the ETag.
+					status.StateLastUpdateTime = &now
+				} else if read.State != nil {
+					applyResourceState(*read.State, status, now)
+				}
+				if read.NotModified || read.State != nil {
+					condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeStateSynced, metav1.ConditionTrue, "Synced", "State refreshed from Datadog")
+				}
 			}
-			logger.V(1).Info("state refresh failed", "err", refreshErr, "custom resource Id", instance.Status.Id, "resource type", instance.Spec.Type)
-			// Preserve last-known state and surface the failure via the StateSynced condition.
-			// Do not fail reconcile.
-			condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeStateSynced, metav1.ConditionFalse, "GetError", refreshErr.Error())
-		} else if state != nil {
-			// Resource type exposes live state — merge it into status.
-			applyResourceState(*state, status, now)
-			condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeStateSynced, metav1.ConditionTrue, "Synced", "State refreshed from Datadog")
 		}
 	}
 
@@ -309,6 +322,33 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 	}
 
 	return r.updateStatusIfNeeded(ctx, instance, status, result)
+}
+
+// reconcileOrphaned handles a resource with the orphan management policy. It
+// makes no Datadog API call and needs no credentials. Removing the annotation
+// triggers a reconcile, so there is no need to requeue.
+func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *v1alpha1.DatadogGenericResource, now metav1.Time) (ctrl.Result, error) {
+	logger := ctrl.LoggerFrom(ctx)
+	final := finalizer.NewOrphanFinalizer(logger, r.client, r.requeuePeriod, defaultErrRequeuePeriod, r.recorder, nil)
+	if result, err := final.HandleFinalizer(ctx, instance, instance.Status.Id, datadogGenericResourceFinalizer); ctrutils.ShouldReturn(result, err) {
+		return result, err
+	}
+	logger.V(1).Info("DatadogGenericResource has the orphan management policy; skipping reconciliation")
+	status := instance.Status.DeepCopy()
+	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeOrphaned, metav1.ConditionTrue, condition.OrphanedReason, condition.OrphanedMessage)
+	if apiequality.Semantic.DeepEqual(&instance.Status, status) {
+		return ctrl.Result{}, nil
+	}
+	instance.Status = *status
+	if err := r.client.Status().Update(ctx, instance); err != nil {
+		if apierrors.IsConflict(err) {
+			logger.Error(err, "unable to update DatadogGenericResource status due to update conflict")
+			return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, nil
+		}
+		logger.Error(err, "unable to update DatadogGenericResource status")
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, nil
 }
 
 func (r *Reconciler) update(ctx context.Context, auth context.Context, handler ResourceHandler, instance *v1alpha1.DatadogGenericResource, sent payload, status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, hash string) error {
@@ -392,6 +432,8 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	status.CurrentHash = hash
 	status.RemoteDefinitionHash = remoteDefinitionHash(instance, result.RemoteDefinitionHash)
+	// Write responses carry no ETag; the next read records one.
+	status.Etag = ""
 
 	event := buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent)
 	r.recordEvent(instance, event)
