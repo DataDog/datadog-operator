@@ -582,7 +582,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
-		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, secretBackendConfigured, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -665,11 +665,11 @@ func configureSecretBackend(opts *options) error {
 }
 
 // newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
-func newGenericResourceSecretResolver(enabled, configured bool, configErr error, access resolver.Access) ddgr.SecretResolver {
+func newGenericResourceSecretResolver(enabled bool, configErr error, access resolver.Access) ddgr.SecretResolver {
 	if !enabled {
 		return nil
 	}
-	return resolver.New(secrets.NewSecretBackend(), configured, configErr, access)
+	return resolver.New(secrets.NewSecretBackend(), configErr, access)
 }
 
 // parseSecretAccess returns the secret reference access rules. Rules read namespaces from
