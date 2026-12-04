@@ -171,30 +171,9 @@ func TestReconcileGenericResource_MonitorForceSyncSkipsUpdateWhileRemoteUnchange
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			api := &fakeMonitorAPI{}
-			server := httptest.NewServer(api)
-			defer server.Close()
-
-			t.Setenv("DD_URL", server.URL)
-			t.Setenv("DD_API_KEY", "DUMMY_API_KEY")
-			t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
-
-			s := scheme.Scheme
-			s.AddKnownTypes(datadoghqv1alpha1.GroupVersion, &datadoghqv1alpha1.DatadogGenericResource{})
-			r := NewReconciler(
-				fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&datadoghqv1alpha1.DatadogGenericResource{}).Build(),
-				config.NewCredentialManager(fake.NewClientBuilder().Build()),
-				s,
-				logf.Log.WithName(t.Name()),
-				record.NewBroadcaster().NewRecorder(scheme.Scheme, corev1.EventSource{Component: t.Name()}),
-			)
+			r, api := newMonitorTestReconciler(t)
 			if tt.secrets {
 				r.secretResolver = &fakeSecretResolver{}
-			}
-			cfg := datadogapi.NewConfiguration()
-			cfg.HTTPClient = server.Client()
-			r.handlers = map[datadoghqv1alpha1.SupportedResourcesType]ResourceHandler{
-				datadoghqv1alpha1.Monitor: &MonitorHandler{client: datadogV1.NewMonitorsApi(datadogapi.NewAPIClient(cfg))},
 			}
 
 			obj := mockGenericResource()
