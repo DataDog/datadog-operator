@@ -26,12 +26,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	byocdefaults "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/defaults"
 	byocimage "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/image"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/remoteoverride"
 	byocresources "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/resources"
 	byocutils "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/utils"
 	byocvalidation "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/validation"
@@ -40,8 +43,9 @@ import (
 const (
 	datadogBYOCClusterFinalizer = "finalizer.datadoghq.com/datadogbyoccluster"
 
-	conditionReconciled = "Reconciled"
-	conditionAvailable  = "Available"
+	conditionReconciled     = "Reconciled"
+	conditionAvailable      = "Available"
+	conditionRemoteOverride = "RemoteOverride"
 
 	reasonInvalidConfiguration = "InvalidConfiguration"
 	reasonConflict             = "Conflict"
@@ -51,6 +55,7 @@ const (
 	reasonReconciled           = "Reconciled"
 	reasonAvailable            = "Available"
 	reasonWorkloadsUnavailable = "WorkloadsUnavailable"
+	reasonOverrideApplied      = "Applied"
 
 	datadogBYOCClusterFieldOwner = "datadog-byoccluster-controller"
 )
@@ -61,6 +66,8 @@ type Reconciler struct {
 	// APIReader reads directly from the API server for decisions that a stale cache must not drive.
 	APIReader client.Reader
 	Scheme    *runtime.Scheme
+	// RemoteOverrides holds overrides published through Remote Config. Nil disables them.
+	RemoteOverrides *remoteoverride.Store
 }
 
 // errWorkerDeleting reports a desired worker that is still being deleted.
@@ -100,16 +107,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.
 	}
 
 	cluster = byocdefaults.Apply(cluster)
+	override, hasOverride := r.applyRemoteOverride(cluster)
 	available, deletingWorkers, failure := r.reconcileResources(ctx, cluster)
 	if failure != nil && apierrors.IsConflict(failure.err) {
 		// An object changed since the cache read it.
 		return ctrl.Result{RequeueAfter: byocutils.ConflictRequeueDelay}, nil
 	}
 	setConditions(cluster, available, deletingWorkers, failure)
+	setRemoteOverrideCondition(cluster, override, hasOverride)
 
 	var err error
 	if failure != nil {
 		err = failure.err
+	}
+	if hasOverride {
+		r.RemoteOverrides.ReportApplied(override, err)
 	}
 	if statusErr := r.Client.Status().Update(ctx, cluster); statusErr != nil {
 		return ctrl.Result{}, errors.Join(err, fmt.Errorf("update DatadogBYOCCluster status: %w", statusErr))
@@ -241,6 +253,44 @@ func (r *Reconciler) deleteObsoleteWorkers(ctx context.Context, reader client.Re
 	return deleting, nil
 }
 
+// applyRemoteOverride applies the Remote Config override for the cluster to the in-memory spec only, so the object
+// in the API server keeps the customer's manifest.
+// The POC does not handle a searcher with autoscaling, whose HPA owns the replica count.
+func (r *Reconciler) applyRemoteOverride(cluster *datadoghqv1alpha1.DatadogBYOCCluster) (remoteoverride.Override, bool) {
+	if r.RemoteOverrides == nil {
+		return remoteoverride.Override{}, false
+	}
+	override, ok := r.RemoteOverrides.Lookup(cluster)
+	if !ok {
+		return override, false
+	}
+	cluster.Spec.Components.Searcher.Replicas = new(override.SearcherReplicas)
+	return override, true
+}
+
+func setRemoteOverrideCondition(cluster *datadoghqv1alpha1.DatadogBYOCCluster, override remoteoverride.Override, hasOverride bool) {
+	if !hasOverride {
+		meta.RemoveStatusCondition(&cluster.Status.Conditions, conditionRemoteOverride)
+		return
+	}
+	setCondition(cluster, conditionRemoteOverride, metav1.ConditionTrue, reasonOverrideApplied,
+		fmt.Sprintf("Remote Config sets the searcher replicas to %d", override.SearcherReplicas))
+}
+
+// enqueueAllClusters requeues every DatadogBYOCCluster, since an override change names its target by cluster ID.
+func (r *Reconciler) enqueueAllClusters(ctx context.Context, _ client.Object) []reconcile.Request {
+	clusters := &datadoghqv1alpha1.DatadogBYOCClusterList{}
+	if err := r.Client.List(ctx, clusters); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "List DatadogBYOCClusters for a Remote Config override change")
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(clusters.Items))
+	for i := range clusters.Items {
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&clusters.Items[i])})
+	}
+	return requests
+}
+
 // applyFailure reports a failure to apply object, distinguishing objects with a managed name that are not controlled.
 func applyFailure(object client.Object, err error) *reconcileFailure {
 	reason := reasonApplyFailed
@@ -357,7 +407,7 @@ func deploymentStatus(deployment *appsv1.Deployment) (*datadoghqv1alpha1.Datadog
 
 // SetupWithManager creates the DatadogBYOCCluster controller and its owned-resource watches.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		// Status updates do not bump the generation, so this skips requeues caused by the controller's own status writes.
 		// Worker and workload status changes drive availability, and the other owned resources do not bump the generation on
 		// changes, so their watches stay unfiltered. HPA and PDB status is not read, so only changes to their spec, labels, or
@@ -370,6 +420,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&appsv1.StatefulSet{}).
 		Owns(&autoscalingv2.HorizontalPodAutoscaler{}, builder.WithPredicates(predicate.Or(predicate.LabelChangedPredicate{}, predicate.AnnotationChangedPredicate{}, byocutils.HorizontalPodAutoscalerSpecChanged))).
-		Owns(&policyv1.PodDisruptionBudget{}, builder.WithPredicates(predicate.Or(predicate.LabelChangedPredicate{}, predicate.AnnotationChangedPredicate{}, predicate.GenerationChangedPredicate{}))).
-		Complete(r)
+		Owns(&policyv1.PodDisruptionBudget{}, builder.WithPredicates(predicate.Or(predicate.LabelChangedPredicate{}, predicate.AnnotationChangedPredicate{}, predicate.GenerationChangedPredicate{})))
+	if r.RemoteOverrides != nil {
+		b = b.WatchesRawSource(source.Channel(r.RemoteOverrides.Events(), handler.EnqueueRequestsFromMapFunc(r.enqueueAllClusters)))
+	}
+	return b.Complete(r)
 }
