@@ -32,6 +32,7 @@ import (
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/remoteoverride"
 	"github.com/DataDog/datadog-operator/internal/controller/testutils"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -45,6 +46,8 @@ var (
 	k8sClient client.Client
 	testEnv   *envtest.Environment
 	mgrCancel context.CancelFunc
+	// byocRemoteOverrides lets tests publish Remote Config overrides to the DatadogBYOCCluster controller.
+	byocRemoteOverrides = remoteoverride.NewStore()
 )
 
 func TestAPIs(t *testing.T) {
@@ -111,6 +114,7 @@ var _ = BeforeSuite(func(ctx context.Context) {
 		DatadogMonitorEnabled:      true,
 		DatadogAgentProfileEnabled: true,
 		DatadogBYOCClusterEnabled:  true,
+		BYOCRemoteOverrides:        byocRemoteOverrides,
 		V2APIEnabled:               true,
 		UntaintControllerEnabled:   true,
 	}

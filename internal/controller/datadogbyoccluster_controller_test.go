@@ -12,8 +12,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/DataDog/datadog-agent/pkg/remoteconfig/state"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	. "github.com/onsi/ginkgo/v2"
@@ -27,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -35,6 +38,7 @@ import (
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster"
+	byocresources "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/resources"
 )
 
 const (
@@ -787,6 +791,51 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 		})
 	})
 
+	Context("when Remote Config overrides the searcher replicas", func() {
+		var statuses *byocApplyStatuses
+
+		BeforeEach(func() {
+			statuses = &byocApplyStatuses{byPath: map[string]state.ApplyStatus{}}
+			cluster.Spec.Components.Searcher = &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
+				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{Replicas: ptr.To[int32](2)},
+			}
+			createKubernetesObject(k8sClient, cluster)
+		})
+
+		AfterEach(func() {
+			byocRemoteOverrides.HandleUpdate(map[string]state.RawConfig{}, statuses.record)
+			deleteKubernetesObject(k8sClient, cluster)
+		})
+
+		It("scales the searcher without changing the cluster spec, and reverts once the override is withdrawn", func() {
+			Eventually(func(g Gomega) {
+				g.Expect(byocSearcherReplicas(g, cluster)).To(Equal(int32(2)))
+			}, timeout, interval).Should(Succeed())
+
+			byocRemoteOverrides.HandleUpdate(map[string]state.RawConfig{
+				byocOverridePath: byocSearcherReplicasOverride(cluster, 5),
+			}, statuses.record)
+
+			Eventually(func(g Gomega) {
+				g.Expect(byocSearcherReplicas(g, cluster)).To(Equal(int32(5)))
+				current := &datadoghqv1alpha1.DatadogBYOCCluster{}
+				g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(cluster), current)).To(Succeed())
+				g.Expect(current.Spec.Components.Searcher.Replicas).To(Equal(ptr.To[int32](2)))
+				g.Expect(meta.IsStatusConditionTrue(current.Status.Conditions, "RemoteOverride")).To(BeTrue())
+				g.Expect(statuses.get(byocOverridePath)).To(Equal(state.ApplyStatus{State: state.ApplyStateAcknowledged}))
+			}, timeout, interval).Should(Succeed())
+
+			byocRemoteOverrides.HandleUpdate(map[string]state.RawConfig{}, statuses.record)
+
+			Eventually(func(g Gomega) {
+				g.Expect(byocSearcherReplicas(g, cluster)).To(Equal(int32(2)))
+				current := &datadoghqv1alpha1.DatadogBYOCCluster{}
+				g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(cluster), current)).To(Succeed())
+				g.Expect(meta.FindStatusCondition(current.Status.Conditions, "RemoteOverride")).To(BeNil())
+			}, timeout, interval).Should(Succeed())
+		})
+	})
+
 	Context("when the configuration is invalid", func() {
 		BeforeEach(func() {
 			cluster.Spec.Provider.AWS = nil
@@ -811,6 +860,38 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 		})
 	})
 })
+
+const byocOverridePath = "datadog/2/TESTING2/cloudprem-searcher-replicas-test/config"
+
+// byocApplyStatuses records the apply statuses the controller reports to Remote Config.
+type byocApplyStatuses struct {
+	mu     sync.Mutex
+	byPath map[string]state.ApplyStatus
+}
+
+func (s *byocApplyStatuses) record(path string, status state.ApplyStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byPath[path] = status
+}
+
+func (s *byocApplyStatuses) get(path string) state.ApplyStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.byPath[path]
+}
+
+func byocSearcherReplicasOverride(cluster *datadoghqv1alpha1.DatadogBYOCCluster, replicas int32) state.RawConfig {
+	return state.RawConfig{Config: fmt.Appendf(nil, `{"type":"cloudprem.searcher_replicas:%s-%s","count":%d}`, cluster.Namespace, cluster.Name, replicas)}
+}
+
+func byocSearcherReplicas(g Gomega, cluster *datadoghqv1alpha1.DatadogBYOCCluster) int32 {
+	searcher := &appsv1.StatefulSet{}
+	key := types.NamespacedName{Namespace: cluster.Namespace, Name: byocresources.ComponentResourceName(cluster.Name, byocresources.SearcherComponentName)}
+	g.Expect(k8sClient.Get(context.Background(), key, searcher)).To(Succeed())
+	g.Expect(searcher.Spec.Replicas).NotTo(BeNil())
+	return *searcher.Spec.Replicas
+}
 
 func byocTestPipeline() *datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec {
 	return &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
