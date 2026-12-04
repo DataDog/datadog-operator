@@ -138,6 +138,16 @@ const (
 
 	SystemProbeSocketVolumeName = "sysprobe-socket-dir"
 	SystemProbeSocketVolumePath = "/var/run/sysprobe"
+	// SystemProbeLifetimeLockPath is the file system-probe holds an exclusive
+	// flock on for its whole lifetime when ordered shutdown is enabled. It lives
+	// in the shared sysprobe-socket-dir emptyDir so other containers can wait on it.
+	SystemProbeLifetimeLockPath = SystemProbeSocketVolumePath + "/.running.lock"
+	// NodeAgentExtendedTerminationGracePeriodSeconds is the node Agent pod's
+	// grace period when the private action runner is split out or ordered
+	// shutdown is enabled.
+	NodeAgentExtendedTerminationGracePeriodSeconds int64 = 190
+	// SystemProbeConfigFilePath is where the system-probe configuration is mounted.
+	SystemProbeConfigFilePath = "/etc/datadog-agent/system-probe.yaml"
 
 	DebugfsVolumeName = "debugfs"
 	// same path on host and container
