@@ -269,18 +269,18 @@ func clusterAgentDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAg
 
 	// Service account. The bundle-managed account is bound below but not created here.
 	if !openshift.IsBundleManagedServiceAccount(provider, serviceAccountName) {
-		if err := manager.RBACManager().AddServiceAccountByComponent(ddaMeta.GetNamespace(), serviceAccountName, string(v2alpha1.ClusterAgentComponentName)); err != nil {
+		if err := manager.RBACManager().AddServiceAccountByComponent(v2alpha1.ClusterAgentComponentName, ddaMeta.GetNamespace(), serviceAccountName); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
 	// Role Creation
-	if err := manager.RBACManager().AddPolicyRulesByComponent(ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, clusteragent.GetDefaultClusterAgentRolePolicyRules(ddaMeta), string(v2alpha1.ClusterAgentComponentName)); err != nil {
+	if err := manager.RBACManager().AddPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, clusteragent.GetDefaultClusterAgentRolePolicyRules(ddaMeta)); err != nil {
 		errs = append(errs, err)
 	}
 
 	// ClusterRole creation
-	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, clusteragent.GetDefaultClusterAgentClusterRolePolicyRules(ddaMeta), string(v2alpha1.ClusterAgentComponentName)); err != nil {
+	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, clusteragent.GetDefaultClusterAgentClusterRolePolicyRules(ddaMeta)); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -309,13 +309,13 @@ func nodeAgentDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 
 	// Service account. The bundle-managed account is bound below but not created here.
 	if !openshift.IsBundleManagedServiceAccount(ddaMeta.GetAnnotations()[kubernetes.ProviderAnnotationKey], serviceAccountName) {
-		if err := manager.RBACManager().AddServiceAccountByComponent(ddaMeta.GetNamespace(), serviceAccountName, string(v2alpha1.NodeAgentComponentName)); err != nil {
+		if err := manager.RBACManager().AddServiceAccountByComponent(v2alpha1.NodeAgentComponentName, ddaMeta.GetNamespace(), serviceAccountName); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
 	// ClusterRole creation
-	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, agent.GetDefaultAgentClusterRolePolicyRules(disableNonResourceRules(ddaSpec), useFineGrainedAuthorization, kubeletUseAPIServer), string(v2alpha1.NodeAgentComponentName)); err != nil {
+	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.NodeAgentComponentName, ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, agent.GetDefaultAgentClusterRolePolicyRules(disableNonResourceRules(ddaSpec), useFineGrainedAuthorization, kubeletUseAPIServer)); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -328,12 +328,12 @@ func clusterChecksRunnerDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.Da
 	rbacResourcesName := clusterchecksrunner.GetCCRRbacResourcesName(ddaMeta)
 
 	// Service account
-	if err := manager.RBACManager().AddServiceAccountByComponent(ddaMeta.GetNamespace(), serviceAccountName, string(v2alpha1.ClusterChecksRunnerComponentName)); err != nil {
+	if err := manager.RBACManager().AddServiceAccountByComponent(v2alpha1.ClusterChecksRunnerComponentName, ddaMeta.GetNamespace(), serviceAccountName); err != nil {
 		errs = append(errs, err)
 	}
 
 	// ClusterRole creation
-	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, clusterchecksrunner.GetDefaultClusterChecksRunnerClusterRolePolicyRules(ddaMeta, disableNonResourceRules(ddaSpec)), string(v2alpha1.ClusterChecksRunnerComponentName)); err != nil {
+	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterChecksRunnerComponentName, ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, clusterchecksrunner.GetDefaultClusterChecksRunnerClusterRolePolicyRules(ddaMeta, disableNonResourceRules(ddaSpec))); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -346,12 +346,12 @@ func otelAgentGatewayDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.Datad
 	rbacResourcesName := otelagentgateway.GetOtelAgentGatewayRbacResourcesName(ddaMeta)
 
 	// Service account
-	if err := manager.RBACManager().AddServiceAccountByComponent(ddaMeta.GetNamespace(), serviceAccountName, string(v2alpha1.OtelAgentGatewayComponentName)); err != nil {
+	if err := manager.RBACManager().AddServiceAccountByComponent(v2alpha1.OtelAgentGatewayComponentName, ddaMeta.GetNamespace(), serviceAccountName); err != nil {
 		errs = append(errs, err)
 	}
 
 	// ClusterRole creation
-	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, otelagentgateway.GetDefaultOtelAgentGatewayClusterRolePolicyRules(ddaMeta, disableNonResourceRules(ddaSpec)), string(v2alpha1.OtelAgentGatewayComponentName)); err != nil {
+	if err := manager.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.OtelAgentGatewayComponentName, ddaMeta.GetNamespace(), rbacResourcesName, serviceAccountName, otelagentgateway.GetDefaultOtelAgentGatewayClusterRolePolicyRules(ddaMeta, disableNonResourceRules(ddaSpec))); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -417,7 +417,7 @@ func addSecretBackendDependencies(logger logr.Logger, ddaMeta metav1.Object, dda
 
 			roleName := fmt.Sprintf("%s-%s-%s", agentNs, agentName, rbacSuffix)
 
-			if err := manager.RBACManager().AddClusterPolicyRulesByComponent(agentNs, roleName, componentSaName, secretBackendGlobalRBACPolicyRules, string(component)); err != nil {
+			if err := manager.RBACManager().AddClusterPolicyRulesByComponent(component, agentNs, roleName, componentSaName, secretBackendGlobalRBACPolicyRules); err != nil {
 				logger.Error(err, "Error adding cluster-wide secrets RBAC policy")
 			}
 		}
@@ -435,7 +435,7 @@ func addSecretBackendDependencies(logger logr.Logger, ddaMeta metav1.Object, dda
 						Verbs:         []string{rbac.GetVerb},
 					},
 				}
-				if err := manager.RBACManager().AddPolicyRulesByComponent(secretNs, roleName, componentSaName, policyRule, string(component), agentNs); err != nil {
+				if err := manager.RBACManager().AddPolicyRulesByComponent(component, secretNs, roleName, componentSaName, policyRule, agentNs); err != nil {
 					logger.Error(err, "Error adding secrets RBAC policy")
 				}
 			}
@@ -454,11 +454,11 @@ func resourcesAsTagsDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.Datado
 
 	if len(global.KubernetesResourcesLabelsAsTags) > 0 || len(global.KubernetesResourcesAnnotationsAsTags) > 0 {
 		if err := manager.RBACManager().AddClusterPolicyRulesByComponent(
+			v2alpha1.ClusterAgentComponentName,
 			ddaMeta.GetNamespace(),
 			clusteragent.GetResourceMetadataAsTagsClusterRoleName(ddaMeta),
 			constants.GetClusterAgentServiceAccount(ddaMeta.GetName(), ddaSpec),
 			clusteragent.GetKubernetesResourceMetadataAsTagsPolicyRules(global.KubernetesResourcesLabelsAsTags, global.KubernetesResourcesAnnotationsAsTags),
-			string(v2alpha1.ClusterAgentComponentName),
 		); err != nil {
 			return err
 		}

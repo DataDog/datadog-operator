@@ -187,7 +187,7 @@ func (f *cspmFeature) ManageDependencies(managers feature.ResourceManagers) erro
 	// Manage RBAC
 	rbacName := getRBACResourceName(f.owner)
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(), string(v2alpha1.ClusterAgentComponentName))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules())
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

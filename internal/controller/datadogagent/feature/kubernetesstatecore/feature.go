@@ -276,7 +276,7 @@ func (f *ksmFeature) ManageDependencies(managers feature.ResourceManagers) error
 	// Manage RBAC permission
 	rbacName := GetKubeStateMetricsRBACResourceName(f.owner, f.rbacSuffix)
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(collectorOpts), string(f.rbacComponent))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.rbacComponent, f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(collectorOpts))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

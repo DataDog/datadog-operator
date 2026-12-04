@@ -128,7 +128,7 @@ func (f *kubernetesActionsFeature) Configure(dda metav1.Object, ddaSpec *v2alpha
 
 func (f *kubernetesActionsFeature) ManageDependencies(managers feature.ResourceManagers) error {
 	rbacName := getRBACResourceName(f.owner, f.rbacSuffix)
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, kubernetesActionsRBACPolicyRules, string(v2alpha1.ClusterAgentComponentName))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, f.owner.GetNamespace(), rbacName, f.serviceAccountName, kubernetesActionsRBACPolicyRules)
 }
 
 func (f *kubernetesActionsFeature) ManageClusterAgent(managers feature.PodTemplateManagers) error {

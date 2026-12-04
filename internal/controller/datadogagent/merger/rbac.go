@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/errors"
 
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
@@ -21,27 +22,27 @@ import (
 
 // RBACManager use to manage RBAC resources.
 type RBACManager interface {
-	AddServiceAccountByComponent(namespace, name, component string) error
-	AddServiceAccountAnnotations(namespace, name string, annotations map[string]string) error
-	AddPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string, saNamespace ...string) error
-	AddClusterPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string) error
+	AddServiceAccountByComponent(component v2alpha1.ComponentName, namespace, name string) error
+	AddServiceAccountAnnotations(namespace string, name string, annotations map[string]string) error
+	AddPolicyRulesByComponent(component v2alpha1.ComponentName, namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, saNamespace ...string) error
+	AddClusterPolicyRulesByComponent(component v2alpha1.ComponentName, namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error
 	// AddExternalClusterPolicyRules adds PolicyRules to a ClusterRole and ClusterRoleBinding
 	// for a non-Datadog ServiceAccount (for example, kube-system/horizontal-pod-autoscaler).
 	// Resources added through this method are not associated with a Datadog component and are
 	// therefore not affected by component createRbac overrides.
 	AddExternalClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error
-	AddClusterRoleBindingByComponent(namespace string, name string, saName string, roleRef rbacv1.RoleRef, component string) error
-	DeleteRBACByComponent(component string) error
+	AddClusterRoleBindingByComponent(component v2alpha1.ComponentName, namespace string, name string, saName string, roleRef rbacv1.RoleRef) error
+	DeleteRBACByComponent(component v2alpha1.ComponentName) error
 }
 
 // NewRBACManager return new RBACManager instance
 func NewRBACManager(store store.StoreClient) RBACManager {
 	manager := &rbacManagerImpl{
 		store:                        store,
-		serviceAccountComponents:     make(map[types.NamespacedName]map[string]struct{}),
-		roleComponents:               make(map[types.NamespacedName]map[string]map[saSubject]struct{}),
-		clusterRoleComponents:        make(map[string]map[string]map[saSubject]struct{}),
-		clusterRoleBindingComponents: make(map[string]map[string]map[saSubject]struct{}),
+		serviceAccountComponents:     make(map[types.NamespacedName]map[v2alpha1.ComponentName]struct{}),
+		roleComponents:               make(map[types.NamespacedName]map[v2alpha1.ComponentName]map[saSubject]struct{}),
+		clusterRoleComponents:        make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}),
+		clusterRoleBindingComponents: make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}),
 	}
 	return manager
 }
@@ -55,15 +56,15 @@ type saSubject struct {
 type rbacManagerImpl struct {
 	store store.StoreClient
 
-	serviceAccountComponents     map[types.NamespacedName]map[string]struct{}
-	roleComponents               map[types.NamespacedName]map[string]map[saSubject]struct{}
-	clusterRoleComponents        map[string]map[string]map[saSubject]struct{}
-	clusterRoleBindingComponents map[string]map[string]map[saSubject]struct{}
+	serviceAccountComponents     map[types.NamespacedName]map[v2alpha1.ComponentName]struct{}
+	roleComponents               map[types.NamespacedName]map[v2alpha1.ComponentName]map[saSubject]struct{}
+	clusterRoleComponents        map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}
+	clusterRoleBindingComponents map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}
 }
 
-func recordComponentSubject[K comparable](m map[K]map[string]map[saSubject]struct{}, key K, component string, subject saSubject) {
+func recordComponentSubject[K comparable](m map[K]map[v2alpha1.ComponentName]map[saSubject]struct{}, key K, component v2alpha1.ComponentName, subject saSubject) {
 	if m[key] == nil {
-		m[key] = make(map[string]map[saSubject]struct{})
+		m[key] = make(map[v2alpha1.ComponentName]map[saSubject]struct{})
 	}
 	if m[key][component] == nil {
 		m[key][component] = make(map[saSubject]struct{})
@@ -73,7 +74,7 @@ func recordComponentSubject[K comparable](m map[K]map[string]map[saSubject]struc
 
 // subjectsToRemove returns the subjects previously registered by a removed component
 // that are no longer referenced by any remaining component.
-func subjectsToRemove(removed map[saSubject]struct{}, remaining map[string]map[saSubject]struct{}) map[saSubject]struct{} {
+func subjectsToRemove(removed map[saSubject]struct{}, remaining map[v2alpha1.ComponentName]map[saSubject]struct{}) map[saSubject]struct{} {
 	toRemove := make(map[saSubject]struct{})
 	for sub := range removed {
 		stillUsed := false
@@ -104,8 +105,8 @@ func filterSubjects(subjects []rbacv1.Subject, toRemove map[saSubject]struct{}) 
 }
 
 func deleteComponentResource[K comparable](
-	m map[K]map[string]map[saSubject]struct{},
-	component string,
+	m map[K]map[v2alpha1.ComponentName]map[saSubject]struct{},
+	component v2alpha1.ComponentName,
 	deleteAll func(K) error,
 	trimSubjects func(K, map[saSubject]struct{}) error,
 ) error {
@@ -128,7 +129,7 @@ func deleteComponentResource[K comparable](
 
 // DeleteRBACByComponent deletes or trims all RBAC resources (ServiceAccounts, Roles,
 // ClusterRoles, and ClusterRoleBindings) associated with a component.
-func (m *rbacManagerImpl) DeleteRBACByComponent(component string) error {
+func (m *rbacManagerImpl) DeleteRBACByComponent(component v2alpha1.ComponentName) error {
 	return errors.NewAggregate([]error{
 		m.deleteServiceAccountByComponent(component),
 		m.deleteRoleByComponent(component),
@@ -149,16 +150,16 @@ func (m *rbacManagerImpl) addServiceAccount(namespace string, name string) error
 }
 
 // AddServiceAccountByComponent is used to create a ServiceAccount and associate it with a component
-func (m *rbacManagerImpl) AddServiceAccountByComponent(namespace, name, component string) error {
+func (m *rbacManagerImpl) AddServiceAccountByComponent(component v2alpha1.ComponentName, namespace, name string) error {
 	if err := m.addServiceAccount(namespace, name); err != nil {
 		return err
 	}
 	if m.serviceAccountComponents == nil {
-		m.serviceAccountComponents = make(map[types.NamespacedName]map[string]struct{})
+		m.serviceAccountComponents = make(map[types.NamespacedName]map[v2alpha1.ComponentName]struct{})
 	}
 	key := types.NamespacedName{Namespace: namespace, Name: name}
 	if m.serviceAccountComponents[key] == nil {
-		m.serviceAccountComponents[key] = make(map[string]struct{})
+		m.serviceAccountComponents[key] = make(map[v2alpha1.ComponentName]struct{})
 	}
 	m.serviceAccountComponents[key][component] = struct{}{}
 	return nil
@@ -173,7 +174,7 @@ func (m *rbacManagerImpl) deleteServiceAccount(namespace string, name string) er
 	return nil
 }
 
-func (m *rbacManagerImpl) deleteServiceAccountByComponent(component string) error {
+func (m *rbacManagerImpl) deleteServiceAccountByComponent(component v2alpha1.ComponentName) error {
 	var errs []error
 	for key, comps := range m.serviceAccountComponents {
 		if _, ok := comps[component]; !ok {
@@ -232,7 +233,7 @@ func (m *rbacManagerImpl) addPolicyRules(namespace string, roleName string, saNa
 
 // AddPolicyRulesByComponent is used to add PolicyRules to a Role, create a RoleBinding, and associate them with a component.
 // Note: when multiple components share the same Role name, rules are merged onto the shared Role and are assumed identical across sharing components.
-func (m *rbacManagerImpl) AddPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string, saNamespace ...string) error {
+func (m *rbacManagerImpl) AddPolicyRulesByComponent(component v2alpha1.ComponentName, namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, saNamespace ...string) error {
 	if err := m.addPolicyRules(namespace, roleName, saName, policies, saNamespace...); err != nil {
 		return err
 	}
@@ -241,7 +242,7 @@ func (m *rbacManagerImpl) AddPolicyRulesByComponent(namespace string, roleName s
 		targetSaNamespace = saNamespace[0]
 	}
 	if m.roleComponents == nil {
-		m.roleComponents = make(map[types.NamespacedName]map[string]map[saSubject]struct{})
+		m.roleComponents = make(map[types.NamespacedName]map[v2alpha1.ComponentName]map[saSubject]struct{})
 	}
 	recordComponentSubject(m.roleComponents, types.NamespacedName{Namespace: namespace, Name: roleName}, component, saSubject{namespace: targetSaNamespace, name: saName})
 	return nil
@@ -276,7 +277,7 @@ func (m *rbacManagerImpl) removeRoleBindingSubjects(roleNamespace, roleName stri
 	return m.store.AddOrUpdate(kubernetes.RoleBindingKind, roleBinding)
 }
 
-func (m *rbacManagerImpl) deleteRoleByComponent(component string) error {
+func (m *rbacManagerImpl) deleteRoleByComponent(component v2alpha1.ComponentName) error {
 	return deleteComponentResource(
 		m.roleComponents,
 		component,
@@ -318,12 +319,12 @@ func (m *rbacManagerImpl) AddExternalClusterPolicyRules(namespace string, roleNa
 
 // AddClusterPolicyRulesByComponent is used to add PolicyRules to a ClusterRole, create a ClusterRoleBinding, and associate them with a component.
 // Note: when multiple components share the same ClusterRole name, rules are merged onto the shared ClusterRole and are assumed identical across sharing components.
-func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string) error {
+func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(component v2alpha1.ComponentName, namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error {
 	if err := m.addClusterPolicyRules(namespace, roleName, saName, policies); err != nil {
 		return err
 	}
 	if m.clusterRoleComponents == nil {
-		m.clusterRoleComponents = make(map[string]map[string]map[saSubject]struct{})
+		m.clusterRoleComponents = make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{})
 	}
 	recordComponentSubject(m.clusterRoleComponents, roleName, component, saSubject{namespace: namespace, name: saName})
 	return nil
@@ -368,7 +369,7 @@ func (m *rbacManagerImpl) removeClusterRoleBindingSubjects(roleName string, toRe
 	return m.store.AddOrUpdate(kubernetes.ClusterRoleBindingKind, clusterRoleBinding)
 }
 
-func (m *rbacManagerImpl) deleteClusterRoleByComponent(component string) error {
+func (m *rbacManagerImpl) deleteClusterRoleByComponent(component v2alpha1.ComponentName) error {
 	return deleteComponentResource(
 		m.clusterRoleComponents,
 		component,
@@ -439,18 +440,18 @@ func (m *rbacManagerImpl) addClusterRoleBinding(namespace string, roleName strin
 
 // AddClusterRoleBindingByComponent is used to create a standalone ClusterRoleBinding and associate it with a component.
 // roleName must be distinct from any ClusterRole name registered via AddClusterPolicyRulesByComponent.
-func (m *rbacManagerImpl) AddClusterRoleBindingByComponent(namespace string, roleName string, saName string, roleRef rbacv1.RoleRef, component string) error {
+func (m *rbacManagerImpl) AddClusterRoleBindingByComponent(component v2alpha1.ComponentName, namespace string, roleName string, saName string, roleRef rbacv1.RoleRef) error {
 	if err := m.addClusterRoleBinding(namespace, roleName, saName, roleRef); err != nil {
 		return err
 	}
 	if m.clusterRoleBindingComponents == nil {
-		m.clusterRoleBindingComponents = make(map[string]map[string]map[saSubject]struct{})
+		m.clusterRoleBindingComponents = make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{})
 	}
 	recordComponentSubject(m.clusterRoleBindingComponents, roleName, component, saSubject{namespace: namespace, name: saName})
 	return nil
 }
 
-func (m *rbacManagerImpl) deleteClusterRoleBindingByComponent(component string) error {
+func (m *rbacManagerImpl) deleteClusterRoleBindingByComponent(component v2alpha1.ComponentName) error {
 	return deleteComponentResource(
 		m.clusterRoleBindingComponents,
 		component,

@@ -161,7 +161,7 @@ func (f *appsecFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAg
 // to be able to do cleanup
 func (f *appsecFeature) ManageDependencies(managers feature.ResourceManagers) error {
 	rbacName := getAppsecRBACResourceName(f.owner, f.rbacSuffix)
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(), string(v2alpha1.ClusterAgentComponentName))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules())
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

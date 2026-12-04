@@ -88,7 +88,7 @@ func (c *ClusterAgentComponent) ForceDeleteComponent(ddai *v1alpha1.DatadogAgent
 func (c *ClusterAgentComponent) CleanupDependencies(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, resourcesManager feature.ResourceManagers) (reconcile.Result, error) {
 	// Delete associated RBACs as well
 	ctrl.LoggerFrom(ctx).Info("Deleting Cluster Agent RBACs")
-	if err := resourcesManager.RBACManager().DeleteRBACByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName)); err != nil {
+	if err := resourcesManager.RBACManager().DeleteRBACByComponent(datadoghqv2alpha1.ClusterAgentComponentName); err != nil {
 		return reconcile.Result{}, err
 	}
 	return reconcile.Result{}, nil
