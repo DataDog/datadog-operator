@@ -427,6 +427,18 @@ func (o *otelCollectorFeature) ManageNodeAgent(managers feature.PodTemplateManag
 		Value: "false",
 	})
 
+	// The node name, for the OpenTelemetry Collector components that only watch the objects of their node, such as
+	// the k8s_attributes processor (filter.node_from_env_var: K8S_NODE_NAME), as the OpenTelemetry Helm charts provide
+	// it. A K8S_NODE_NAME in spec.override.nodeAgent.containers.otel-agent.env replaces it.
+	managers.EnvVar().AddEnvVarToContainers([]apicommon.AgentContainerName{apicommon.OtelAgent}, &corev1.EnvVar{
+		Name: K8sNodeName,
+		ValueFrom: &corev1.EnvVarSource{
+			FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: common.FieldPathSpecNodeName,
+			},
+		},
+	})
+
 	return nil
 }
 
