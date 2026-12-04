@@ -84,7 +84,7 @@ func (r *Resolver) ResolveJSON(namespace, jsonSpec string) (Result, error) {
 		return unchanged, nil
 	}
 	if r.configErr != nil {
-		return Result{}, unresolved(r.configErr, "invalid secret backend configuration")
+		return Result{}, unresolved(r.configErr, "invalid secret configuration")
 	}
 	// Sending references as literal text would overwrite working values in Datadog.
 	if r.backend == nil {

@@ -345,5 +345,5 @@ func TestResolveJSONInvalidConfigWithoutBackend(t *testing.T) {
 	r := New(nil, errors.New("SENSITIVE configuration error"))
 	_, err := r.ResolveJSON(`{"v":"ENC[prod/password]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: invalid secret backend configuration")
+	assert.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
 }

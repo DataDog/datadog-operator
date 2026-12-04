@@ -408,7 +408,11 @@ func run(opts *options) error {
 	}
 	secretAccess, secretAccessErr := parseSecretAccess(opts)
 	if secretAccessErr != nil {
-		setupLog.Error(secretAccessErr, "Invalid secret access options; resource secret references will fail")
+		msg := "Invalid secret access options"
+		if opts.datadogGenericResourceEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretAccessErr, msg)
 	}
 
 	renewDeadline := opts.leaderElectionLeaseDuration / 2
