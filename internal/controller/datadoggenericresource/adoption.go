@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -104,6 +105,11 @@ func validateSpecID(resourceType v1alpha1.SupportedResourcesType, id string) (st
 	if !pattern.MatchString(id) {
 		return reasonAdoptionInvalidID, fmt.Errorf("%w %q: a %s ID must be %s", errInvalidIDValue, id, resourceType, format)
 	}
+	if resourceType == v1alpha1.Monitor || resourceType == v1alpha1.Notebook {
+		if _, err := strconv.ParseInt(id, 10, 64); err != nil {
+			return reasonAdoptionInvalidID, fmt.Errorf("%w %q: a %s ID must be %s", errInvalidIDValue, id, resourceType, format)
+		}
+	}
 	return "", nil
 }
 
@@ -173,13 +179,13 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 		}
 		return fmt.Errorf("%w: %w", errPreCreateRead, err)
 	}
-	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || latest.Status.Id != "" || latest.Spec.ID != id {
+	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || latest.Status.Id != "" || latest.Spec.ID != id || latest.Spec.Type != instance.Spec.Type || v1alpha1.IsOrphaned(latest) {
 		logger.Info("Skipping adoption because DatadogGenericResource changed; requeuing")
 		return errCreateSkipped
 	}
 
 	if owner, err := r.conflictingOwner(ctx, instance); err != nil {
-		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionConflict, err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionGetError, err)
 		return err
 	} else if owner != "" {
 		err := fmt.Errorf("can't adopt %s %s: %s", instance.Spec.Type, id, owner)
@@ -189,6 +195,7 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 
 	probe := instance.DeepCopy()
 	probe.Status.Id = id
+	probe.Status.Etag = ""
 	get := handler.getResource
 	if g, ok := handler.(adoptionGetter); ok {
 		get = g.getResourceToAdopt
@@ -210,6 +217,7 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 	status.Id = id
 	status.CurrentHash = ""
 	status.RemoteDefinitionHash = ""
+	status.Etag = ""
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeAdopted, metav1.ConditionTrue, adoptedReason, fmt.Sprintf("Adopted existing %s %s", instance.Spec.Type, id))
 	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
@@ -256,12 +264,20 @@ func adoptsFirst(a, b *v1alpha1.DatadogGenericResource) bool {
 	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
 		return a.CreationTimestamp.Before(&b.CreationTimestamp)
 	}
-	return a.Namespace+"/"+a.Name < b.Namespace+"/"+b.Name
+	if a.Namespace != b.Namespace {
+		return a.Namespace < b.Namespace
+	}
+	return a.Name < b.Name
 }
 
 // setAdoptedResourceNotFound reports that the resource identified by spec.id
-// no longer exists in Datadog.
+// no longer exists in Datadog. Clearing LastForceSyncTime ensures that
+// removing spec.id triggers recreation on the very next reconcile even when
+// the 404 was observed during an update while a force sync wasn't due yet.
 func setAdoptedResourceNotFound(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, instance *v1alpha1.DatadogGenericResource, err error) {
+	status.LastForceSyncTime = nil
+	status.RemoteDefinitionHash = ""
+	status.Etag = ""
 	err = fmt.Errorf("%s %s no longer exists in Datadog and is not recreated while spec.id is set; restore it, or remove spec.id to let the Operator create a new one: %w", instance.Spec.Type, instance.Spec.ID, err)
 	updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptedResourceNotFound, err)
 }
