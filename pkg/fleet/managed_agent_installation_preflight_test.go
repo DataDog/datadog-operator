@@ -100,6 +100,24 @@ func TestManagedAgentInstallationPreflightDetectsExistingInstallations(t *testin
 	}
 }
 
+func TestManagedAgentInstallationPreflightIgnoresDatadogCSIDriverDaemonSet(t *testing.T) {
+	csiDaemonSet := &appsv1.DaemonSet{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "datadog-csi-driver-node-server",
+			Namespace: "datadog",
+			Labels:    map[string]string{"app": "datadog-csi-driver-node-server"},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "datadoghq.com/v1alpha1",
+				Kind:       "DatadogCSIDriver",
+				Name:       "datadog-csi-driver",
+			}},
+		},
+	}
+
+	daemon, _, _ := testManagedAgentInstallationDaemon(nil, csiDaemonSet)
+	require.NoError(t, daemon.validateNoForeignDatadogInstallation(context.Background()))
+}
+
 func TestManagedAgentInstallationPreflightDoesNotMatchWebhookConfigurationNameAlone(t *testing.T) {
 	mutatingWebhook := &admissionregistrationv1.MutatingWebhookConfiguration{
 		ObjectMeta: metav1.ObjectMeta{Name: "datadog-webhook"},

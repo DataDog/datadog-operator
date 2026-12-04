@@ -182,9 +182,21 @@ func ownedByManagedAgent(resource metav1.Object, targetName string) bool {
 }
 
 func isDatadogAgentDaemonSet(workload *appsv1.DaemonSet) bool {
+	if ownedByDatadogCSIDriver(workload) {
+		return false
+	}
 	return hasDatadogWorkloadMetadata(workload.Labels, "agent") ||
 		hasDatadogWorkloadMetadata(workload.Spec.Template.Labels, "agent") ||
 		hasDatadogAgentContainerSignal(workload.Spec.Template.Spec.Containers)
+}
+
+func ownedByDatadogCSIDriver(resource metav1.Object) bool {
+	for _, owner := range resource.GetOwnerReferences() {
+		if owner.Kind == "DatadogCSIDriver" && strings.HasPrefix(owner.APIVersion, "datadoghq.com/") {
+			return true
+		}
+	}
+	return false
 }
 
 func isDatadogClusterAgentDeployment(workload *appsv1.Deployment) bool {
