@@ -105,13 +105,14 @@ type ComponentReconciler interface {
 
 // ReconcileComponentParams bundles common parameters needed by all components
 type ReconcileComponentParams struct {
-	DDAI               *v1alpha1.DatadogAgentInternal
-	RequiredComponents feature.RequiredComponents
-	Features           []feature.Feature
-	ResourceManagers   feature.ResourceManagers
-	Status             *v1alpha1.DatadogAgentInternalStatus
-	ConditionMessages  map[string][]string
-	Provider           string
+	DDAI                  *v1alpha1.DatadogAgentInternal
+	RequiredComponents    feature.RequiredComponents
+	Features              []feature.Feature
+	ResourceManagers      feature.ResourceManagers
+	Status                *v1alpha1.DatadogAgentInternalStatus
+	ConditionMessages     map[string][]string
+	Provider              string
+	DependenciesCleanedUp bool
 }
 
 // ComponentRegistry manages the registration and reconciliation of all components
@@ -286,6 +287,7 @@ func (r *ComponentRegistry) Cleanup(ctx context.Context, params *ReconcileCompon
 	if result, err = component.CleanupDependencies(ctx, params.DDAI, params.ResourceManagers); err != nil {
 		return result, err
 	}
+	params.DependenciesCleanedUp = true
 	component.DeleteStatus(params.Status, component.GetConditionType())
 
 	return result, nil

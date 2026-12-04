@@ -74,14 +74,8 @@ func overridePodDisruptionBudget(logger logr.Logger, manager feature.ResourceMan
 func overrideRBAC(logger logr.Logger, manager feature.ResourceManagers, override *v2alpha1.DatadogAgentComponentOverride, component v2alpha1.ComponentName, saName string, namespace string) error {
 	var errs []error
 
-	// Service account annotations
-	if len(override.ServiceAccountAnnotations) > 0 {
-		if err := manager.RBACManager().AddServiceAccountAnnotations(namespace, saName, override.ServiceAccountAnnotations); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	// Delete created RBACs if CreateRbac is set to false
+	// Delete created RBACs if CreateRbac is set to false.
+	// Skip ServiceAccountAnnotations in this case since the ServiceAccount is not managed by the Operator.
 	if !createRBAC(override) {
 		rbacManager := manager.RBACManager()
 		logger.V(1).Info("Deleting RBACs", "component", string(component))
@@ -89,6 +83,14 @@ func overrideRBAC(logger logr.Logger, manager feature.ResourceManagers, override
 		errs = append(errs, rbacManager.DeleteRoleByComponent(string(component)))
 		errs = append(errs, rbacManager.DeleteClusterRoleByComponent(string(component)))
 		errs = append(errs, rbacManager.DeleteClusterRoleBindingByComponent(string(component)))
+		return errors.NewAggregate(errs)
+	}
+
+	// Service account annotations
+	if len(override.ServiceAccountAnnotations) > 0 {
+		if err := manager.RBACManager().AddServiceAccountAnnotations(namespace, saName, override.ServiceAccountAnnotations); err != nil {
+			errs = append(errs, err)
+		}
 	}
 
 	// Note: ServiceAccountName overrides are taken into account in the global dependencies code (out of pattern)

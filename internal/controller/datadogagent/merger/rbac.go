@@ -199,7 +199,8 @@ func (m *rbacManagerImpl) addPolicyRules(namespace string, roleName string, saNa
 	return m.addRoleBinding(namespace, roleName, targetSaNamespace, saName, roleRef)
 }
 
-// AddPolicyRulesByComponent is used to add PolicyRules to a Role, create a RoleBinding, and associate them with a component
+// AddPolicyRulesByComponent is used to add PolicyRules to a Role, create a RoleBinding, and associate them with a component.
+// Note: when multiple components share the same Role name, rules are merged onto the shared Role and are assumed identical across sharing components.
 func (m *rbacManagerImpl) AddPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string, saNamespace ...string) error {
 	if err := m.addPolicyRules(namespace, roleName, saName, policies, saNamespace...); err != nil {
 		return err
@@ -217,16 +218,15 @@ func (m *rbacManagerImpl) AddPolicyRulesByComponent(namespace string, roleName s
 
 // deleteRole is used to delete a Role and RoleBinding.
 func (m *rbacManagerImpl) deleteRole(namespace string, roleName string) error {
-	found := m.store.Delete(kubernetes.RolesKind, namespace, roleName)
-	if !found {
-		return fmt.Errorf("unable to delete Role from the store because it was not found: %s/%s", namespace, roleName)
+	var errs []error
+	if !m.store.Delete(kubernetes.RolesKind, namespace, roleName) {
+		errs = append(errs, fmt.Errorf("unable to delete Role from the store because it was not found: %s/%s", namespace, roleName))
 	}
 
-	found = m.store.Delete(kubernetes.RoleBindingKind, namespace, roleName)
-	if !found {
-		return fmt.Errorf("unable to delete RoleBinding from the store because it was not found: %s/%s", namespace, roleName)
+	if !m.store.Delete(kubernetes.RoleBindingKind, namespace, roleName) {
+		errs = append(errs, fmt.Errorf("unable to delete RoleBinding from the store because it was not found: %s/%s", namespace, roleName))
 	}
-	return nil
+	return errors.NewAggregate(errs)
 }
 
 func (m *rbacManagerImpl) removeRoleBindingSubjects(roleNamespace, roleName string, toRemove map[saSubject]struct{}) error {
@@ -287,11 +287,13 @@ func (m *rbacManagerImpl) addClusterPolicyRules(namespace string, roleName strin
 
 // AddExternalClusterPolicyRules adds PolicyRules to a ClusterRole and ClusterRoleBinding
 // for a non-Datadog ServiceAccount not owned by any Datadog component.
+// roleName must be distinct from any component-owned ClusterRole name.
 func (m *rbacManagerImpl) AddExternalClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error {
 	return m.addClusterPolicyRules(namespace, roleName, saName, policies)
 }
 
-// AddClusterPolicyRulesByComponent use to add PolicyRules to a ClusterRole. It also create the ClusterRoleBinding.
+// AddClusterPolicyRulesByComponent is used to add PolicyRules to a ClusterRole, create a ClusterRoleBinding, and associate them with a component.
+// Note: when multiple components share the same ClusterRole name, rules are merged onto the shared ClusterRole and are assumed identical across sharing components.
 func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string) error {
 	if err := m.addClusterPolicyRules(namespace, roleName, saName, policies); err != nil {
 		return err
@@ -305,17 +307,16 @@ func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(namespace string, rol
 
 // deleteClusterRole is used to delete a ClusterRole and ClusterRoleBinding.
 func (m *rbacManagerImpl) deleteClusterRole(roleName string) error {
-	found := m.store.Delete(kubernetes.ClusterRolesKind, "", roleName)
-	if !found {
-		return fmt.Errorf("unable to delete ClusterRole from the store because it was not found: %s/%s", "", roleName)
+	var errs []error
+	if !m.store.Delete(kubernetes.ClusterRolesKind, "", roleName) {
+		errs = append(errs, fmt.Errorf("unable to delete ClusterRole from the store because it was not found: %s/%s", "", roleName))
 	}
 
-	found = m.store.Delete(kubernetes.ClusterRoleBindingKind, "", roleName)
-	if !found {
-		return fmt.Errorf("unable to delete ClusterRoleBinding from the store because it was not found: %s/%s", "", roleName)
+	if !m.store.Delete(kubernetes.ClusterRoleBindingKind, "", roleName) {
+		errs = append(errs, fmt.Errorf("unable to delete ClusterRoleBinding from the store because it was not found: %s/%s", "", roleName))
 	}
 
-	return nil
+	return errors.NewAggregate(errs)
 }
 
 func (m *rbacManagerImpl) deleteClusterRoleBinding(roleName string) error {
@@ -422,6 +423,7 @@ func (m *rbacManagerImpl) addClusterRoleBinding(namespace string, roleName strin
 }
 
 // AddClusterRoleBindingByComponent is used to create a standalone ClusterRoleBinding and associate it with a component.
+// roleName must be distinct from any ClusterRole name registered via AddClusterPolicyRulesByComponent.
 func (m *rbacManagerImpl) AddClusterRoleBindingByComponent(namespace string, roleName string, saName string, roleRef rbacv1.RoleRef, component string) error {
 	if err := m.addClusterRoleBinding(namespace, roleName, saName, roleRef); err != nil {
 		return err
