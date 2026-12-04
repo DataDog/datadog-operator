@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.11
 
 require (
-	github.com/DataDog/datadog-api-client-go/v2 v2.65.0
+	github.com/DataDog/datadog-api-client-go/v2 v2.67.1-0.20261202202647-4adb1143224a
 	github.com/google/go-cmp v0.7.0
 	github.com/stretchr/testify v1.12.1
 	// Keep these Kubernetes dependencies compatible with datadog-agent. Any bump
