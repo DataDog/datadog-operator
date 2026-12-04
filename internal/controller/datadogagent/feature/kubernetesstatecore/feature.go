@@ -280,7 +280,7 @@ func (f *ksmFeature) ManageDependencies(managers feature.ResourceManagers) error
 		component = v2alpha1.ClusterChecksRunnerComponentName
 	}
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(collectorOpts), string(component))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(component, f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(collectorOpts))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

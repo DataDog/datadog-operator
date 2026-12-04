@@ -212,7 +212,7 @@ func (f *kueueFeature) useClusterAgentEvents(kueue kueueConfig, clusterAgentVers
 func (f *kueueFeature) ManageDependencies(managers feature.ResourceManagers) error {
 	ns := f.owner.GetNamespace()
 
-	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(ns, getKueueRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kueueClusterAgentRBACPolicyRules, string(v2alpha1.ClusterAgentComponentName)); err != nil {
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ns, getKueueRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kueueClusterAgentRBACPolicyRules); err != nil {
 		return fmt.Errorf("failed to add Kueue Cluster Agent RBAC: %w", err)
 	}
 
@@ -234,7 +234,7 @@ func (f *kueueFeature) ManageDependencies(managers feature.ResourceManagers) err
 		return nil
 	}
 
-	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(ns, getKueueRBACResourceName(f.owner, common.NodeAgentSuffix), f.agentServiceAccountName, kueueNodeAgentRBACPolicyRules, string(v2alpha1.NodeAgentComponentName)); err != nil {
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.NodeAgentComponentName, ns, getKueueRBACResourceName(f.owner, common.NodeAgentSuffix), f.agentServiceAccountName, kueueNodeAgentRBACPolicyRules); err != nil {
 		return fmt.Errorf("failed to add Kueue node Agent RBAC: %w", err)
 	}
 
