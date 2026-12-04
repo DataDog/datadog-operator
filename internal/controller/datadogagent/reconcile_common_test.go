@@ -128,6 +128,37 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 			},
 		},
 		{
+			name:   "Default DDAI core runner group waiting is surfaced on the DDA",
+			status: v2alpha1.DatadogAgentStatus{},
+			existingDDAI: v1alpha1.DatadogAgentInternal{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-ddai",
+					Namespace: "test-namespace",
+				},
+				Status: v1alpha1.DatadogAgentInternalStatus{
+					Conditions: []metav1.Condition{
+						{
+							Type:    common.CoreClusterChecksRunnerGroupActiveConditionType,
+							Status:  metav1.ConditionFalse,
+							Reason:  "WaitingForAvailableRunner",
+							Message: "waiting",
+						},
+					},
+				},
+			},
+			expectedStatus: v2alpha1.DatadogAgentStatus{
+				Conditions: []metav1.Condition{
+					{
+						Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+						Status:             metav1.ConditionFalse,
+						LastTransitionTime: now,
+						Reason:             "WaitingForAvailableRunner",
+						Message:            "waiting",
+					},
+				},
+			},
+		},
+		{
 			name:   "Profile DDAI reconcile error is NOT surfaced on the DDA",
 			status: v2alpha1.DatadogAgentStatus{},
 			existingDDAI: v1alpha1.DatadogAgentInternal{

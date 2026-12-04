@@ -118,7 +118,7 @@ func (f *ksmFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 		f.serviceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
 		// This check will only run in the Cluster Checks Runners or Cluster Agent (not the Node Agent)
-		if componentccr.RunsOnRunners(dda, ddaSpec, f.activatedRunnerGroups, constants.KubeStateMetricsCoreCheckName) {
+		if componentccr.RunsOnRunners(dda, ddaSpec, constants.KubeStateMetricsCoreCheckName, f.activatedRunnerGroups) {
 			f.runInClusterChecksRunner = true
 			f.rbacSuffix = common.ChecksRunnerSuffix
 			f.rbacComponent = v2alpha1.ClusterChecksRunnerComponentName
@@ -130,7 +130,7 @@ func (f *ksmFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 		clusterCheckVersion := common.GetComponentVersionFromSpec(ddaSpec, f.rbacComponent)
 		if f.runInClusterChecksRunner {
 			// A runner group claiming the check can run its own image.
-			clusterCheckVersion = componentccr.RunnerVersion(dda, ddaSpec, f.activatedRunnerGroups, constants.KubeStateMetricsCoreCheckName)
+			clusterCheckVersion = componentccr.RunnerVersion(dda, ddaSpec, constants.KubeStateMetricsCoreCheckName, f.activatedRunnerGroups)
 		}
 		if !utils.IsAboveMinVersion(clusterCheckVersion, crdAPIServiceCollectionMinVersion, nil) {
 			f.collectAPIServiceMetrics = false
