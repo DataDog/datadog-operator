@@ -112,7 +112,7 @@ func (f *helmCheckFeature) ManageDependencies(managers feature.ResourceManagers)
 		component = v2alpha1.ClusterChecksRunnerComponentName
 	}
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, helmCheckRBACPolicyRules, string(component))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(component, f.owner.GetNamespace(), rbacName, f.serviceAccountName, helmCheckRBACPolicyRules)
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

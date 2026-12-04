@@ -79,10 +79,10 @@ func overrideRBAC(logger logr.Logger, manager feature.ResourceManagers, override
 	if !createRBAC(override) {
 		rbacManager := manager.RBACManager()
 		logger.V(1).Info("Deleting RBACs", "component", string(component))
-		errs = append(errs, rbacManager.DeleteServiceAccountByComponent(string(component)))
-		errs = append(errs, rbacManager.DeleteRoleByComponent(string(component)))
-		errs = append(errs, rbacManager.DeleteClusterRoleByComponent(string(component)))
-		errs = append(errs, rbacManager.DeleteClusterRoleBindingByComponent(string(component)))
+		errs = append(errs, rbacManager.DeleteServiceAccountByComponent(component))
+		errs = append(errs, rbacManager.DeleteRoleByComponent(component))
+		errs = append(errs, rbacManager.DeleteClusterRoleByComponent(component))
+		errs = append(errs, rbacManager.DeleteClusterRoleBindingByComponent(component))
 		return errors.NewAggregate(errs)
 	}
 
