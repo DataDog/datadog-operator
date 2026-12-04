@@ -207,7 +207,7 @@ Configure the [Operator secret backend](#use-the-secret-backend), then use `ENC[
 
 The Operator sends resolved values to Datadog and keeps only references in the Kubernetes resource. Resolved values are excluded from status, events, and logs. If a secret cannot be retrieved or no backend is configured, the Operator leaves the existing Datadog configuration unchanged, reports an error on the Kubernetes resource, and retries. Secret retrieval is not required to delete the resource.
 
-The Operator retrieves secrets using its own backend permissions. Restrict those permissions to the secrets resource authors are allowed to use. Anyone who can read the resulting configuration in Datadog may also be able to read the resolved values.
+The Operator retrieves secrets using its own backend permissions. By default, any resource can reference any secret those permissions allow. Anyone who can read the resulting configuration in Datadog may also be able to read the resolved values.
 
 Secrets are retrieved before each create or update, including periodic updates. Each resource controller's force-sync interval controls these periodic updates. The `-secretRefreshInterval` flag refreshes only the Operator's credentials.
 
