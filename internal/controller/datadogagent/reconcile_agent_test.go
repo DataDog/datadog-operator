@@ -1121,6 +1121,37 @@ func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {
 				}()),
 			},
 		},
+		{
+			name:        "delete system-probe pod of a profile that no longer applies",
+			description: "the experimental system-probe DaemonSet pod on node-2 belongs to profile-1 and is deleted; other components are not listed",
+			profilesByNode: map[string]types.NamespacedName{
+				"node-2": {Namespace: "foo", Name: "profile-2"},
+			},
+			ddaNamespace: "foo",
+			existingPods: []client.Object{
+				&corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "sp-1", Namespace: "foo", Labels: map[string]string{
+						apicommon.AgentDeploymentComponentLabelKey: constants.DefaultSystemProbeResourceSuffix,
+						constants.ProfileLabelKey:                  "profile-1",
+					}},
+					Spec: corev1.PodSpec{NodeName: "node-2"},
+				},
+				&corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "dca-1", Namespace: "foo", ResourceVersion: "999", Labels: map[string]string{
+						apicommon.AgentDeploymentComponentLabelKey: constants.DefaultClusterAgentResourceSuffix,
+					}},
+					Spec: corev1.PodSpec{NodeName: "node-2"},
+				},
+			},
+			wantPods: []corev1.Pod{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "dca-1", Namespace: "foo", ResourceVersion: "999", Labels: map[string]string{
+						apicommon.AgentDeploymentComponentLabelKey: constants.DefaultClusterAgentResourceSuffix,
+					}},
+					Spec: corev1.PodSpec{NodeName: "node-2"},
+				},
+			},
+		},
 	}
 
 	for _, tt := range testCases {

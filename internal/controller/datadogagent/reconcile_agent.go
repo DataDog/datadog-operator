@@ -13,6 +13,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -114,13 +116,19 @@ func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode 
 // Unschedulable pods have no node name yet, so their node is read from their
 // node affinity.
 func (r *Reconciler) cleanupPodsForProfilesThatNoLongerApply(ctx context.Context, profilesByNode map[string]types.NamespacedName, ddaNamespace string) error {
+	// Node Agent pods and the experimental system-probe DaemonSet pods both follow the profiles.
+	componentReq, err := labels.NewRequirement(apicommon.AgentDeploymentComponentLabelKey, selection.In,
+		[]string{constants.DefaultAgentResourceSuffix, constants.DefaultSystemProbeResourceSuffix})
+	if err != nil {
+		return err
+	}
+	profilePodSelector := labels.NewSelector().Add(*componentReq)
+
 	agentPods := &corev1.PodList{}
-	err := r.client.List(
+	err = r.client.List(
 		ctx,
 		agentPods,
-		client.MatchingLabels(map[string]string{
-			apicommon.AgentDeploymentComponentLabelKey: constants.DefaultAgentResourceSuffix,
-		}),
+		client.MatchingLabelsSelector{Selector: profilePodSelector},
 		client.InNamespace(ddaNamespace),
 	)
 	if err != nil {
@@ -138,9 +146,7 @@ func (r *Reconciler) cleanupPodsForProfilesThatNoLongerApply(ctx context.Context
 		err = r.options.APIReader.List(
 			ctx,
 			unscheduledPods,
-			client.MatchingLabels(map[string]string{
-				apicommon.AgentDeploymentComponentLabelKey: constants.DefaultAgentResourceSuffix,
-			}),
+			client.MatchingLabelsSelector{Selector: profilePodSelector},
 			client.MatchingFields{"spec.nodeName": ""},
 			client.InNamespace(ddaNamespace),
 		)
