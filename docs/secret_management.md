@@ -213,6 +213,19 @@ The Operator retrieves secrets using its own backend permissions. By default, an
 
 Secrets are retrieved before each create or update, including periodic updates. Each resource controller's force-sync interval controls these periodic updates. The `-secretRefreshInterval` flag refreshes only the Operator's credentials.
 
+### Restrict secret access
+
+With `-secretBackendType=k8s.secrets`, Operator administrators can limit which Kubernetes Secrets a resource can reference, based on the resource's namespace. These rules don't apply to DatadogAgent credentials.
+
+| Flag | Allowed Secrets |
+|---|---|
+| `-secretScopeToNamespace` | Only Secrets in the resource's namespace. |
+| `-secretAllowedNamespaces=<ns1>,<ns2>` | Only Secrets in the listed namespaces. |
+
+If both are set, a reference must pass both. References must then use the `<namespace>/<secret-name>;<key>` format. Denied references are reported on the resource, and no secret is retrieved. If the flags are invalid, or used with another backend or a custom command, the Operator logs an error and refuses all secret references.
+
+Anyone who can create a supported resource in a namespace can use every Secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources. For other backends, limit the Operator's backend permissions instead.
+
 ## Additional notes
 
 ### ServiceAccount permissions

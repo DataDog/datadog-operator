@@ -17,7 +17,9 @@ import (
 
 	"github.com/DataDog/datadog-operator/pkg/fleet"
 	"github.com/DataDog/datadog-operator/pkg/secrets"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/go-logr/zapr"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -205,10 +207,46 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(false, nil), "nil when the controller is disabled")
+	require.Nil(t, newGenericResourceSecretResolver(false, nil, resolver.Access{}), "nil when the controller is disabled")
 
-	_, err := newGenericResourceSecretResolver(true, errors.New("invalid config")).ResolveJSON(`{"v": "ENC[a]"}`)
-	require.EqualError(t, err, "unable to resolve secret references: invalid secret backend configuration")
+	_, err := newGenericResourceSecretResolver(true, errors.New("invalid config"), resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
+
+	secrets.SetSecretBackendType("k8s.secrets")
+	t.Cleanup(func() { secrets.SetSecretBackendType("") })
+	_, err = newGenericResourceSecretResolver(true, nil, resolver.Access{SameNamespace: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
+	require.ErrorIs(t, err, resolver.ErrDenied)
+}
+
+func TestParseSecretAccess(t *testing.T) {
+	k8s := "k8s.secrets"
+	for name, tc := range map[string]struct {
+		opts    options
+		want    resolver.Access
+		wantErr string
+	}{
+		"unconfigured":         {opts: options{}, want: resolver.Access{}},
+		"unconfigured non-k8s": {opts: options{secretBackendType: "aws.secrets"}, want: resolver.Access{}},
+		"same namespace":       {opts: options{secretBackendType: k8s, secretScopeToNamespace: true}, want: resolver.Access{SameNamespace: true}},
+		"allowed namespaces": {
+			opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team-a, shared"},
+			want: resolver.Access{AllowedNamespaces: []string{"team-a", "shared"}},
+		},
+		"invalid namespace": {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team_a"}, wantErr: `invalid allowed namespace "team_a"`},
+		"empty entry":       {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "a,,b"}, wantErr: `invalid allowed namespace ""`},
+		"non-k8s backend":   {opts: options{secretBackendType: "aws.secrets", secretScopeToNamespace: true}, wantErr: "require -secretBackendType=k8s.secrets"},
+		"backend command":   {opts: options{secretBackendType: k8s, secretBackendCommand: "/readsecret.sh", secretAllowedNamespaces: "a"}, wantErr: "require -secretBackendType=k8s.secrets"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseSecretAccess(&tc.opts)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {

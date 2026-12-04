@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -161,6 +162,10 @@ type options struct {
 	secretBackendType     string
 	secretBackendConfig   string
 	secretRefreshInterval time.Duration
+
+	// Secret reference access options
+	secretScopeToNamespace  bool
+	secretAllowedNamespaces string
 }
 
 func (opts *options) Parse() {
@@ -185,6 +190,8 @@ func (opts *options) Parse() {
 	flag.StringVar(&opts.secretBackendType, "secretBackendType", "", "Secret backend type for the embedded secret-generic-connector")
 	flag.StringVar(&opts.secretBackendConfig, "secretBackendConfig", "", "JSON object of secret backend config for the secret-generic-connector")
 	flag.DurationVar(&opts.secretRefreshInterval, "secretRefreshInterval", 0, "Interval for refreshing secrets from secret backend")
+	flag.BoolVar(&opts.secretScopeToNamespace, "secretScopeToNamespace", false, "Allow resource secret references only to Kubernetes Secrets in the resource's namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
+	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets resource secret references can use (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
 	flag.BoolVar(&opts.supportCilium, "supportCilium", false, "Support usage of Cilium network policies.")
 	flag.BoolVar(&opts.datadogAgentEnabled, "datadogAgentEnabled", true, "Enable the DatadogAgent controller")
 	flag.BoolVar(&opts.datadogMonitorEnabled, "datadogMonitorEnabled", false, "Enable the DatadogMonitor controller")
@@ -399,6 +406,14 @@ func run(opts *options) error {
 		}
 		setupLog.Error(secretBackendErr, msg)
 	}
+	secretAccess, secretAccessErr := parseSecretAccess(opts)
+	if secretAccessErr != nil {
+		msg := "Invalid secret access options"
+		if opts.datadogGenericResourceEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretAccessErr, msg)
+	}
 
 	renewDeadline := opts.leaderElectionLeaseDuration / 2
 	retryPeriod := opts.leaderElectionLeaseDuration / 4
@@ -567,7 +582,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
-		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, secretBackendErr),
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -650,11 +665,29 @@ func configureSecretBackend(opts *options) error {
 }
 
 // newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
-func newGenericResourceSecretResolver(enabled bool, configErr error) ddgr.SecretResolver {
+func newGenericResourceSecretResolver(enabled bool, configErr error, access resolver.Access) ddgr.SecretResolver {
 	if !enabled {
 		return nil
 	}
-	return resolver.New(secrets.NewSecretBackend(), configErr)
+	return resolver.New(secrets.NewSecretBackend(), configErr, access)
+}
+
+// parseSecretAccess returns the secret reference access rules. Rules read namespaces from
+// k8s.secrets handles, so they require that backend (a custom command takes precedence over it).
+func parseSecretAccess(opts *options) (resolver.Access, error) {
+	access := resolver.Access{SameNamespace: opts.secretScopeToNamespace}
+	if opts.secretAllowedNamespaces != "" {
+		for ns := range strings.SplitSeq(opts.secretAllowedNamespaces, ",") {
+			access.AllowedNamespaces = append(access.AllowedNamespaces, strings.TrimSpace(ns))
+		}
+	}
+	if err := access.Validate(); err != nil {
+		return resolver.Access{}, err
+	}
+	if access.Restricted() && (opts.secretBackendType != "k8s.secrets" || opts.secretBackendCommand != "") {
+		return resolver.Access{}, errors.New("-secretScopeToNamespace and -secretAllowedNamespaces require -secretBackendType=k8s.secrets without -secretBackendCommand")
+	}
+	return access, nil
 }
 
 func getVersionAndPlatformInfo(configCopy *rest.Config) (*apimversion.Info, kubernetes.PlatformInfo, error) {
