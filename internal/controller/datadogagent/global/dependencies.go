@@ -417,7 +417,7 @@ func addSecretBackendDependencies(logger logr.Logger, ddaMeta metav1.Object, dda
 
 			roleName := fmt.Sprintf("%s-%s-%s", agentNs, agentName, rbacSuffix)
 
-			if err := manager.RBACManager().AddClusterPolicyRules(agentNs, roleName, componentSaName, secretBackendGlobalRBACPolicyRules); err != nil {
+			if err := manager.RBACManager().AddClusterPolicyRulesByComponent(agentNs, roleName, componentSaName, secretBackendGlobalRBACPolicyRules, string(component)); err != nil {
 				logger.Error(err, "Error adding cluster-wide secrets RBAC policy")
 			}
 		}
@@ -435,7 +435,7 @@ func addSecretBackendDependencies(logger logr.Logger, ddaMeta metav1.Object, dda
 						Verbs:         []string{rbac.GetVerb},
 					},
 				}
-				if err := manager.RBACManager().AddPolicyRules(secretNs, roleName, componentSaName, policyRule, agentNs); err != nil {
+				if err := manager.RBACManager().AddPolicyRulesByComponent(secretNs, roleName, componentSaName, policyRule, string(component), agentNs); err != nil {
 					logger.Error(err, "Error adding secrets RBAC policy")
 				}
 			}
@@ -453,11 +453,12 @@ func resourcesAsTagsDependencies(ddaMeta metav1.Object, ddaSpec *v2alpha1.Datado
 	global := ddaSpec.Global
 
 	if len(global.KubernetesResourcesLabelsAsTags) > 0 || len(global.KubernetesResourcesAnnotationsAsTags) > 0 {
-		if err := manager.RBACManager().AddClusterPolicyRules(
+		if err := manager.RBACManager().AddClusterPolicyRulesByComponent(
 			ddaMeta.GetNamespace(),
 			clusteragent.GetResourceMetadataAsTagsClusterRoleName(ddaMeta),
 			constants.GetClusterAgentServiceAccount(ddaMeta.GetName(), ddaSpec),
 			clusteragent.GetKubernetesResourceMetadataAsTagsPolicyRules(global.KubernetesResourcesLabelsAsTags, global.KubernetesResourcesAnnotationsAsTags),
+			string(v2alpha1.ClusterAgentComponentName),
 		); err != nil {
 			return err
 		}

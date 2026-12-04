@@ -131,14 +131,14 @@ func (f *eventCollectionFeature) ManageDependencies(managers feature.ResourceMan
 	// hardcoding leader election RBAC for now
 	// can look into separating this out later if this needs to be configurable for other features
 	leaderElectionResourceName := utils.GetDatadogLeaderElectionResourceName(f.owner)
-	err := managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getLeaderElectionRBACPolicyRules(leaderElectionResourceName))
+	err := managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getLeaderElectionRBACPolicyRules(leaderElectionResourceName), string(v2alpha1.ClusterAgentComponentName))
 	if err != nil {
 		return err
 	}
 
 	// event collection RBAC
 	tokenResourceName := secrets.GetDefaultDCATokenSecretName(f.owner)
-	err = managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(tokenResourceName))
+	err = managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(tokenResourceName), string(v2alpha1.ClusterAgentComponentName))
 	if err != nil {
 		return err
 	}

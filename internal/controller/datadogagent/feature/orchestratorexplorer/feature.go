@@ -184,8 +184,12 @@ func (f *orchestratorExplorerFeature) ManageDependencies(managers feature.Resour
 
 	// Manage RBAC permission
 	rbacName := GetOrchestratorExplorerRBACResourceName(f.owner, f.rbacSuffix)
+	component := v2alpha1.ClusterAgentComponentName
+	if f.runInClusterChecksRunner {
+		component = v2alpha1.ClusterChecksRunnerComponentName
+	}
 
-	return managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources), string(component))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec
