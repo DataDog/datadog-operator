@@ -1,6 +1,6 @@
 # Secrets Management
 
-For enhanced security, the Datadog Operator can retrieve Datadog credentials (API key and application key) using [Secrets][4]. 
+The Datadog Operator can read API and application keys from [Kubernetes Secrets][4]. It can also use a secret backend to retrieve credentials and replace secret references in managed resources.
 
 ## Setting up Secrets
 
@@ -102,9 +102,13 @@ spec:
 ```
 ## Use the secret backend
 
-The Datatog Operator is compatible with the [secret backend][1].
+The Operator uses its [secret backend][1] to resolve its own credentials and secret references in managed resources. Configure this backend on the Operator deployment. To configure secret retrieval for the Agents themselves, use `DatadogAgent.spec.global.secretBackend`.
+
+For built-in backends, set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`. Use `-secretBackendConfig` for backend-specific JSON configuration. See the [provider setup and secret reference formats][5] for details. For the Operator, pass this configuration through the flags above.
 
 ### Deploy the Datadog Operator with the secret backend
+
+To use a custom command, set `-secretBackendCommand` and `-secretBackendArgs` (Helm: `secretBackend.command` and `secretBackend.arguments`). If both a custom command and `-secretBackendType` are set, the Operator uses the custom command.
 
 1. Create a Datadog Operator container image that contains the secret backend command.
 
@@ -144,7 +148,9 @@ Kubernetes supports exposing Secrets as files inside a pod. Datadog provides a h
 
 **Note**: `/readsecret.sh` reads the files with the embedded [secret-generic-connector][6] `k8s.file` backend. Secret handles must resolve inside the configured directory (for example, `ENC[../other/key]` is rejected), and each secret file is limited to 8 KiB.
 
-### Deploying Agent components using the secret backend feature with the DatadogAgent 
+With this helper, reference files by their path within the mounted directory, for example `ENC[tls.key]`.
+
+### Deploying Agent components using the secret backend feature with the DatadogAgent
 
 **Note**: Requires Datadog Operator v1.11+.
 
@@ -196,6 +202,16 @@ spec:
 #### With secret management solutions
 
 Datadog Agent also can be integrated with other secret management solutions, such as AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager and more. Configurations depend on each backend type. Please see the [instructions][5] for more information.
+
+## Secret references in resources
+
+Configure the [Operator secret backend](#use-the-secret-backend), then use `ENC[<handle>]` as an entire string value in supported resource fields. Spaces and tabs before or after `ENC[...]` are ignored when matching a reference. Strings containing other text, such as `"token ENC[<handle>]"`, and JSON object keys are left unchanged. See the [DatadogGenericResource guide](datadoggenericresource/datadog_generic_resource.md#secret-references) for supported fields and an example.
+
+The Operator sends resolved values to Datadog and keeps only references in the Kubernetes resource. Resolved values are excluded from status, events, and logs. If a secret cannot be retrieved or no backend is configured, the Operator leaves the existing Datadog configuration unchanged, reports an error on the Kubernetes resource, and retries. Secret retrieval is not required to delete the resource.
+
+The Operator retrieves secrets using its own backend permissions. By default, any resource can reference any secret those permissions allow. Anyone who can read the resulting configuration in Datadog may also be able to read the resolved values.
+
+Secrets are retrieved before each create or update, including periodic updates. Each resource controller's force-sync interval controls these periodic updates. The `-secretRefreshInterval` flag refreshes only the Operator's credentials.
 
 ## Additional notes
 

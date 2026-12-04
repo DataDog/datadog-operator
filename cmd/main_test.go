@@ -6,6 +6,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"io"
 	"net/http"
@@ -201,6 +202,13 @@ func TestConfigureSecretBackend(t *testing.T) {
 	}))
 	_, err := secrets.NewSecretBackend().Decrypt([]string{"ENC[vault://test]"})
 	require.EqualError(t, err, "secret backend command not configured")
+}
+
+func TestNewGenericResourceSecretResolver(t *testing.T) {
+	require.Nil(t, newGenericResourceSecretResolver(false, nil), "nil when the controller is disabled")
+
+	_, err := newGenericResourceSecretResolver(true, errors.New("invalid config")).ResolveJSON(`{"v": "ENC[a]"}`)
+	require.EqualError(t, err, "unable to resolve secret references: invalid secret backend configuration")
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {
