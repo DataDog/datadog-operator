@@ -400,7 +400,7 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 			// restore it or to drop spec.id.
 			logger.Error(err, "adopted generic resource missing in Datadog during update; not recreating it", "generic resource Id", instance.Status.Id)
 			setAdoptedResourceNotFound(status, now, instance, err)
-			return err
+			return &retryAfterError{err: err, after: r.forceSyncPeriod}
 		}
 		// If the remote resource was deleted out-of-band after we stored its ID,
 		// treat an update-time 404 as drift from the Kubernetes source of truth
@@ -441,8 +441,8 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 		}
 		return fmt.Errorf("%w: %w", errPreCreateRead, err)
 	}
-	// A stale cache may not have the orphan annotation yet.
-	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.Id != "" && latest.Status.Id != instance.Status.Id) || v1alpha1.IsOrphaned(latest) {
+	// A stale cache may not have the orphan annotation or spec.id yet.
+	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.Id != "" && latest.Status.Id != instance.Status.Id) || v1alpha1.IsOrphaned(latest) || latest.Spec.ID != "" {
 		logger.Info("Skipping create because DatadogGenericResource changed; requeuing")
 		return errCreateSkipped
 	}
