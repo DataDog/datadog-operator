@@ -22,6 +22,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	componentagent "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -29,6 +30,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/global"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
@@ -69,90 +71,102 @@ func (r *Reconciler) ReconcileClusterChecksRunnerGroups(ctx context.Context, par
 	return result, utilerrors.NewAggregate(errs)
 }
 
-// activateClusterChecksRunnerGroups returns the deployed groups that need activation and have had an available runner,
-// and records them in newStatus. Activation is sticky: a group keeps it while it stays deployed, so an outage doesn't
-// move its checks back and restart the Cluster Agent. A group that is no longer deployed loses it.
+// activateClusterChecksRunnerGroups returns the runner groups that need activation and have had an available runner,
+// and reports them in newStatus. Only the core group needs it. Activation is sticky: the group keeps it while it stays
+// deployed, so an outage doesn't move its checks back and restart the Cluster Agent. A group no longer deployed loses it.
 func (r *Reconciler) activateClusterChecksRunnerGroups(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, newStatus *v1alpha1.DatadogAgentInternalStatus, now metav1.Time) []string {
-	logger := ctrl.LoggerFrom(ctx)
+	logger := ctrl.LoggerFrom(ctx).WithValues("clusterChecksRunnerGroup", componentccr.CoreGroupName)
 	groups, _ := componentccr.Groups(ddai, &ddai.Spec)
+	i := slices.IndexFunc(groups, func(group componentccr.Group) bool { return group.Name == componentccr.CoreGroupName })
+	if i < 0 {
+		newStatus.ClusterChecksRunnerGroups = nil
+		condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.CoreClusterChecksRunnerGroupActiveConditionType)
+		return nil
+	}
+	core := groups[i]
 
-	var activated []string
-	var statuses []v1alpha1.ClusterChecksRunnerGroupStatus
-	var latest []v1alpha1.ClusterChecksRunnerGroupStatus
-	latestRead := false
-	for _, group := range groups {
-		if !componentccr.NeedsActivation(group.Name) {
-			continue
-		}
-		status, found := findGroupStatus(ddai.Status.ClusterChecksRunnerGroups, group.Name)
-		if !found {
-			// The cached DDAI can lag the status written by the previous reconcile, which also changed the group's
-			// Deployment so it no longer looks available; deactivating it then would roll the Cluster Agent back.
-			if !latestRead {
-				latest, latestRead = r.latestClusterChecksRunnerGroupStatuses(ctx, ddai), true
-			}
-			status, found = findGroupStatus(latest, group.Name)
-		}
-		if found {
-			activated = append(activated, group.Name)
-			statuses = append(statuses, status)
-			continue
-		}
-
-		available, err := r.clusterChecksRunnerGroupAvailable(ctx, ddai, group.Name)
-		if err != nil {
-			logger.Error(err, "cannot read the cluster checks runner group Deployment", "clusterChecksRunnerGroup", group.Name)
-			continue
-		}
-		if !available {
-			logger.V(1).Info("Waiting for an available runner before sending checks to the cluster checks runner group", "clusterChecksRunnerGroup", group.Name)
-			continue
-		}
-
-		msg := fmt.Sprintf("Cluster checks runner group %q has an available runner; the Cluster Agent now sends it checks %v", group.Name, group.Checks)
-		logger.Info(msg, "clusterChecksRunnerGroup", group.Name)
-		r.recorder.Event(ddai, corev1.EventTypeNormal, "ClusterChecksRunnerGroupActivated", msg)
-		activated = append(activated, group.Name)
-		statuses = append(statuses, v1alpha1.ClusterChecksRunnerGroupStatus{Name: group.Name, ActivatedAt: now})
+	activatedAt := activationTime(ddai.Status.ClusterChecksRunnerGroups, core.Name)
+	if activatedAt == nil {
+		// The cached DDAI can lag the activation written by the previous reconcile, which also changed the group's
+		// Deployment so it no longer looks available; deactivating it then would roll the Cluster Agent back.
+		activatedAt = activationTime(r.latestClusterChecksRunnerGroupStatuses(ctx, ddai), core.Name)
+	}
+	if activatedAt == nil {
+		activatedAt = r.activateClusterChecksRunnerGroup(ctx, ddai, core, now)
 	}
 
-	newStatus.ClusterChecksRunnerGroups = statuses
-	return activated
+	newStatus.ClusterChecksRunnerGroups = []v1alpha1.ClusterChecksRunnerGroupStatus{{Name: core.Name, ActivatedAt: activatedAt}}
+	if activatedAt == nil {
+		logger.V(1).Info("Waiting for an available runner before sending checks to the cluster checks runner group")
+		condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.CoreClusterChecksRunnerGroupActiveConditionType, metav1.ConditionFalse, "WaitingForAvailableRunner",
+			fmt.Sprintf("The Cluster Agent keeps running checks %v until a runner of the core cluster checks runner group is available", core.Checks), true)
+		return nil
+	}
+	condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.CoreClusterChecksRunnerGroupActiveConditionType, metav1.ConditionTrue, "RunnerAvailable",
+		fmt.Sprintf("The core cluster checks runner group runs checks %v", core.Checks), true)
+	return []string{core.Name}
 }
 
-func findGroupStatus(statuses []v1alpha1.ClusterChecksRunnerGroupStatus, groupName string) (v1alpha1.ClusterChecksRunnerGroupStatus, bool) {
+// activateClusterChecksRunnerGroup returns the activation time when the group's Deployment has an available runner and
+// the activation is recorded, nil otherwise.
+func (r *Reconciler) activateClusterChecksRunnerGroup(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, group componentccr.Group, now metav1.Time) *metav1.Time {
+	logger := ctrl.LoggerFrom(ctx).WithValues("clusterChecksRunnerGroup", group.Name)
+	available, err := r.clusterChecksRunnerGroupAvailable(ctx, ddai, group.Name)
+	if err != nil {
+		logger.Error(err, "cannot read the cluster checks runner group Deployment")
+		return nil
+	}
+	if !available {
+		return nil
+	}
+
+	// Recorded before anything moves: activating changes the group's Deployment, so it doesn't look available again
+	// until its rollout ends, and a lost record would roll the Cluster Agent back meanwhile.
+	activatedAt := now.DeepCopy()
+	patched := ddai.DeepCopy()
+	patched.Status.ClusterChecksRunnerGroups = []v1alpha1.ClusterChecksRunnerGroupStatus{{Name: group.Name, ActivatedAt: activatedAt}}
+	if err := r.client.Status().Patch(ctx, patched, client.MergeFrom(ddai)); err != nil {
+		logger.Error(err, "cannot record the cluster checks runner group activation, keeping it waiting")
+		return nil
+	}
+
+	msg := fmt.Sprintf("Cluster checks runner group %q has an available runner; the Cluster Agent now sends it checks %v", group.Name, group.Checks)
+	logger.Info(msg)
+	r.recorder.Event(ddai, corev1.EventTypeNormal, "ClusterChecksRunnerGroupActivated", msg)
+	return activatedAt
+}
+
+func activationTime(statuses []v1alpha1.ClusterChecksRunnerGroupStatus, groupName string) *metav1.Time {
 	i := slices.IndexFunc(statuses, func(s v1alpha1.ClusterChecksRunnerGroupStatus) bool { return s.Name == groupName })
 	if i < 0 {
-		return v1alpha1.ClusterChecksRunnerGroupStatus{}, false
+		return nil
 	}
-	return statuses[i], true
+	return statuses[i].ActivatedAt
 }
 
-// latestClusterChecksRunnerGroupStatuses reads the DDAI's recorded activations from the API server, bypassing the cache.
+// latestClusterChecksRunnerGroupStatuses reads the DDAI's runner group statuses from the API server, bypassing the cache.
 func (r *Reconciler) latestClusterChecksRunnerGroupStatuses(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) []v1alpha1.ClusterChecksRunnerGroupStatus {
-	reader := r.apiReader
-	if reader == nil {
-		reader = r.client
-	}
 	latest := &v1alpha1.DatadogAgentInternal{}
-	if err := reader.Get(ctx, client.ObjectKeyFromObject(ddai), latest); err != nil {
+	if err := r.apiReader.Get(ctx, client.ObjectKeyFromObject(ddai), latest); err != nil {
 		ctrl.LoggerFrom(ctx).V(1).Info("cannot read the latest DatadogAgentInternal status", "error", err.Error())
 		return nil
 	}
 	return latest.Status.ClusterChecksRunnerGroups
 }
 
-// clusterChecksRunnerGroupAvailable returns whether the group's Deployment, at its current generation, has an
-// available runner.
+// clusterChecksRunnerGroupAvailable returns whether the group's Deployment has an available runner from its current
+// pod template.
 func (r *Reconciler) clusterChecksRunnerGroupAvailable(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, groupName string) (bool, error) {
 	deployment := &appsv1.Deployment{}
 	key := types.NamespacedName{Namespace: ddai.Namespace, Name: componentccr.GetClusterChecksRunnerGroupName(ddai, groupName)}
 	if err := r.client.Get(ctx, key, deployment); err != nil {
 		return false, client.IgnoreNotFound(err)
 	}
-	return deployment.Status.ObservedGeneration >= deployment.Generation &&
-		deployment.Status.UpdatedReplicas > 0 &&
-		deployment.Status.AvailableReplicas > 0, nil
+	status := deployment.Status
+	// Old pods stay available during a rollout: only more available pods than old ones proves an updated one is.
+	return status.ObservedGeneration >= deployment.Generation &&
+		status.UpdatedReplicas > 0 &&
+		status.AvailableReplicas > status.Replicas-status.UpdatedReplicas, nil
 }
 
 func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, params *ReconcileComponentParams, group componentccr.Group) (reconcile.Result, error) {
