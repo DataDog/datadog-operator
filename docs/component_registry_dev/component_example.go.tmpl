@@ -172,7 +172,7 @@ func (r *Reconciler) cleanupV2Example(logger logr.Logger, dda *datadoghqv2alpha1
 	// TODO: Delete associated RBACs if needed
 	// rbacManager := resourcesManager.RBACManager()
 	// logger.Info("Deleting Example RBACs")
-	// if err := rbacManager.DeleteServiceAccountByComponent(string(datadoghqv2alpha1.ExampleComponentName), dda.Namespace); err != nil {
+	// if err := rbacManager.DeleteServiceAccountByComponent(string(datadoghqv2alpha1.ExampleComponentName)); err != nil {
 	//     return reconcile.Result{}, err
 	// }
 

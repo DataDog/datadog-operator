@@ -8,14 +8,17 @@ package merger
 import (
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 )
 
 func TestRBACManager_AddPolicyRules(t *testing.T) {
@@ -417,4 +420,179 @@ func TestRBACManager_AddServiceAccountAnnotations(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newTestRBACStore(ns, name string) *store.Store {
+	testScheme := runtime.NewScheme()
+	testScheme.AddKnownTypes(v2alpha1.GroupVersion, &v2alpha1.DatadogAgent{})
+	owner := &v2alpha1.DatadogAgent{
+		ObjectMeta: v1.ObjectMeta{
+			Namespace: ns,
+			Name:      name,
+		},
+	}
+	return store.NewStore(owner, &store.StoreOptions{Scheme: testScheme})
+}
+
+func TestRBACManager_DeleteByComponent_DeduplicationAndIdempotency(t *testing.T) {
+	ns := "datadog"
+	comp := string(v2alpha1.ClusterAgentComponentName)
+	rule1 := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}
+	rule2 := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"nodes"}, Verbs: []string{"list"}}
+	roleRef := rbacv1.RoleRef{APIGroup: rbac.RbacAPIGroup, Kind: rbac.ClusterRoleKind, Name: "system:auth-delegator"}
+
+	s := newTestRBACStore(ns, "dda")
+	m := NewRBACManager(s)
+
+	// Register the same ServiceAccount, Role, ClusterRole, and standalone CRB twice for the same component.
+	require.NoError(t, m.AddServiceAccountByComponent(ns, "dca-sa", comp))
+	require.NoError(t, m.AddServiceAccountByComponent(ns, "dca-sa", comp))
+	require.NoError(t, m.AddPolicyRulesByComponent(ns, "dca-role", "dca-sa", []rbacv1.PolicyRule{rule1}, comp))
+	require.NoError(t, m.AddPolicyRulesByComponent(ns, "dca-role", "dca-sa", []rbacv1.PolicyRule{rule2}, comp))
+	require.NoError(t, m.AddClusterPolicyRulesByComponent(ns, "dca-cr", "dca-sa", []rbacv1.PolicyRule{rule1}, comp))
+	require.NoError(t, m.AddClusterPolicyRulesByComponent(ns, "dca-cr", "dca-sa", []rbacv1.PolicyRule{rule2}, comp))
+	require.NoError(t, m.AddClusterRoleBindingByComponent(ns, "dca-crb", "dca-sa", roleRef, comp))
+	require.NoError(t, m.AddClusterRoleBindingByComponent(ns, "dca-crb", "dca-sa", roleRef, comp))
+
+	// First deletion succeeds without duplicate-delete errors.
+	require.NoError(t, m.DeleteServiceAccountByComponent(comp))
+	require.NoError(t, m.DeleteRoleByComponent(comp))
+	require.NoError(t, m.DeleteClusterRoleByComponent(comp))
+	require.NoError(t, m.DeleteClusterRoleBindingByComponent(comp))
+
+	_, found := s.Get(kubernetes.ServiceAccountsKind, ns, "dca-sa")
+	assert.False(t, found)
+	_, found = s.Get(kubernetes.RolesKind, ns, "dca-role")
+	assert.False(t, found)
+	_, found = s.Get(kubernetes.RoleBindingKind, ns, "dca-role")
+	assert.False(t, found)
+	_, found = s.Get(kubernetes.ClusterRolesKind, "", "dca-cr")
+	assert.False(t, found)
+	_, found = s.Get(kubernetes.ClusterRoleBindingKind, "", "dca-cr")
+	assert.False(t, found)
+	_, found = s.Get(kubernetes.ClusterRoleBindingKind, "", "dca-crb")
+	assert.False(t, found)
+
+	// Second deletion is idempotent and returns no error.
+	require.NoError(t, m.DeleteServiceAccountByComponent(comp))
+	require.NoError(t, m.DeleteRoleByComponent(comp))
+	require.NoError(t, m.DeleteClusterRoleByComponent(comp))
+	require.NoError(t, m.DeleteClusterRoleBindingByComponent(comp))
+}
+
+func TestRBACManager_DeleteRoleByComponent_CrossNamespace(t *testing.T) {
+	agentNs := "datadog"
+	secretNs := "secrets-ns"
+	comp := string(v2alpha1.ClusterAgentComponentName)
+	rule := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}
+
+	s := newTestRBACStore(agentNs, "dda")
+	m := NewRBACManager(s)
+
+	require.NoError(t, m.AddPolicyRulesByComponent(secretNs, "secret-role", "dca-sa", []rbacv1.PolicyRule{rule}, comp, agentNs))
+
+	_, foundRole := s.Get(kubernetes.RolesKind, secretNs, "secret-role")
+	require.True(t, foundRole)
+	rbObj, foundRB := s.Get(kubernetes.RoleBindingKind, secretNs, "secret-role")
+	require.True(t, foundRB)
+	rb := rbObj.(*rbacv1.RoleBinding)
+	require.Equal(t, []rbacv1.Subject{{Kind: rbac.ServiceAccountKind, Name: "dca-sa", Namespace: agentNs}}, rb.Subjects)
+
+	require.NoError(t, m.DeleteRoleByComponent(comp))
+
+	_, foundRole = s.Get(kubernetes.RolesKind, secretNs, "secret-role")
+	assert.False(t, foundRole)
+	_, foundRB = s.Get(kubernetes.RoleBindingKind, secretNs, "secret-role")
+	assert.False(t, foundRB)
+}
+
+func TestRBACManager_DeleteByComponent_SharedResources(t *testing.T) {
+	agentNs := "datadog"
+	secretNs := "secrets-ns"
+	dcaComp := string(v2alpha1.ClusterAgentComponentName)
+	nodeComp := string(v2alpha1.NodeAgentComponentName)
+	rule := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}
+	roleRef := rbacv1.RoleRef{APIGroup: rbac.RbacAPIGroup, Kind: rbac.ClusterRoleKind, Name: "system:auth-delegator"}
+
+	t.Run("distinct service accounts on shared roles", func(t *testing.T) {
+		s := newTestRBACStore(agentNs, "dda")
+		m := NewRBACManager(s)
+
+		require.NoError(t, m.AddPolicyRulesByComponent(secretNs, "shared-role", "dca-sa", []rbacv1.PolicyRule{rule}, dcaComp, agentNs))
+		require.NoError(t, m.AddPolicyRulesByComponent(secretNs, "shared-role", "node-sa", []rbacv1.PolicyRule{rule}, nodeComp, agentNs))
+
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "dca-sa", []rbacv1.PolicyRule{rule}, dcaComp))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "node-sa", []rbacv1.PolicyRule{rule}, nodeComp))
+
+		require.NoError(t, m.AddClusterRoleBindingByComponent(agentNs, "shared-crb", "dca-sa", roleRef, dcaComp))
+		require.NoError(t, m.AddClusterRoleBindingByComponent(agentNs, "shared-crb", "node-sa", roleRef, nodeComp))
+
+		// Deleting DCA removes only DCA's subject; shared resources stay for NodeAgent.
+		require.NoError(t, m.DeleteRoleByComponent(dcaComp))
+		require.NoError(t, m.DeleteClusterRoleByComponent(dcaComp))
+		require.NoError(t, m.DeleteClusterRoleBindingByComponent(dcaComp))
+
+		_, found := s.Get(kubernetes.RolesKind, secretNs, "shared-role")
+		assert.True(t, found)
+		rbObj, found := s.Get(kubernetes.RoleBindingKind, secretNs, "shared-role")
+		require.True(t, found)
+		assert.Equal(t, []rbacv1.Subject{{Kind: rbac.ServiceAccountKind, Name: "node-sa", Namespace: agentNs}}, rbObj.(*rbacv1.RoleBinding).Subjects)
+
+		_, found = s.Get(kubernetes.ClusterRolesKind, "", "shared-cr")
+		assert.True(t, found)
+		crbObj, found := s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-cr")
+		require.True(t, found)
+		assert.Equal(t, []rbacv1.Subject{{Kind: rbac.ServiceAccountKind, Name: "node-sa", Namespace: agentNs}}, crbObj.(*rbacv1.ClusterRoleBinding).Subjects)
+
+		standaloneCRBObj, found := s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-crb")
+		require.True(t, found)
+		assert.Equal(t, []rbacv1.Subject{{Kind: rbac.ServiceAccountKind, Name: "node-sa", Namespace: agentNs}}, standaloneCRBObj.(*rbacv1.ClusterRoleBinding).Subjects)
+
+		// Deleting NodeAgent removes the shared resources completely.
+		require.NoError(t, m.DeleteRoleByComponent(nodeComp))
+		require.NoError(t, m.DeleteClusterRoleByComponent(nodeComp))
+		require.NoError(t, m.DeleteClusterRoleBindingByComponent(nodeComp))
+
+		_, found = s.Get(kubernetes.RolesKind, secretNs, "shared-role")
+		assert.False(t, found)
+		_, found = s.Get(kubernetes.RoleBindingKind, secretNs, "shared-role")
+		assert.False(t, found)
+		_, found = s.Get(kubernetes.ClusterRolesKind, "", "shared-cr")
+		assert.False(t, found)
+		_, found = s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-cr")
+		assert.False(t, found)
+		_, found = s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-crb")
+		assert.False(t, found)
+	})
+
+	t.Run("same service account shared by two components", func(t *testing.T) {
+		s := newTestRBACStore(agentNs, "dda")
+		m := NewRBACManager(s)
+
+		require.NoError(t, m.AddServiceAccountByComponent(agentNs, "shared-sa", dcaComp))
+		require.NoError(t, m.AddServiceAccountByComponent(agentNs, "shared-sa", nodeComp))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "shared-sa", []rbacv1.PolicyRule{rule}, dcaComp))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "shared-sa", []rbacv1.PolicyRule{rule}, nodeComp))
+
+		// Deleting DCA keeps both the SA and the subject in the shared CRB because NodeAgent still uses it.
+		require.NoError(t, m.DeleteServiceAccountByComponent(dcaComp))
+		require.NoError(t, m.DeleteClusterRoleByComponent(dcaComp))
+
+		_, found := s.Get(kubernetes.ServiceAccountsKind, agentNs, "shared-sa")
+		assert.True(t, found)
+		crbObj, found := s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-cr")
+		require.True(t, found)
+		assert.Equal(t, []rbacv1.Subject{{Kind: rbac.ServiceAccountKind, Name: "shared-sa", Namespace: agentNs}}, crbObj.(*rbacv1.ClusterRoleBinding).Subjects)
+
+		// Deleting NodeAgent removes both the SA and the shared ClusterRole/CRB.
+		require.NoError(t, m.DeleteServiceAccountByComponent(nodeComp))
+		require.NoError(t, m.DeleteClusterRoleByComponent(nodeComp))
+
+		_, found = s.Get(kubernetes.ServiceAccountsKind, agentNs, "shared-sa")
+		assert.False(t, found)
+		_, found = s.Get(kubernetes.ClusterRolesKind, "", "shared-cr")
+		assert.False(t, found)
+		_, found = s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-cr")
+		assert.False(t, found)
+	})
 }

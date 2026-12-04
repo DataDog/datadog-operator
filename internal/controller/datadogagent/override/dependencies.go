@@ -85,9 +85,10 @@ func overrideRBAC(logger logr.Logger, manager feature.ResourceManagers, override
 	if !createRBAC(override) {
 		rbacManager := manager.RBACManager()
 		logger.V(1).Info("Deleting RBACs", "component", string(component))
-		errs = append(errs, rbacManager.DeleteServiceAccountByComponent(string(component), namespace))
-		errs = append(errs, rbacManager.DeleteRoleByComponent(string(component), namespace))
+		errs = append(errs, rbacManager.DeleteServiceAccountByComponent(string(component)))
+		errs = append(errs, rbacManager.DeleteRoleByComponent(string(component)))
 		errs = append(errs, rbacManager.DeleteClusterRoleByComponent(string(component)))
+		errs = append(errs, rbacManager.DeleteClusterRoleBindingByComponent(string(component)))
 	}
 
 	// Note: ServiceAccountName overrides are taken into account in the global dependencies code (out of pattern)
