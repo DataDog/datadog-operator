@@ -1963,7 +1963,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 42ce91de6b6d13890882a2d79512eafd
+    agent.datadoghq.com/agentspechash: d24fb7606893765353db9e2bd7e17362
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -2254,6 +2254,8 @@ spec:
           name: port-14
           protocol: TCP
         resources: {}
+      nodeSelector:
+        kubernetes.io/os: linux
       serviceAccountName: datadog-agent-cluster-agent
       volumes:
       - configMap:
