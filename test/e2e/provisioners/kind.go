@@ -96,6 +96,18 @@ func newKindVMRunOpts(params *KubernetesProvisionerParams) []kindvm.RunOption {
 	runOpts := []kindvm.RunOption{
 		kindvm.WithName(provisionerName),
 		kindvm.WithVMOptions(ec2.WithUserData(UserData), ec2.WithInstanceType("m5.xlarge")),
+		// The kindvm provisioner defaults to a VM without internet access, which only
+		// reaches the internal ECR mirror. The suites pull the Agent and test workload
+		// images from public registries (public.ecr.aws, Docker Hub).
+		kindvm.WithInternetAccess(),
+		// Run the fakeintake as a container on the VM rather than on ECS Fargate:
+		// the VM no longer waits for the ECS service, and the fakeintake goes away
+		// with the VM at destroy. No-op when the fakeintake is disabled.
+		kindvm.WithFakeintakeOnHost(),
+		// The suites use neither the VPA CRD nor the framework's CSI driver chart
+		// (the untaint suite deploys its own DatadogCSIDriver through the operator).
+		kindvm.WithoutVPA(),
+		kindvm.WithoutCSIDriver(),
 	}
 
 	// Configure custom worker nodes (labels/taints) when requested. Used by the
@@ -359,7 +371,7 @@ func localKindRunFunc(ctx *pulumi.Context, env *environments.Kubernetes, params 
 
 	ns, err := corev1.NewNamespace(ctx, localEnv.CommonNamer().ResourceName("k8s-namespace"), &corev1.NamespaceArgs{Metadata: &metav1.ObjectMetaArgs{
 		Name: pulumi.String("e2e-operator"),
-	}}, pulumi.Provider(kindKubeProvider))
+	}}, pulumi.Provider(kindKubeProvider), pulumi.DeletedWith(kindKubeProvider))
 
 	if err != nil {
 		return err
@@ -411,7 +423,7 @@ func localKindRunFunc(ctx *pulumi.Context, env *environments.Kubernetes, params 
 	for _, workload := range params.yamlWorkloads {
 		_, err = yaml.NewConfigFile(ctx, workload.Name, &yaml.ConfigFileArgs{
 			File: workload.Path,
-		}, pulumi.Provider(kindKubeProvider))
+		}, pulumi.Provider(kindKubeProvider), pulumi.DeletedWith(kindKubeProvider))
 		if err != nil {
 			return err
 		}
@@ -427,11 +439,14 @@ func localKindRunFunc(ctx *pulumi.Context, env *environments.Kubernetes, params 
 	return nil
 }
 
-// KustomizeWorkloadAppFunc Installs the operator e2e kustomize directory and any extra kustomize resources
+// KustomizeWorkloadAppFunc Installs the operator e2e kustomize directory and any extra kustomize resources.
+//
+// The resources are DeletedWith the Kubernetes provider: the stack destroy deletes the cluster, so it skips
+// deleting them one by one through the API.
 func KustomizeWorkloadAppFunc(name string, extraKustomizeResources []string) func(e config.Env, kubeProvider *kubernetes.Provider) (*kubeComp.Workload, error) {
 	return func(e config.Env, kubeProvider *kubernetes.Provider) (*kubeComp.Workload, error) {
 		k8sComponent := &kubeComp.Workload{}
-		if err := e.Ctx().RegisterComponentResource("dd:apps", fmt.Sprintf("kustomize-%s", name), k8sComponent, pulumi.DeleteBeforeReplace(true)); err != nil {
+		if err := e.Ctx().RegisterComponentResource("dd:apps", fmt.Sprintf("kustomize-%s", name), k8sComponent, pulumi.DeleteBeforeReplace(true), pulumi.DeletedWith(kubeProvider)); err != nil {
 			return nil, err
 		}
 
@@ -448,6 +463,7 @@ func KustomizeWorkloadAppFunc(name string, extraKustomizeResources []string) fun
 		kustomizeOpts := []pulumi.ResourceOption{
 			pulumi.Provider(kubeProvider),
 			pulumi.Parent(k8sComponent),
+			pulumi.DeletedWith(kubeProvider),
 		}
 
 		_, err = kustomize.NewDirectory(e.Ctx(), "e2e-manager",
@@ -461,16 +477,17 @@ func KustomizeWorkloadAppFunc(name string, extraKustomizeResources []string) fun
 	}
 }
 
-// YAMLWorkloadAppFunc Applies a Kubernetes resource yaml file
+// YAMLWorkloadAppFunc Applies a Kubernetes resource yaml file. Like KustomizeWorkloadAppFunc, its resources are
+// DeletedWith the Kubernetes provider.
 func YAMLWorkloadAppFunc(yamlWorkload YAMLWorkload) func(e config.Env, kubeProvider *kubernetes.Provider) (*kubeComp.Workload, error) {
 	return func(e config.Env, kubeProvider *kubernetes.Provider) (*kubeComp.Workload, error) {
 		k8sComponent := &kubeComp.Workload{}
-		if err := e.Ctx().RegisterComponentResource("dd:apps", "k8s-apply", k8sComponent); err != nil {
+		if err := e.Ctx().RegisterComponentResource("dd:apps", "k8s-apply", k8sComponent, pulumi.DeletedWith(kubeProvider)); err != nil {
 			return nil, err
 		}
 		_, err := yaml.NewConfigFile(e.Ctx(), yamlWorkload.Name, &yaml.ConfigFileArgs{
 			File: yamlWorkload.Path,
-		}, pulumi.Provider(kubeProvider))
+		}, pulumi.Provider(kubeProvider), pulumi.DeletedWith(kubeProvider))
 		if err != nil {
 			return nil, err
 		}
