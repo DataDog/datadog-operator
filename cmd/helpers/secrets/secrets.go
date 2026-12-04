@@ -102,9 +102,13 @@ func readSecret(root *os.Root, rootErr error, name string) s.Secret {
 	return s.Secret{Value: value, ErrorMsg: errMsg}
 }
 
-// readSecretFile follows symlinks only within the configured directory.
+// readSecretFile follows symlinks only within the configured directory. It opens name
+// first so a Secret volume update can't remove a path resolved in advance.
 func readSecretFile(root *os.Root, name string) (string, error) {
-	file, err := root.Open(resolveInside(root.Name(), name))
+	file, err := root.Open(name)
+	if err != nil {
+		file, err = root.Open(resolveInside(root.Name(), name))
+	}
 	if err != nil {
 		return "", err
 	}
