@@ -21,15 +21,15 @@ import (
 
 // RBACManager use to manage RBAC resources.
 type RBACManager interface {
-	AddServiceAccount(namespace string, name string) error
 	AddServiceAccountByComponent(namespace, name, component string) error
-	AddServiceAccountAnnotations(namespace string, name string, annotations map[string]string) error
-	AddPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, saNamespace ...string) error
+	AddServiceAccountAnnotations(namespace, name string, annotations map[string]string) error
 	AddPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string, saNamespace ...string) error
-	AddRoleBinding(roleNamespace, roleName, saNamespace, saName string, roleRef rbacv1.RoleRef) error
-	AddClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error
 	AddClusterPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string) error
-	AddClusterRoleBinding(namespace string, name string, saName string, roleRef rbacv1.RoleRef) error
+	// AddExternalClusterPolicyRules adds PolicyRules to a ClusterRole and ClusterRoleBinding
+	// for a non-Datadog ServiceAccount (for example, kube-system/horizontal-pod-autoscaler).
+	// Resources added through this method are not associated with a Datadog component and are
+	// therefore not affected by component createRbac overrides.
+	AddExternalClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error
 	AddClusterRoleBindingByComponent(namespace string, name string, saName string, roleRef rbacv1.RoleRef, component string) error
 	DeleteServiceAccountByComponent(component string) error
 	DeleteRoleByComponent(component string) error
@@ -106,8 +106,8 @@ func filterSubjects(subjects []rbacv1.Subject, toRemove map[saSubject]struct{}) 
 	return filtered
 }
 
-// AddServiceAccount use to create a ServiceAccount
-func (m *rbacManagerImpl) AddServiceAccount(namespace string, name string) error {
+// addServiceAccount is used to create a ServiceAccount.
+func (m *rbacManagerImpl) addServiceAccount(namespace string, name string) error {
 	obj, _ := m.store.GetOrCreate(kubernetes.ServiceAccountsKind, namespace, name)
 	sa, ok := obj.(*corev1.ServiceAccount)
 	if !ok {
@@ -119,7 +119,7 @@ func (m *rbacManagerImpl) AddServiceAccount(namespace string, name string) error
 
 // AddServiceAccountByComponent is used to create a ServiceAccount and associate it with a component
 func (m *rbacManagerImpl) AddServiceAccountByComponent(namespace, name, component string) error {
-	if err := m.AddServiceAccount(namespace, name); err != nil {
+	if err := m.addServiceAccount(namespace, name); err != nil {
 		return err
 	}
 	if m.serviceAccountComponents == nil {
@@ -133,8 +133,8 @@ func (m *rbacManagerImpl) AddServiceAccountByComponent(namespace, name, componen
 	return nil
 }
 
-// DeleteServiceAccount use to remove a ServiceAccount from the store
-func (m *rbacManagerImpl) DeleteServiceAccount(namespace string, name string) error {
+// deleteServiceAccount is used to remove a ServiceAccount from the store.
+func (m *rbacManagerImpl) deleteServiceAccount(namespace string, name string) error {
 	found := m.store.Delete(kubernetes.ServiceAccountsKind, namespace, name)
 	if !found {
 		return fmt.Errorf("unable to delete ServiceAccount from the store because it was not found: %s/%s", namespace, name)
@@ -151,7 +151,7 @@ func (m *rbacManagerImpl) DeleteServiceAccountByComponent(component string) erro
 		delete(comps, component)
 		if len(comps) == 0 {
 			delete(m.serviceAccountComponents, key)
-			errs = append(errs, m.DeleteServiceAccount(key.Namespace, key.Name))
+			errs = append(errs, m.deleteServiceAccount(key.Namespace, key.Name))
 		}
 	}
 	return errors.NewAggregate(errs)
@@ -171,8 +171,8 @@ func (m *rbacManagerImpl) AddServiceAccountAnnotations(namespace, saName string,
 	return m.store.AddOrUpdate(kubernetes.ServiceAccountsKind, sa)
 }
 
-// AddPolicyRules is used to add PolicyRules to a Role. It also creates the RoleBinding.
-func (m *rbacManagerImpl) AddPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, saNamespace ...string) error {
+// addPolicyRules is used to add PolicyRules to a Role. It also creates the RoleBinding.
+func (m *rbacManagerImpl) addPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, saNamespace ...string) error {
 	obj, _ := m.store.GetOrCreate(kubernetes.RolesKind, namespace, roleName)
 	role, ok := obj.(*rbacv1.Role)
 	if !ok {
@@ -196,12 +196,12 @@ func (m *rbacManagerImpl) AddPolicyRules(namespace string, roleName string, saNa
 		targetSaNamespace = saNamespace[0]
 	}
 
-	return m.AddRoleBinding(namespace, roleName, targetSaNamespace, saName, roleRef)
+	return m.addRoleBinding(namespace, roleName, targetSaNamespace, saName, roleRef)
 }
 
 // AddPolicyRulesByComponent is used to add PolicyRules to a Role, create a RoleBinding, and associate them with a component
 func (m *rbacManagerImpl) AddPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string, saNamespace ...string) error {
-	if err := m.AddPolicyRules(namespace, roleName, saName, policies, saNamespace...); err != nil {
+	if err := m.addPolicyRules(namespace, roleName, saName, policies, saNamespace...); err != nil {
 		return err
 	}
 	targetSaNamespace := namespace
@@ -215,8 +215,8 @@ func (m *rbacManagerImpl) AddPolicyRulesByComponent(namespace string, roleName s
 	return nil
 }
 
-// DeleteRole is used to delete a Role and RoleBinding.
-func (m *rbacManagerImpl) DeleteRole(namespace string, roleName string) error {
+// deleteRole is used to delete a Role and RoleBinding.
+func (m *rbacManagerImpl) deleteRole(namespace string, roleName string) error {
 	found := m.store.Delete(kubernetes.RolesKind, namespace, roleName)
 	if !found {
 		return fmt.Errorf("unable to delete Role from the store because it was not found: %s/%s", namespace, roleName)
@@ -255,7 +255,7 @@ func (m *rbacManagerImpl) DeleteRoleByComponent(component string) error {
 		delete(comps, component)
 		if len(comps) == 0 {
 			delete(m.roleComponents, key)
-			errs = append(errs, m.DeleteRole(key.Namespace, key.Name))
+			errs = append(errs, m.deleteRole(key.Namespace, key.Name))
 		} else {
 			errs = append(errs, m.removeRoleBindingSubjects(key.Namespace, key.Name, subjectsToRemove(removedSubs, comps)))
 		}
@@ -263,8 +263,8 @@ func (m *rbacManagerImpl) DeleteRoleByComponent(component string) error {
 	return errors.NewAggregate(errs)
 }
 
-// AddClusterPolicyRules use to add PolicyRules to a ClusterRole. It also create the ClusterRoleBinding.
-func (m *rbacManagerImpl) AddClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error {
+// addClusterPolicyRules is used to add PolicyRules to a ClusterRole. It also creates the ClusterRoleBinding.
+func (m *rbacManagerImpl) addClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error {
 	obj, _ := m.store.GetOrCreate(kubernetes.ClusterRolesKind, "", roleName)
 	clusterRole, ok := obj.(*rbacv1.ClusterRole)
 	if !ok {
@@ -282,12 +282,18 @@ func (m *rbacManagerImpl) AddClusterPolicyRules(namespace string, roleName strin
 		Kind:     rbac.ClusterRoleKind,
 		Name:     roleName,
 	}
-	return m.AddClusterRoleBinding(namespace, roleName, saName, roleRef)
+	return m.addClusterRoleBinding(namespace, roleName, saName, roleRef)
+}
+
+// AddExternalClusterPolicyRules adds PolicyRules to a ClusterRole and ClusterRoleBinding
+// for a non-Datadog ServiceAccount not owned by any Datadog component.
+func (m *rbacManagerImpl) AddExternalClusterPolicyRules(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule) error {
+	return m.addClusterPolicyRules(namespace, roleName, saName, policies)
 }
 
 // AddClusterPolicyRulesByComponent use to add PolicyRules to a ClusterRole. It also create the ClusterRoleBinding.
 func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(namespace string, roleName string, saName string, policies []rbacv1.PolicyRule, component string) error {
-	if err := m.AddClusterPolicyRules(namespace, roleName, saName, policies); err != nil {
+	if err := m.addClusterPolicyRules(namespace, roleName, saName, policies); err != nil {
 		return err
 	}
 	if m.clusterRoleComponents == nil {
@@ -297,8 +303,8 @@ func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(namespace string, rol
 	return nil
 }
 
-// DeleteClusterRole is used to delete a ClusterRole and ClusterRoleBinding.
-func (m *rbacManagerImpl) DeleteClusterRole(roleName string) error {
+// deleteClusterRole is used to delete a ClusterRole and ClusterRoleBinding.
+func (m *rbacManagerImpl) deleteClusterRole(roleName string) error {
 	found := m.store.Delete(kubernetes.ClusterRolesKind, "", roleName)
 	if !found {
 		return fmt.Errorf("unable to delete ClusterRole from the store because it was not found: %s/%s", "", roleName)
@@ -312,7 +318,7 @@ func (m *rbacManagerImpl) DeleteClusterRole(roleName string) error {
 	return nil
 }
 
-func (m *rbacManagerImpl) DeleteClusterRoleBinding(roleName string) error {
+func (m *rbacManagerImpl) deleteClusterRoleBinding(roleName string) error {
 	found := m.store.Delete(kubernetes.ClusterRoleBindingKind, "", roleName)
 	if !found {
 		return fmt.Errorf("unable to delete ClusterRoleBinding from the store because it was not found: %s/%s", "", roleName)
@@ -347,7 +353,7 @@ func (m *rbacManagerImpl) DeleteClusterRoleByComponent(component string) error {
 		delete(comps, component)
 		if len(comps) == 0 {
 			delete(m.clusterRoleComponents, roleName)
-			errs = append(errs, m.DeleteClusterRole(roleName))
+			errs = append(errs, m.deleteClusterRole(roleName))
 		} else {
 			errs = append(errs, m.removeClusterRoleBindingSubjects(roleName, subjectsToRemove(removedSubs, comps)))
 		}
@@ -355,8 +361,8 @@ func (m *rbacManagerImpl) DeleteClusterRoleByComponent(component string) error {
 	return errors.NewAggregate(errs)
 }
 
-// AddRoleBinding is used to create a standalone RoleBinding.
-func (m *rbacManagerImpl) AddRoleBinding(roleNamespace, roleName, saNamespace, saName string, roleRef rbacv1.RoleRef) error {
+// addRoleBinding is used to create a standalone RoleBinding.
+func (m *rbacManagerImpl) addRoleBinding(roleNamespace, roleName, saNamespace, saName string, roleRef rbacv1.RoleRef) error {
 	bindingObj, _ := m.store.GetOrCreate(kubernetes.RoleBindingKind, roleNamespace, roleName)
 	roleBinding, ok := bindingObj.(*rbacv1.RoleBinding)
 	if !ok {
@@ -385,8 +391,8 @@ func (m *rbacManagerImpl) AddRoleBinding(roleNamespace, roleName, saNamespace, s
 	return nil
 }
 
-// AddClusterRoleBinding is used to create a standalone ClusterRoleBinding.
-func (m *rbacManagerImpl) AddClusterRoleBinding(namespace string, roleName string, saName string, roleRef rbacv1.RoleRef) error {
+// addClusterRoleBinding is used to create a standalone ClusterRoleBinding.
+func (m *rbacManagerImpl) addClusterRoleBinding(namespace string, roleName string, saName string, roleRef rbacv1.RoleRef) error {
 	bindingObj, _ := m.store.GetOrCreate(kubernetes.ClusterRoleBindingKind, "", roleName)
 	clusterRoleBinding, ok := bindingObj.(*rbacv1.ClusterRoleBinding)
 	if !ok {
@@ -417,7 +423,7 @@ func (m *rbacManagerImpl) AddClusterRoleBinding(namespace string, roleName strin
 
 // AddClusterRoleBindingByComponent is used to create a standalone ClusterRoleBinding and associate it with a component.
 func (m *rbacManagerImpl) AddClusterRoleBindingByComponent(namespace string, roleName string, saName string, roleRef rbacv1.RoleRef, component string) error {
-	if err := m.AddClusterRoleBinding(namespace, roleName, saName, roleRef); err != nil {
+	if err := m.addClusterRoleBinding(namespace, roleName, saName, roleRef); err != nil {
 		return err
 	}
 	if m.clusterRoleBindingComponents == nil {
@@ -437,7 +443,7 @@ func (m *rbacManagerImpl) DeleteClusterRoleBindingByComponent(component string) 
 		delete(comps, component)
 		if len(comps) == 0 {
 			delete(m.clusterRoleBindingComponents, roleName)
-			errs = append(errs, m.DeleteClusterRoleBinding(roleName))
+			errs = append(errs, m.deleteClusterRoleBinding(roleName))
 		} else {
 			errs = append(errs, m.removeClusterRoleBindingSubjects(roleName, subjectsToRemove(removedSubs, comps)))
 		}

@@ -161,11 +161,9 @@ func TestRBACManager_AddPolicyRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &rbacManagerImpl{
-				store: tt.store,
-			}
-			if err := m.AddPolicyRules(tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies); (err != nil) != tt.wantErr {
-				t.Errorf("RBACManager.AddPolicyRules() error = %v, wantErr %v", err, tt.wantErr)
+			m := NewRBACManager(tt.store)
+			if err := m.AddPolicyRulesByComponent(tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies, string(v2alpha1.ClusterAgentComponentName)); (err != nil) != tt.wantErr {
+				t.Errorf("RBACManager.AddPolicyRulesByComponent() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.validateFunc != nil {
 				tt.validateFunc(t, tt.store)
@@ -268,11 +266,9 @@ func TestRBACManager_AddClusterPolicyRules(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := &rbacManagerImpl{
-				store: tt.store,
-			}
-			if err := m.AddClusterPolicyRules(tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies); (err != nil) != tt.wantErr {
-				t.Errorf("RBACManager.AddClusterPolicyRules() error = %v, wantErr %v", err, tt.wantErr)
+			m := NewRBACManager(tt.store)
+			if err := m.AddClusterPolicyRulesByComponent(tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies, string(v2alpha1.ClusterAgentComponentName)); (err != nil) != tt.wantErr {
+				t.Errorf("RBACManager.AddClusterPolicyRulesByComponent() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.validateFunc != nil {
 				tt.validateFunc(t, tt.store)
@@ -595,4 +591,18 @@ func TestRBACManager_DeleteByComponent_SharedResources(t *testing.T) {
 		_, found = s.Get(kubernetes.ClusterRoleBindingKind, "", "shared-cr")
 		assert.False(t, found)
 	})
+}
+
+func TestRBACManager_AddExternalClusterPolicyRules_UntouchedByComponentDelete(t *testing.T) {
+	s := newTestRBACStore("datadog", "dda")
+	m := NewRBACManager(s)
+	rule := rbacv1.PolicyRule{APIGroups: []string{"external.metrics.k8s.io"}, Resources: []string{"*"}, Verbs: []string{"get", "list", "watch"}}
+
+	require.NoError(t, m.AddExternalClusterPolicyRules("kube-system", "external-metrics-reader", "horizontal-pod-autoscaler", []rbacv1.PolicyRule{rule}))
+	require.NoError(t, m.DeleteClusterRoleByComponent(string(v2alpha1.ClusterAgentComponentName)))
+
+	_, foundCR := s.Get(kubernetes.ClusterRolesKind, "", "external-metrics-reader")
+	assert.True(t, foundCR)
+	_, foundCRB := s.Get(kubernetes.ClusterRoleBindingKind, "", "external-metrics-reader")
+	assert.True(t, foundCRB)
 }
