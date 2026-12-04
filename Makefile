@@ -399,7 +399,7 @@ licenses: bin/$(PLATFORM)/go-licenses
 		IFS=/ read -r goos goarch cgo <<< "$$target"; \
 		printf 'Generating licenses for %s/%s (CGO_ENABLED=%s)\n' "$$goos" "$$goarch" "$$cgo"; \
 		if ! GOOS="$$goos" GOARCH="$$goarch" CGO_ENABLED="$$cgo" \
-			./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/helpers ./cmd/yaml-mapper \
+			./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/yaml-mapper \
 			--template ./hack/licenses.tpl > "$$reports/$$goos-$$goarch-$$cgo.csv" 2> "$$reports/errors"; then \
 			cat "$$reports/errors" >&2; \
 			exit 1; \
