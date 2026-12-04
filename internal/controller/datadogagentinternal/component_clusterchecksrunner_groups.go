@@ -99,6 +99,12 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 		}
 	}
 
+	if group.Name == componentccr.CoreGroupName && deployment.Spec.Replicas == nil && coreGroupSizingEnabled(ddai) {
+		if err := r.sizeCoreGroup(ctx, deployment); err != nil {
+			objLogger.Error(err, "sizing the core cluster checks runner group")
+		}
+	}
+
 	// The DDA-to-DDAI conversion only stamps the token checksum on the runner override when the default runners are on.
 	if dcaOverride := ddai.Spec.Override[datadoghqv2alpha1.ClusterAgentComponentName]; dcaOverride != nil {
 		if checksum, ok := dcaOverride.Annotations[global.GetDCATokenChecksumAnnotationKey()]; ok {

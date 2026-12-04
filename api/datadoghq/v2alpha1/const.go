@@ -41,6 +41,10 @@ const AnnotationExperimentalClusterChecksRunnerGroups = "agent.datadoghq.com/exp
 // AnnotationExperimentalCoreChecksRunnerDefault enables the built-in core runner group when "true".
 const AnnotationExperimentalCoreChecksRunnerDefault = "agent.datadoghq.com/experimental-core-checks-runner-default"
 
+// AnnotationExperimentalCoreGroupSizing turns off sizing the core runner group from the cluster's size when "false", so
+// an autoscaler can own its replica count.
+const AnnotationExperimentalCoreGroupSizing = "agent.datadoghq.com/experimental-core-group-sizing"
+
 // Fleet pending-operation annotations. The fleet daemon writes these
 // annotations to durably track the single in-flight async operation for a DDA
 // so it can recover after restarts.

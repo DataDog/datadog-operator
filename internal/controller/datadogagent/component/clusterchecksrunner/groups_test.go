@@ -63,7 +63,7 @@ func core(checks ...string) Group {
 	if len(checks) == 0 {
 		checks = []string{constants.KubeStateMetricsCoreCheckName, constants.OrchestratorCheckName, constants.HelmCheckName}
 	}
-	return Group{Name: CoreGroupName, Checks: checks, Override: &v2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(2))}}
+	return Group{Name: CoreGroupName, Checks: checks}
 }
 
 func TestDeclaredGroups(t *testing.T) {
@@ -95,9 +95,9 @@ func TestDeclaredGroups(t *testing.T) {
 			wantErr:     true,
 		},
 		{
-			name:        "a core entry without replicas keeps the default of 2",
+			name:        "a core entry without replicas leaves the count to sizing",
 			annotations: map[string]string{coreKey: "true", groupsKey: `[{"name":"core","override":{"priorityClassName":"high"}}]`},
-			want:        []Group{{Name: CoreGroupName, Checks: core().Checks, Override: &v2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(2)), PriorityClassName: new("high")}}},
+			want:        []Group{{Name: CoreGroupName, Checks: core().Checks, Override: &v2alpha1.DatadogAgentComponentOverride{PriorityClassName: new("high")}}},
 		},
 		{
 			name:        "a core entry is skipped when the built-in group is off",
