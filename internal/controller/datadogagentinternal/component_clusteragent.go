@@ -89,13 +89,16 @@ func (c *ClusterAgentComponent) CleanupDependencies(ctx context.Context, ddai *v
 	// Delete associated RBACs as well
 	rbacManager := resourcesManager.RBACManager()
 	ctrl.LoggerFrom(ctx).Info("Deleting Cluster Agent RBACs")
-	if err := rbacManager.DeleteServiceAccountByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName), ddai.Namespace); err != nil {
+	if err := rbacManager.DeleteServiceAccountByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName)); err != nil {
 		return reconcile.Result{}, err
 	}
-	if err := rbacManager.DeleteRoleByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName), ddai.Namespace); err != nil {
+	if err := rbacManager.DeleteRoleByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName)); err != nil {
 		return reconcile.Result{}, err
 	}
 	if err := rbacManager.DeleteClusterRoleByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName)); err != nil {
+		return reconcile.Result{}, err
+	}
+	if err := rbacManager.DeleteClusterRoleBindingByComponent(string(datadoghqv2alpha1.ClusterAgentComponentName)); err != nil {
 		return reconcile.Result{}, err
 	}
 	return reconcile.Result{}, nil

@@ -122,7 +122,7 @@ func (f *kaiSchedulerFeature) ManageDependencies(managers feature.ResourceManage
 		return nil
 	}
 
-	if err := managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), getKAISchedulerRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kaiSchedulerClusterAgentRBACPolicyRules); err != nil {
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), getKAISchedulerRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kaiSchedulerClusterAgentRBACPolicyRules, string(v2alpha1.ClusterAgentComponentName)); err != nil {
 		return fmt.Errorf("failed to add KAI Scheduler Cluster Agent RBAC: %w", err)
 	}
 	return nil

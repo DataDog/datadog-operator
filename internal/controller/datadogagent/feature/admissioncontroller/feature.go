@@ -309,10 +309,10 @@ func (f *admissionControllerFeature) ManageDependencies(managers feature.Resourc
 	}
 
 	// rbac
-	if err := managers.RBACManager().AddClusterPolicyRules(ns, rbacName, f.serviceAccountName, f.getRBACClusterPolicyRules()); err != nil {
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(ns, rbacName, f.serviceAccountName, f.getRBACClusterPolicyRules(), string(v2alpha1.ClusterAgentComponentName)); err != nil {
 		return err
 	}
-	if err := managers.RBACManager().AddPolicyRules(ns, rbacName, f.serviceAccountName, getRBACPolicyRules()); err != nil {
+	if err := managers.RBACManager().AddPolicyRulesByComponent(ns, rbacName, f.serviceAccountName, getRBACPolicyRules(), string(v2alpha1.ClusterAgentComponentName)); err != nil {
 		return err
 	}
 
