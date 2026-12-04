@@ -11,6 +11,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
@@ -165,11 +166,34 @@ instances:
 				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.86.0").
 				WithClusterChecksRunnerImage("gcr.io/datadoghq/agent:7.86.0").
 				Build(),
+			FeatureOptions:       &feature.Options{ActivatedClusterChecksRunnerGroups: []string{componentccr.CoreGroupName}},
 			WantConfigure:        true,
 			ClusterAgent:         orchestratorExplorerClusterAgentWantFunc(),
 			Agent:                test.NewDefaultComponentTest().WithWantFunc(orchestratorExplorerNodeAgentNoProcessAgentWantFunc),
 			ClusterChecksRunner:  test.NewDefaultComponentTest().WithWantFunc(orchestratorExplorerClusterChecksRunnerWantFunc),
 			WantDependenciesFunc: test.WantClusterRoleBindingSubject("-datadog-orch-exp-ccr", "datadog-cluster-checks-runner"),
+		},
+		{
+			Name: "orchestrator explorer enabled in mixed mode, core runner group not activated yet",
+			DDA: testutils.NewDatadogAgentBuilder().
+				WithName("datadog").
+				WithOrchestratorExplorerEnabled(true).
+				WithOrchestratorExplorerScrubContainers(true).
+				WithOrchestratorExplorerExtraTags([]string{"a:z", "b:y", "c:x"}).
+				WithOrchestratorExplorerDDUrl("https://foo.bar").
+				WithOrchestratorExplorerCustomConfigData(customConfData).
+				WithClusterChecksEnabled(true).
+				WithClusterChecksUseCLCEnabled(false).
+				WithCoreChecksRunnerDefault().
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.51.0"}}).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.86.0").
+				WithClusterChecksRunnerImage("gcr.io/datadoghq/agent:7.86.0").
+				Build(),
+			WantConfigure:        true,
+			ClusterAgent:         orchestratorExplorerClusterAgentWantFunc(),
+			Agent:                test.NewDefaultComponentTest().WithWantFunc(orchestratorExplorerNodeAgentNoProcessAgentWantFunc),
+			ClusterChecksRunner:  test.NewDefaultComponentTest().WithWantFunc(orchestratorExplorerNoClusterChecksRunnerEnvsWantFunc),
+			WantDependenciesFunc: test.WantClusterRoleBindingSubject("-datadog-orch-exp-dca", "datadog-cluster-agent"),
 		},
 		{
 			Name: "orchestrator explorer enabled on version requiring process agent",
@@ -215,6 +239,12 @@ func orchestratorExplorerNodeAgentNoProcessAgentWantFunc(t testing.TB, mgrInterf
 	assert.True(t, apiutils.IsEqualStruct(agentEnvVars, nil), "Process agent envvars \ndiff = %s", cmp.Diff(agentEnvVars, expectedOrchestratorEnvs))
 	agentEnvVars = mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 	assert.True(t, apiutils.IsEqualStruct(agentEnvVars, expectedOrchestratorEnvs), "Core agent envvars \ndiff = %s", cmp.Diff(agentEnvVars, expectedOrchestratorEnvs))
+}
+
+func orchestratorExplorerNoClusterChecksRunnerEnvsWantFunc(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+	mgr := mgrInterface.(*fake.PodTemplateManagers)
+	assert.Empty(t, mgr.EnvVarMgr.EnvVarsByC[apicommon.AllContainers])
+	assert.Empty(t, mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterChecksRunnersContainerName])
 }
 
 func orchestratorExplorerClusterChecksRunnerWantFunc(t testing.TB, mgrInterface feature.PodTemplateManagers) {

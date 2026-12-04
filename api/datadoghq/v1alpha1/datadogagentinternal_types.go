@@ -34,6 +34,23 @@ type DatadogAgentInternalStatus struct {
 	// RemoteConfigConfiguration stores the configuration received from RemoteConfig.
 	// +optional
 	RemoteConfigConfiguration *v2alpha1.RemoteConfigConfiguration `json:"remoteConfigConfiguration,omitempty"`
+	// ClusterChecksRunnerGroups reports the deployed runner groups that wait for an available runner before taking
+	// their checks.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	ClusterChecksRunnerGroups []ClusterChecksRunnerGroupStatus `json:"clusterChecksRunnerGroups,omitempty"`
+}
+
+// ClusterChecksRunnerGroupStatus reports whether a runner group takes its checks.
+// +k8s:openapi-gen=true
+type ClusterChecksRunnerGroupStatus struct {
+	// Name is the runner group's name.
+	Name string `json:"name"`
+	// ActivatedAt is when the group first had an available runner, and is unset while it waits for one. From then on
+	// the Cluster Agent sends the group its checks, even while its runners are unavailable.
+	// +optional
+	ActivatedAt *metav1.Time `json:"activatedAt,omitempty"`
 }
 
 // DatadogAgentInternal is the Schema for the datadogagentinternals API

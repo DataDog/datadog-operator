@@ -8950,6 +8950,33 @@
           },
           "type": "object"
         },
+        "clusterChecksRunnerGroups": {
+          "description": "ClusterChecksRunnerGroups reports the deployed runner groups that wait for an available runner before taking\ntheir checks.",
+          "items": {
+            "additionalProperties": false,
+            "description": "ClusterChecksRunnerGroupStatus reports whether a runner group takes its checks.",
+            "properties": {
+              "activatedAt": {
+                "description": "ActivatedAt is when the group first had an available runner, and is unset while it waits for one. From then on\nthe Cluster Agent sends the group its checks, even while its runners are unavailable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name is the runner group's name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
         "conditions": {
           "description": "Conditions Represents the latest available observations of a DatadogAgent's current state.",
           "items": {

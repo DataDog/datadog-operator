@@ -11,11 +11,13 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -27,6 +29,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -39,13 +42,14 @@ import (
 )
 
 func newTestReconciler(sch *runtime.Scheme, objects ...client.Object) *Reconciler {
-	fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(objects...).Build()
+	fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(objects...).WithStatusSubresource(&datadoghqv1alpha1.DatadogAgentInternal{}).Build()
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(scheme.Scheme, corev1.EventSource{Component: "component_clusterchecksrunner_groups_test"})
 	return &Reconciler{
-		client:   fakeClient,
-		recorder: recorder,
-		scheme:   sch,
+		client:    fakeClient,
+		apiReader: fakeClient,
+		recorder:  recorder,
+		scheme:    sch,
 	}
 }
 
@@ -500,4 +504,198 @@ func TestReconcileClusterChecksRunnerGroupsServiceAccount(t *testing.T) {
 	deployments := reconcileGroups(t, ddai, true)
 	assert.Equal(t, "runner-account", deployments["foo-cluster-checks-runner-http"].Spec.Template.Spec.ServiceAccountName, "inherited from the default runners")
 	assert.Equal(t, "group-account", deployments["foo-cluster-checks-runner-redis"].Spec.Template.Spec.ServiceAccountName, "a group's own ServiceAccount wins")
+}
+
+func newGroupDeployment(ddai *datadoghqv1alpha1.DatadogAgentInternal, groupName string, generation int64, status appsv1.DeploymentStatus) *appsv1.Deployment {
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       componentccr.GetClusterChecksRunnerGroupName(ddai, groupName),
+			Namespace:  ddai.Namespace,
+			Generation: generation,
+		},
+		Status: status,
+	}
+}
+
+func TestActivateClusterChecksRunnerGroups(t *testing.T) {
+	now := metav1.NewTime(time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC))
+	earlier := metav1.NewTime(now.Add(-time.Hour))
+	available := appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
+	http := []componentccr.Group{{Name: "http", Checks: []string{"http_check"}}}
+	waiting := []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}}
+	activatedEarlier := []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &earlier}}
+
+	tests := []struct {
+		name          string
+		groups        []componentccr.Group
+		coreKnob      bool
+		status        []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus
+		apiStatus     []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus
+		deployment    *appsv1.DeploymentStatus
+		wantActivated []string
+		wantStatus    []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus
+		wantCondition metav1.ConditionStatus
+		wantEvent     bool
+	}{
+		{
+			name:          "core not created yet",
+			coreKnob:      true,
+			wantStatus:    waiting,
+			wantCondition: metav1.ConditionFalse,
+		},
+		{
+			name:          "core has no available runner",
+			coreKnob:      true,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 2, UpdatedReplicas: 2},
+			wantStatus:    waiting,
+			wantCondition: metav1.ConditionFalse,
+		},
+		{
+			name:          "core's available runner predates the current generation",
+			coreKnob:      true,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2},
+			wantStatus:    waiting,
+			wantCondition: metav1.ConditionFalse,
+		},
+		{
+			name:          "only core's old pods are available",
+			coreKnob:      true,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 3, UpdatedReplicas: 1, AvailableReplicas: 2},
+			wantStatus:    waiting,
+			wantCondition: metav1.ConditionFalse,
+		},
+		{
+			name:          "one of core's updated pods is available",
+			coreKnob:      true,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 3, UpdatedReplicas: 1, AvailableReplicas: 3},
+			wantActivated: []string{componentccr.CoreGroupName},
+			wantStatus:    []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &now}},
+			wantCondition: metav1.ConditionTrue,
+			wantEvent:     true,
+		},
+		{
+			name:          "core has an available runner",
+			coreKnob:      true,
+			status:        waiting,
+			deployment:    &available,
+			wantActivated: []string{componentccr.CoreGroupName},
+			wantStatus:    []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &now}},
+			wantCondition: metav1.ConditionTrue,
+			wantEvent:     true,
+		},
+		{
+			name:          "activation is kept when core's runners go away",
+			coreKnob:      true,
+			status:        activatedEarlier,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2},
+			wantActivated: []string{componentccr.CoreGroupName},
+			wantStatus:    activatedEarlier,
+			wantCondition: metav1.ConditionTrue,
+		},
+		{
+			name:          "a cache lagging the previous reconcile's activation doesn't deactivate core",
+			coreKnob:      true,
+			status:        waiting,
+			apiStatus:     activatedEarlier,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, AvailableReplicas: 2},
+			wantActivated: []string{componentccr.CoreGroupName},
+			wantStatus:    activatedEarlier,
+			wantCondition: metav1.ConditionTrue,
+		},
+		{
+			name:       "turning core off clears its status",
+			status:     activatedEarlier,
+			deployment: &available,
+		},
+		{
+			name:   "user groups don't need activation",
+			groups: http,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ddai := newTestDDAI("foo", tt.groups, tt.coreKnob)
+			ddai.Status.ClusterChecksRunnerGroups = tt.status
+			objects := []client.Object{ddai.DeepCopy()}
+			if tt.deployment != nil {
+				objects = append(objects, newGroupDeployment(ddai, componentccr.CoreGroupName, 2, *tt.deployment))
+			}
+			r := newTestReconciler(testScheme(), objects...)
+			if tt.apiStatus != nil {
+				stored := ddai.DeepCopy()
+				stored.Status.ClusterChecksRunnerGroups = tt.apiStatus
+				r.apiReader = fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(stored).Build()
+			}
+			recorder := record.NewFakeRecorder(10)
+			r.recorder = recorder
+
+			newStatus := ddai.Status.DeepCopy()
+			activated := r.activateClusterChecksRunnerGroups(context.Background(), ddai, newStatus, now)
+
+			assert.Equal(t, tt.wantActivated, activated)
+			assertGroupStatuses(t, tt.wantStatus, newStatus.ClusterChecksRunnerGroups)
+			cond := meta.FindStatusCondition(newStatus.Conditions, common.CoreClusterChecksRunnerGroupActiveConditionType)
+			if tt.wantCondition == "" {
+				assert.Nil(t, cond)
+			} else if assert.NotNil(t, cond) {
+				assert.Equal(t, tt.wantCondition, cond.Status)
+			}
+
+			stored := &datadoghqv1alpha1.DatadogAgentInternal{}
+			require.NoError(t, r.client.Get(context.Background(), client.ObjectKeyFromObject(ddai), stored))
+			if tt.wantEvent {
+				require.Len(t, recorder.Events, 1)
+				assert.Contains(t, <-recorder.Events, "ClusterChecksRunnerGroupActivated")
+				assertGroupStatuses(t, tt.wantStatus, stored.Status.ClusterChecksRunnerGroups)
+			} else {
+				assert.Empty(t, recorder.Events)
+				assertGroupStatuses(t, tt.status, stored.Status.ClusterChecksRunnerGroups)
+			}
+		})
+	}
+}
+
+func assertGroupStatuses(t *testing.T, want, got []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus) {
+	t.Helper()
+	require.Len(t, got, len(want))
+	for i := range want {
+		assert.Equal(t, want[i].Name, got[i].Name)
+		if want[i].ActivatedAt == nil {
+			assert.Nil(t, got[i].ActivatedAt, want[i].Name)
+		} else if assert.NotNil(t, got[i].ActivatedAt, want[i].Name) {
+			assert.True(t, want[i].ActivatedAt.Equal(got[i].ActivatedAt), "%s activated at %s, want %s", want[i].Name, got[i].ActivatedAt, want[i].ActivatedAt)
+		}
+	}
+}
+
+func TestActivateClusterChecksRunnerGroupsReadError(t *testing.T) {
+	ddai := newTestDDAI("foo", nil, true)
+	r := newTestReconciler(testScheme(), ddai.DeepCopy())
+	r.client = interceptor.NewClient(r.client.(client.WithWatch), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("boom")
+		},
+	})
+
+	newStatus := ddai.Status.DeepCopy()
+	assert.Empty(t, r.activateClusterChecksRunnerGroups(context.Background(), ddai, newStatus, metav1.Now()), "a read error keeps the group waiting")
+	assertGroupStatuses(t, []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}}, newStatus.ClusterChecksRunnerGroups)
+}
+
+func TestActivateClusterChecksRunnerGroupsRecordError(t *testing.T) {
+	ddai := newTestDDAI("foo", nil, true)
+	deployment := newGroupDeployment(ddai, componentccr.CoreGroupName, 1, appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1})
+	r := newTestReconciler(testScheme(), ddai.DeepCopy(), deployment)
+	r.client = interceptor.NewClient(r.client.(client.WithWatch), interceptor.Funcs{
+		SubResourcePatch: func(context.Context, client.Client, string, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
+			return errors.New("conflict")
+		},
+	})
+	recorder := record.NewFakeRecorder(10)
+	r.recorder = recorder
+
+	newStatus := ddai.Status.DeepCopy()
+	assert.Empty(t, r.activateClusterChecksRunnerGroups(context.Background(), ddai, newStatus, metav1.Now()), "an unrecorded activation keeps the group waiting")
+	assertGroupStatuses(t, []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}}, newStatus.ClusterChecksRunnerGroups)
+	assert.Empty(t, recorder.Events)
 }
