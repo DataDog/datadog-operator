@@ -254,10 +254,14 @@ func TestValidateSpecID(t *testing.T) {
 		valid bool
 	}{
 		{datadoghqv1alpha1.Monitor, "123456789", true},
+		{datadoghqv1alpha1.Monitor, "9223372036854775807", true},
+		{datadoghqv1alpha1.Monitor, "9223372036854775808", false},
+		{datadoghqv1alpha1.Monitor, "9999999999999999999", false},
 		{datadoghqv1alpha1.Monitor, "0", false},
 		{datadoghqv1alpha1.Monitor, "-1", false},
 		{datadoghqv1alpha1.Monitor, "12a", false},
 		{datadoghqv1alpha1.Notebook, "42", true},
+		{datadoghqv1alpha1.Notebook, "9223372036854775808", false},
 		{datadoghqv1alpha1.Dashboard, "abc-def-ghi", true},
 		{datadoghqv1alpha1.Dashboard, "ABC-def-ghi", false},
 		{datadoghqv1alpha1.Dashboard, "123", false},
@@ -359,6 +363,30 @@ func TestAdoption_AdoptedResourceDeletedOutOfBand(t *testing.T) {
 		assert.Equal(t, 1, mockCreateCalls)
 		assert.Equal(t, mockResourceID, getNamed(t, r, name).Status.Id)
 	})
+	t.Run("spec.id removed after update 404 recreates immediately", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "adopt"
+		adopted(t, r, name)
+
+		// Update fails with 404 while LastForceSyncTime is still fresh.
+		mockUpdateErr = apiErr(http.StatusNotFound)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.JsonSpec = `{"foo": "changed"}` })
+		result := reconcileNamed(t, r, name)
+		assert.Equal(t, defaultForceSyncPeriod, result.RequeueAfter)
+		obj := getNamed(t, r, name)
+		assert.Equal(t, reasonAdoptedResourceNotFound, errorReason(obj))
+		assert.Equal(t, 0, mockCreateCalls)
+
+		// Removing spec.id recreates on the very next reconcile without waiting
+		// for forceSyncPeriod.
+		mockGetErr = apiErr(http.StatusNotFound)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = "" })
+		reconcileNamed(t, r, name)
+		obj = getNamed(t, r, name)
+		assert.Equal(t, 1, mockCreateCalls)
+		assert.Equal(t, mockResourceID, obj.Status.Id)
+		assert.Empty(t, errorReason(obj))
+	})
 }
 
 func TestAdoption_SpecIDAddedToManagedResource(t *testing.T) {
@@ -410,23 +438,123 @@ func TestSpecHash_UnchangedWithoutSpecID(t *testing.T) {
 }
 
 func TestAdoption_StaleCache(t *testing.T) {
-	r, _ := newAdoptionTestReconciler(t)
-	name := "adopt"
-	require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
-	reconcileNamed(t, r, name)
-	reconcileNamed(t, r, name)
-	require.Equal(t, adoptedID, getNamed(t, r, name).Status.Id)
-	getsBefore := mockGetCalls
+	t.Run("already adopted in API server", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "adopt"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name)
+		reconcileNamed(t, r, name)
+		require.Equal(t, adoptedID, getNamed(t, r, name).Status.Id)
+		getsBefore := mockGetCalls
 
-	// A reconcile working from a cache entry older than the adoption.
-	stale := getNamed(t, r, name)
-	stale.Status = datadoghqv1alpha1.DatadogGenericResourceStatus{}
-	result, err := r.Reconcile(context.TODO(), stale)
-	require.NoError(t, err)
-	assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
-	assert.Equal(t, getsBefore, mockGetCalls, "no second adoption")
-	assert.Equal(t, 0, mockUpdateCalls)
-	assert.Equal(t, adoptedID, getNamed(t, r, name).Status.Id)
+		// A reconcile working from a cache entry older than the adoption.
+		stale := getNamed(t, r, name)
+		stale.Status = datadoghqv1alpha1.DatadogGenericResourceStatus{}
+		result, err := r.Reconcile(context.TODO(), stale)
+		require.NoError(t, err)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Equal(t, getsBefore, mockGetCalls, "no second adoption")
+		assert.Equal(t, 0, mockUpdateCalls)
+		assert.Equal(t, adoptedID, getNamed(t, r, name).Status.Id)
+	})
+	t.Run("orphaned in API server", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "adopt"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+
+		stale := getNamed(t, r, name)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+			o.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		})
+		result, err := r.Reconcile(context.TODO(), stale)
+		require.NoError(t, err)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Equal(t, 0, mockGetCalls, "no remote call when orphaned in API server")
+		assert.Empty(t, getNamed(t, r, name).Status.Id)
+	})
+	t.Run("spec.type changed in API server", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "adopt"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, "123")))
+		reconcileNamed(t, r, name) // finalizer
+
+		stale := getNamed(t, r, name)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+			o.Spec.Type = datadoghqv1alpha1.Monitor
+		})
+		result, err := r.Reconcile(context.TODO(), stale)
+		require.NoError(t, err)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Equal(t, 0, mockGetCalls, "no remote call when spec.type changed in API server")
+		assert.Empty(t, getNamed(t, r, name).Status.Id)
+	})
+}
+
+func TestAdoption_CreateSkippedWhenSpecIDSetInAPIServer(t *testing.T) {
+	t.Run("initial create", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "create"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, "")))
+		reconcileNamed(t, r, name) // finalizer
+
+		stale := getNamed(t, r, name)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = adoptedID })
+
+		result, err := r.Reconcile(context.TODO(), stale)
+		require.NoError(t, err)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Equal(t, 0, mockCreateCalls, "must not create once spec.id is set in API server")
+		assert.Empty(t, getNamed(t, r, name).Status.Id)
+	})
+	t.Run("force sync 404 recreation", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "managed"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, "")))
+		reconcileNamed(t, r, name) // finalizer
+		reconcileNamed(t, r, name) // create -> mockResourceID
+		require.Equal(t, 1, mockCreateCalls)
+		makeForceSyncDue(t, r, name)
+
+		// Capture stale cached copy without spec.id, then set spec.id to status.id in API server.
+		stale := getNamed(t, r, name)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = mockResourceID })
+
+		mockGetErr = apiErr(http.StatusNotFound)
+		mockResourceID = "replacement-id"
+		result, err := r.Reconcile(context.TODO(), stale)
+		require.NoError(t, err)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Equal(t, 1, mockCreateCalls, "must not recreate when persisted resource has spec.id")
+		assert.Equal(t, "mock-id", getNamed(t, r, name).Status.Id, "status.id is preserved")
+
+		// Subsequent fresh reconcile reports AdoptedResourceNotFound, not IDMismatch.
+		reconcileNamed(t, r, name)
+		obj := getNamed(t, r, name)
+		assert.Equal(t, reasonAdoptedResourceNotFound, errorReason(obj))
+		assert.Equal(t, "mock-id", obj.Status.Id)
+		assert.Equal(t, 1, mockCreateCalls)
+	})
+	t.Run("update 404 recreation", func(t *testing.T) {
+		r, _ := newAdoptionTestReconciler(t)
+		name := "managed"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, "")))
+		reconcileNamed(t, r, name) // finalizer
+		reconcileNamed(t, r, name) // create -> mockResourceID
+		require.Equal(t, 1, mockCreateCalls)
+
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.JsonSpec = `{"foo": "changed"}` })
+		stale := getNamed(t, r, name)
+		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = mockResourceID })
+
+		mockUpdateErr = apiErr(http.StatusNotFound)
+		mockResourceID = "replacement-id"
+		result, err := r.Reconcile(context.TODO(), stale)
+		require.NoError(t, err)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Equal(t, 1, mockCreateCalls, "must not recreate on update 404 when persisted resource has spec.id")
+		assert.Equal(t, "mock-id", getNamed(t, r, name).Status.Id)
+	})
 }
 
 func TestAdoption_Conflicts(t *testing.T) {
@@ -479,12 +607,14 @@ func TestAdoption_Conflicts(t *testing.T) {
 	})
 	t.Run("same ID for another type is not a conflict", func(t *testing.T) {
 		r, _ := newAdoptionTestReconciler(t)
-		adopted(t, r, "first")
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource("first", "123")))
+		reconcileNamed(t, r, "first")
+		reconcileNamed(t, r, "first")
+		require.Equal(t, "123", getNamed(t, r, "first").Status.Id)
 
 		other := adoptingResource("second", "123")
 		other.Spec.Type = datadoghqv1alpha1.Monitor
 		require.NoError(t, r.client.Create(context.TODO(), other))
-		updateSpec(t, r, "first", func(o *datadoghqv1alpha1.DatadogGenericResource) {})
 		reconcileNamed(t, r, "second")
 		reconcileNamed(t, r, "second")
 		assert.Equal(t, "123", getNamed(t, r, "second").Status.Id)

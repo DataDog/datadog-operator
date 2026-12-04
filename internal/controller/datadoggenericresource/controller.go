@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -202,7 +202,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 			if err != nil {
 				logger.Error(err, "error getting custom resource", "custom resource Id", instance.Status.Id, "resource type", instance.Spec.Type)
 				updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, "GettingCustomResource", err)
-				if strings.Contains(err.Error(), ctrutils.NotFoundString) {
+				if apiStatusCode(err) == http.StatusNotFound {
 					if instance.Spec.ID != "" {
 						// Never replace an adopted resource: the user decides
 						// whether to restore it or to drop spec.id.
@@ -364,14 +364,14 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 		err = handler.updateResource(auth, instance)
 	}
 	if err != nil {
-		if strings.Contains(err.Error(), ctrutils.NotFoundString) && instance.Spec.ID != "" {
+		if apiStatusCode(err) == http.StatusNotFound && instance.Spec.ID != "" {
 			// Never replace an adopted resource: the user decides whether to
 			// restore it or to drop spec.id.
 			logger.Error(err, "adopted generic resource missing in Datadog during update; not recreating it", "generic resource Id", instance.Status.Id)
 			setAdoptedResourceNotFound(status, now, instance, err)
-			return err
+			return &retryAfterError{err: err, after: r.forceSyncPeriod}
 		}
-		if strings.Contains(err.Error(), ctrutils.NotFoundString) {
+		if apiStatusCode(err) == http.StatusNotFound {
 			// If the remote resource was deleted out-of-band after we stored its ID,
 			// treat an update-time 404 as drift from the Kubernetes source of truth
 			// and recreate it immediately instead of waiting for the next force sync.
@@ -409,8 +409,8 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 		}
 		return fmt.Errorf("%w: %w", errPreCreateRead, err)
 	}
-	// A stale cache may not have the orphan annotation yet.
-	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.Id != "" && latest.Status.Id != instance.Status.Id) || v1alpha1.IsOrphaned(latest) {
+	// A stale cache may not have the orphan annotation or spec.id yet.
+	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.Id != "" && latest.Status.Id != instance.Status.Id) || v1alpha1.IsOrphaned(latest) || latest.Spec.ID != "" {
 		logger.Info("Skipping create because DatadogGenericResource changed; requeuing")
 		return errCreateSkipped
 	}
