@@ -45,10 +45,9 @@ func Cause(err error) error {
 
 // Resolver resolves whole-string ENC[] references in JSON values.
 type Resolver struct {
-	backend    secrets.Decryptor
-	configured bool
-	configErr  error
-	access     Access
+	backend   secrets.Decryptor
+	configErr error
+	access    Access
 }
 
 // Result is the outcome of ResolveJSON.
@@ -60,8 +59,8 @@ type Result struct {
 }
 
 // New returns a Resolver using backend and access rules. References fail if no backend is configured or configErr is set.
-func New(backend secrets.Decryptor, configured bool, configErr error, access Access) *Resolver {
-	return &Resolver{backend: backend, configured: configured, configErr: configErr, access: access}
+func New(backend secrets.Decryptor, configErr error, access Access) *Resolver {
+	return &Resolver{backend: backend, configErr: configErr, access: access}
 }
 
 // HasReferences reports whether jsonSpec contains whole-string secret references.

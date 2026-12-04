@@ -207,12 +207,14 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(false, true, nil, resolver.Access{}), "nil when the controller is disabled")
+	require.Nil(t, newGenericResourceSecretResolver(false, nil, resolver.Access{}), "nil when the controller is disabled")
 
 	_, err := newGenericResourceSecretResolver(true, errors.New("invalid config"), resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
 	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
 
-	_, err = newGenericResourceSecretResolver(true, true, nil, resolver.Access{SameNamespace: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
+	secrets.SetSecretBackendType("k8s.secrets")
+	t.Cleanup(func() { secrets.SetSecretBackendType("") })
+	_, err = newGenericResourceSecretResolver(true, nil, resolver.Access{SameNamespace: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
 	require.ErrorIs(t, err, resolver.ErrDenied)
 }
 

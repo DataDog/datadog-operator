@@ -51,7 +51,7 @@ func TestAccessValidate(t *testing.T) {
 
 func TestResolveJSONAccessDenied(t *testing.T) {
 	b := &fakeBackend{}
-	r := New(b, true, nil, Access{SameNamespace: true})
+	r := New(b, nil, Access{SameNamespace: true})
 
 	res, err := r.ResolveJSON("ns", `{"a": "ENC[ns/client;tls.key]", "b": "ENC[ns/other;y]"}`)
 	require.NoError(t, err)
