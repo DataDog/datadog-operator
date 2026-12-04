@@ -7,18 +7,25 @@ package datadogagentinternal
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
+	clusterchecksfeature "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/clusterchecks"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -85,6 +92,73 @@ func TestReconcileInstanceWindowsOverrideConflict(t *testing.T) {
 			} else {
 				require.Nil(t, conflict)
 			}
+		})
+	}
+}
+
+func TestReconcileInstanceActivatesCoreClusterChecksRunnerGroup(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		profile       bool
+		coreAvailable bool
+		wantActivated bool
+	}{
+		{name: "core waits for an available runner"},
+		{name: "core with an available runner is activated", coreAvailable: true, wantActivated: true},
+		{name: "profile DDAIs don't activate core", profile: true, coreAvailable: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			ddai := newTestDDAI("foo", nil, true)
+			ddai.Spec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true)}
+			ddai.Spec.Global.Credentials = &v2alpha1.DatadogCredentials{
+				APISecret: &v2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
+			}
+			if tt.profile {
+				ddai.Labels = map[string]string{constants.ProfileLabelKey: "linux"}
+			}
+			defaults.DefaultDatadogAgentSpec(&ddai.Spec)
+			objects := []client.Object{ddai}
+			if tt.coreAvailable {
+				core := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, componentccr.CoreGroupName)
+				core.Generation = 1
+				core.Status = appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
+				objects = append(objects, core)
+			}
+			sch := testScheme()
+			require.NoError(t, apiregistrationv1.AddToScheme(sch))
+			r := newTestReconciler(sch, objects...)
+			r.initializeComponentRegistry()
+			require.NoError(t, r.client.Get(ctx, client.ObjectKeyFromObject(ddai), ddai))
+
+			// The activation is recorded mid-reconcile, so the reconcile's own status update conflicts and the next one
+			// writes the rest of the status.
+			for range 2 {
+				_, err := r.reconcileInstance(ctx, ddai)
+				require.NoError(t, err)
+				require.NoError(t, r.client.Get(ctx, client.ObjectKeyFromObject(ddai), ddai))
+			}
+
+			cond := condition.GetDDAICondition(&ddai.Status, common.CoreClusterChecksRunnerGroupActiveConditionType)
+			if tt.profile {
+				require.Empty(t, ddai.Status.ClusterChecksRunnerGroups)
+				require.Nil(t, cond)
+				return
+			}
+			require.Len(t, ddai.Status.ClusterChecksRunnerGroups, 1)
+			require.Equal(t, tt.wantActivated, ddai.Status.ClusterChecksRunnerGroups[0].ActivatedAt != nil)
+			require.NotNil(t, cond)
+			require.Equal(t, tt.wantActivated, cond.Status == metav1.ConditionTrue)
+
+			dca := &appsv1.Deployment{}
+			require.NoError(t, r.client.Get(ctx, types.NamespacedName{Namespace: ddai.Namespace, Name: component.GetClusterAgentName(ddai)}, dca))
+			runnerGroups := ""
+			for _, env := range dca.Spec.Template.Spec.Containers[0].Env {
+				if env.Name == clusterchecksfeature.DDClusterChecksRunnerGroups {
+					runnerGroups = env.Value
+				}
+			}
+			require.Equal(t, tt.wantActivated, strings.Contains(runnerGroups, `"core"`), runnerGroups)
 		})
 	}
 }

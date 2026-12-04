@@ -9421,22 +9421,21 @@ spec:
                   type: object
                 clusterChecksRunnerGroups:
                   description: |-
-                    ClusterChecksRunnerGroups lists the runner groups that waited for an available runner before taking their
-                    checks, once they have had one.
+                    ClusterChecksRunnerGroups reports the deployed runner groups that wait for an available runner before taking
+                    their checks.
                   items:
-                    description: ClusterChecksRunnerGroupStatus records when a runner group started taking its checks.
+                    description: ClusterChecksRunnerGroupStatus reports whether a runner group takes its checks.
                     properties:
                       activatedAt:
                         description: |-
-                          ActivatedAt is when the group first had an available runner. From then on the Cluster Agent sends the group its
-                          checks, even while its runners are unavailable.
+                          ActivatedAt is when the group first had an available runner, and is unset while it waits for one. From then on
+                          the Cluster Agent sends the group its checks, even while its runners are unavailable.
                         format: date-time
                         type: string
                       name:
                         description: Name is the runner group's name.
                         type: string
                     required:
-                      - activatedAt
                       - name
                     type: object
                   type: array

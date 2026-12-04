@@ -107,27 +107,27 @@ func RunnersRequired(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) bool
 }
 
 // RunsOnRunners returns whether a cluster check runs on the default Cluster Checks Runners or on an active runner group.
-func RunsOnRunners(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, activated []string, checkName string) bool {
+func RunsOnRunners(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, checkName string, activated []string) bool {
 	if !constants.IsClusterChecksEnabled(ddaSpec) {
 		return false
 	}
 	if constants.IsCCREnabled(ddaSpec) {
 		return true
 	}
-	_, claimed := claimingGroup(obj, ddaSpec, activated, checkName)
+	_, claimed := claimingGroup(obj, ddaSpec, checkName, activated)
 	return claimed
 }
 
 // RunnerVersion returns the Agent version of the runners that run a check: its runner group's image when an active
 // group claims it, else the default Cluster Checks Runners' image.
-func RunnerVersion(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, activated []string, checkName string) string {
-	if group, claimed := claimingGroup(obj, ddaSpec, activated, checkName); claimed {
+func RunnerVersion(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, checkName string, activated []string) string {
+	if group, claimed := claimingGroup(obj, ddaSpec, checkName, activated); claimed {
 		return groupVersion(ddaSpec, group)
 	}
 	return runnersVersion(ddaSpec)
 }
 
-func claimingGroup(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, activated []string, checkName string) (Group, bool) {
+func claimingGroup(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, checkName string, activated []string) (Group, bool) {
 	groups, _ := ActiveGroups(obj, ddaSpec, activated)
 	for _, group := range groups {
 		if slices.Contains(group.Checks, checkName) {

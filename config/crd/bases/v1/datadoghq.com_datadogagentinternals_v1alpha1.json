@@ -8951,13 +8951,13 @@
           "type": "object"
         },
         "clusterChecksRunnerGroups": {
-          "description": "ClusterChecksRunnerGroups lists the runner groups that waited for an available runner before taking their\nchecks, once they have had one.",
+          "description": "ClusterChecksRunnerGroups reports the deployed runner groups that wait for an available runner before taking\ntheir checks.",
           "items": {
             "additionalProperties": false,
-            "description": "ClusterChecksRunnerGroupStatus records when a runner group started taking its checks.",
+            "description": "ClusterChecksRunnerGroupStatus reports whether a runner group takes its checks.",
             "properties": {
               "activatedAt": {
-                "description": "ActivatedAt is when the group first had an available runner. From then on the Cluster Agent sends the group its\nchecks, even while its runners are unavailable.",
+                "description": "ActivatedAt is when the group first had an available runner, and is unset while it waits for one. From then on\nthe Cluster Agent sends the group its checks, even while its runners are unavailable.",
                 "format": "date-time",
                 "type": "string"
               },
@@ -8967,7 +8967,6 @@
               }
             },
             "required": [
-              "activatedAt",
               "name"
             ],
             "type": "object"

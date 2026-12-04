@@ -126,7 +126,7 @@ func (f *orchestratorExplorerFeature) Configure(dda metav1.Object, ddaSpec *v2al
 		slices.Sort(f.customResources)
 		f.customResources = slices.Compact(f.customResources)
 
-		if componentccr.RunsOnRunners(dda, ddaSpec, f.activatedRunnerGroups, constants.OrchestratorCheckName) {
+		if componentccr.RunsOnRunners(dda, ddaSpec, constants.OrchestratorCheckName, f.activatedRunnerGroups) {
 			f.runInClusterChecksRunner = true
 			f.rbacSuffix = common.ChecksRunnerSuffix
 			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)

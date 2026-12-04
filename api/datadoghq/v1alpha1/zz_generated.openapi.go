@@ -102,7 +102,7 @@ func schema_datadog_operator_api_datadoghq_v1alpha1_ClusterChecksRunnerGroupStat
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "ClusterChecksRunnerGroupStatus records when a runner group started taking its checks.",
+				Description: "ClusterChecksRunnerGroupStatus reports whether a runner group takes its checks.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"name": {
@@ -115,12 +115,12 @@ func schema_datadog_operator_api_datadoghq_v1alpha1_ClusterChecksRunnerGroupStat
 					},
 					"activatedAt": {
 						SchemaProps: spec.SchemaProps{
-							Description: "ActivatedAt is when the group first had an available runner. From then on the Cluster Agent sends the group its checks, even while its runners are unavailable.",
+							Description: "ActivatedAt is when the group first had an available runner, and is unset while it waits for one. From then on the Cluster Agent sends the group its checks, even while its runners are unavailable.",
 							Ref:         ref("k8s.io/apimachinery/pkg/apis/meta/v1.Time"),
 						},
 					},
 				},
-				Required: []string{"name", "activatedAt"},
+				Required: []string{"name"},
 			},
 		},
 		Dependencies: []string{
@@ -446,7 +446,7 @@ func schema_datadog_operator_api_datadoghq_v1alpha1_DatadogAgentInternalStatus(r
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "ClusterChecksRunnerGroups lists the runner groups that waited for an available runner before taking their checks, once they have had one.",
+							Description: "ClusterChecksRunnerGroups reports the deployed runner groups that wait for an available runner before taking their checks.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
