@@ -1269,7 +1269,7 @@ kind: DatadogAgentInternal
 metadata:
   annotations:
     agent.datadoghq.com/cluster-provider: gke-autopilot
-    agent.datadoghq.com/ddaispechash: a7db4d33f3ddfb4710ce07ee801b6444
+    agent.datadoghq.com/ddaispechash: 36e9c0ff69e3edf3ca85ee35692edfa1
     experimental.agent.datadoghq.com/autopilot: "true"
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
@@ -1353,6 +1353,7 @@ spec:
       enabled: false
     kubeStateMetricsCore:
       enabled: true
+      shardingEnabled: true
     liveContainerCollection:
       enabled: true
     liveProcessCollection:

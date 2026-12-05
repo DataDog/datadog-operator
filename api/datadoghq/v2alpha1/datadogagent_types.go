@@ -1360,7 +1360,8 @@ type KubeStateMetricsCoreFeatureConfig struct {
 	// cannot cross shards, so pod metrics lose these six node-derived tags: `kube_region`, `kube_zone`,
 	// `container_runtime_version`, `kernel_version`, `kubelet_version`, `os_image`.
 	//
-	// Default behavior is unchanged when this field is unset.
+	// Sharding only takes effect when the check runs on cluster checks runners.
+	// Default: true
 	// +optional
 	ShardingEnabled *bool `json:"shardingEnabled,omitempty"`
 }
