@@ -1957,6 +1957,24 @@
                   "description": "PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.\nIf the value is an empty string, the runtime class is not set.\nDefault: nvidia, or unset when vendor is amd",
                   "type": "string"
                 },
+                "tracing": {
+                  "additionalProperties": false,
+                  "description": "Tracing configures tracer injection into GPU workloads by the Cluster Agent admission controller.",
+                  "properties": {
+                    "ddTraceVersions": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "TracerVersions is a map of tracer name to the version to inject into GPU workloads.\nDefault: the latest major version 0 of the C tracer",
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "description": "Enabled injects tracers into pods labeled `admission.datadoghq.com/gpu.enabled: \"true\"`.\nDefault: false",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
                 "vendor": {
                   "description": "Vendor selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings,\nsets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.",
                   "enum": [
@@ -11010,6 +11028,24 @@
                     "requiredRuntimeClassName": {
                       "description": "PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.\nIf the value is an empty string, the runtime class is not set.\nDefault: nvidia, or unset when vendor is amd",
                       "type": "string"
+                    },
+                    "tracing": {
+                      "additionalProperties": false,
+                      "description": "Tracing configures tracer injection into GPU workloads by the Cluster Agent admission controller.",
+                      "properties": {
+                        "ddTraceVersions": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "description": "TracerVersions is a map of tracer name to the version to inject into GPU workloads.\nDefault: the latest major version 0 of the C tracer",
+                          "type": "object"
+                        },
+                        "enabled": {
+                          "description": "Enabled injects tracers into pods labeled `admission.datadoghq.com/gpu.enabled: \"true\"`.\nDefault: false",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
                     },
                     "vendor": {
                       "description": "Vendor selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings,\nsets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.",

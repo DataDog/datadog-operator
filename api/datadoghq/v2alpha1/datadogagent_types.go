@@ -1070,6 +1070,23 @@ type GPUFeatureConfig struct {
 	// sets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.
 	// +optional
 	Vendor *GPUVendor `json:"vendor,omitempty"`
+
+	// Tracing configures tracer injection into GPU workloads by the Cluster Agent admission controller.
+	// +optional
+	Tracing *GPUTracingConfig `json:"tracing,omitempty"`
+}
+
+// GPUTracingConfig contains the GPU tracing configuration.
+type GPUTracingConfig struct {
+	// Enabled injects tracers into pods labeled `admission.datadoghq.com/gpu.enabled: "true"`.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// TracerVersions is a map of tracer name to the version to inject into GPU workloads.
+	// Default: the latest major version 0 of the C tracer
+	// +optional
+	TracerVersions map[string]string `json:"ddTraceVersions,omitempty"`
 }
 
 // GPUVendor is the vendor of the GPUs on the nodes.
