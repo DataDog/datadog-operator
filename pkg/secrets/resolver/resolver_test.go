@@ -191,6 +191,19 @@ func TestResolveJSONNoBackend(t *testing.T) {
 	assert.Equal(t, Result{JSON: in}, res)
 }
 
+func TestResolveJSONDisabled(t *testing.T) {
+	r := Disabled()
+	res, err := r.ResolveJSON("ns", `{"v": "ENC[prod/password]"}`)
+	require.ErrorIs(t, err, ErrUnresolved)
+	assert.EqualError(t, err, "unable to resolve secret references: secret references in resources are not enabled on the Operator")
+	assert.Equal(t, Result{}, res, "references must not be sent as literal text")
+
+	in := `{"v": "plain"}`
+	res, err = r.ResolveJSON("ns", in)
+	require.NoError(t, err)
+	assert.Equal(t, Result{JSON: in}, res)
+}
+
 func TestResolveJSONInvalidConfig(t *testing.T) {
 	b := &fakeBackend{}
 	r := New(b, fmt.Errorf("config contains SENSITIVE"), Access{})

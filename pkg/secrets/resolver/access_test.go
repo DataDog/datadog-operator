@@ -13,9 +13,8 @@ import (
 )
 
 func TestAccessAllows(t *testing.T) {
-	sameNS := Access{SameNamespace: true}
-	allowList := Access{AllowedNamespaces: []string{"shared", "ns"}}
-	both := Access{SameNamespace: true, AllowedNamespaces: []string{"shared"}}
+	sameNS := Access{Namespaced: true}
+	allowList := Access{Namespaced: true, AllowedNamespaces: []string{"shared"}}
 
 	for name, tc := range map[string]struct {
 		access Access
@@ -26,9 +25,10 @@ func TestAccessAllows(t *testing.T) {
 		"unconfigured allows other namespace": {Access{}, "other/s;k", true},
 		"same namespace":                      {sameNS, "ns/s;k", true},
 		"same namespace denies other":         {sameNS, "other/s;k", false},
-		"allow list":                          {allowList, "shared/s;k", true},
+		"allow list adds namespace":           {allowList, "shared/s;k", true},
+		"allow list keeps own namespace":      {allowList, "ns/s;k", true},
 		"allow list denies other":             {allowList, "other/s;k", false},
-		"both rules must pass":                {both, "shared/s;k", false},
+		"allow list ignored when unscoped":    {Access{AllowedNamespaces: []string{"shared"}}, "other/s;k", true},
 		"non-k8s handle denied":               {sameNS, "prod/password", false},
 		"empty key denied":                    {sameNS, "ns/s;", false},
 		"empty name denied":                   {sameNS, "ns/;k", false},
@@ -51,7 +51,7 @@ func TestAccessValidate(t *testing.T) {
 
 func TestResolveJSONAccessDenied(t *testing.T) {
 	b := &fakeBackend{}
-	r := New(b, nil, Access{SameNamespace: true})
+	r := New(b, nil, Access{Namespaced: true})
 
 	res, err := r.ResolveJSON("ns", `{"a": "ENC[ns/client;tls.key]", "b": "ENC[ns/other;y]"}`)
 	require.NoError(t, err)

@@ -205,27 +205,22 @@ Datadog Agent also can be integrated with other secret management solutions, suc
 
 ## Secret references in resources
 
-Configure the [Operator secret backend](#use-the-secret-backend), then use `ENC[<handle>]` as an entire string value anywhere in a `DatadogGenericResource` `spec.jsonSpec`. Spaces and tabs around `ENC[...]` are allowed. Strings with other text, such as `"token ENC[<handle>]"`, and JSON object keys are left unchanged.
+Configure the [Operator secret backend](#use-the-secret-backend) and set `DD_RESOURCE_SECRET_REFERENCES_ENABLED=true` (or `-resourceSecretReferencesEnabled`) on the Operator, then use `ENC[<handle>]` as an entire string value anywhere in a `DatadogGenericResource` `spec.jsonSpec`. Spaces and tabs around `ENC[...]` are allowed. Strings with other text, such as `"token ENC[<handle>]"`, and JSON object keys are left unchanged.
 
-The Operator sends resolved values to Datadog and keeps only the references in Kubernetes. These values are kept out of status, events, and logs. If a secret can't be retrieved or no backend is configured, the Operator doesn't change the resource in Datadog, reports an error on the Kubernetes resource, and retries. Deleting a resource doesn't require access to secrets.
+The Operator sends resolved values to Datadog and keeps only the references in Kubernetes. These values are kept out of status, events, and logs. If a secret can't be retrieved, references are not enabled, or no backend is configured, the Operator doesn't change the resource in Datadog, reports an error on the Kubernetes resource, and retries. Deleting a resource doesn't require access to secrets.
 
 The Operator retrieves secrets with its own backend permissions, not those of the user who created the resource.
 
 > [!WARNING]
-> The Operator sends each resolved value to Datadog, where users who can view the resulting configuration, such as a Synthetics test or a monitor, can see it. Any resource can reference any secret the Operator's backend can read, so use Kubernetes RBAC to limit who can create these resources, and limit the backend's permissions to the secrets they need.
+> The Operator sends each resolved value to Datadog, where users who can view the resulting configuration, such as a Synthetics test or a monitor, can see it. See [Secret access](#secret-access) for which secrets a resource can reference and how to limit who can use them.
 
 Secrets are retrieved at each create, update, and force sync, so a changed secret reaches Datadog at the next force sync. `-secretRefreshInterval` only applies to the Operator's own API and application keys.
 
-### Restrict secret access
+### Secret access
 
-With `-secretBackendType=k8s.secrets`, Operator administrators can limit which Kubernetes Secrets a resource can reference, based on the resource's namespace. These rules don't apply to DatadogAgent credentials.
+With `-secretBackendType=k8s.secrets` and no `-secretBackendCommand`, a resource can only reference Secrets in its own namespace, using the `<namespace>/<secret-name>;<key>` format. To also allow Secrets from other namespaces, such as a shared secrets namespace, set `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces. These rules don't apply to DatadogAgent credentials.
 
-| Flag | Allowed Secrets |
-|---|---|
-| `-secretScopeToNamespace` | Only Secrets in the resource's namespace. |
-| `-secretAllowedNamespaces=<ns1>,<ns2>` | Only Secrets in the listed namespaces. |
-
-If both are set, a reference must pass both. References must then use the `<namespace>/<secret-name>;<key>` format. Denied references are reported on the resource, and no secret is retrieved. If the flags are invalid, or used with another backend or a custom command, the Operator logs an error and refuses all secret references.
+Denied references are reported on the resource, and no secret is retrieved. If `-secretAllowedNamespaces` is invalid, or set with another backend or a custom command, the Operator logs an error and refuses all secret references.
 
 Anyone who can create a supported resource in a namespace can use every Secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources. For other backends, limit the Operator's backend permissions instead.
 

@@ -20,15 +20,10 @@ var ErrDenied = errors.New("secret access denied")
 // Access limits which Kubernetes Secrets a resource can reference, based on the resource's namespace.
 // The zero value allows every handle.
 type Access struct {
-	// SameNamespace allows only Secrets in the resource's own namespace.
-	SameNamespace bool
-	// AllowedNamespaces, if set, allows only Secrets in these namespaces.
+	// Namespaced allows only Secrets in the resource's own namespace or in AllowedNamespaces.
+	Namespaced bool
+	// AllowedNamespaces are namespaces whose Secrets any resource can reference when Namespaced is set.
 	AllowedNamespaces []string
-}
-
-// Restricted reports whether any rule is set.
-func (a Access) Restricted() bool {
-	return a.SameNamespace || len(a.AllowedNamespaces) > 0
 }
 
 // Validate reports invalid namespaces in AllowedNamespaces.
@@ -41,20 +36,17 @@ func (a Access) Validate() error {
 	return nil
 }
 
-// allows reports whether a resource in namespace may use handle. With rules set, handles must use
+// allows reports whether a resource in namespace may use handle. When Namespaced, handles must use
 // the k8s.secrets format "namespace/name;key"; any other handle is denied.
 func (a Access) allows(namespace, handle string) bool {
-	if !a.Restricted() {
+	if !a.Namespaced {
 		return true
 	}
 	secretNS, ok := handleNamespace(handle)
 	if !ok {
 		return false
 	}
-	if a.SameNamespace && secretNS != namespace {
-		return false
-	}
-	return len(a.AllowedNamespaces) == 0 || slices.Contains(a.AllowedNamespaces, secretNS)
+	return secretNS == namespace || slices.Contains(a.AllowedNamespaces, secretNS)
 }
 
 // handleNamespace returns the namespace of a k8s.secrets handle. The namespace and name must be

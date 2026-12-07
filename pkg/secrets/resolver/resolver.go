@@ -48,6 +48,7 @@ type Resolver struct {
 	backend   secrets.Decryptor
 	configErr error
 	access    Access
+	disabled  bool
 }
 
 // Result is the outcome of ResolveJSON.
@@ -61,6 +62,11 @@ type Result struct {
 // New returns a Resolver using backend and access rules. References fail if no backend is configured or configErr is set.
 func New(backend secrets.Decryptor, configErr error, access Access) *Resolver {
 	return &Resolver{backend: backend, configErr: configErr, access: access}
+}
+
+// Disabled returns a Resolver that refuses every reference, for when secret references are turned off.
+func Disabled() *Resolver {
+	return &Resolver{disabled: true}
 }
 
 // HasReferences reports whether jsonSpec contains whole-string secret references.
@@ -82,6 +88,9 @@ func (r *Resolver) ResolveJSON(namespace, jsonSpec string) (Result, error) {
 	if len(handles) == 0 {
 		return unchanged, nil
 	}
+	if r.disabled {
+		return Result{}, fmt.Errorf("%w: secret references in resources are not enabled on the Operator", ErrUnresolved)
+	}
 	if r.configErr != nil {
 		return Result{}, unresolved(r.configErr, "invalid secret configuration")
 	}
@@ -95,7 +104,13 @@ func (r *Resolver) ResolveJSON(namespace, jsonSpec string) (Result, error) {
 	if slices.Contains(handles, "") {
 		return Result{}, fmt.Errorf("%w: empty ENC[] reference", ErrUnresolved)
 	}
-	if denied := slices.DeleteFunc(slices.Clone(handles), func(h string) bool { return r.access.allows(namespace, h) }); len(denied) > 0 {
+	var denied []string
+	for _, h := range handles {
+		if !r.access.allows(namespace, h) {
+			denied = append(denied, h)
+		}
+	}
+	if len(denied) > 0 {
 		return Result{}, fmt.Errorf("%w: %w for namespace %q: %s", ErrUnresolved, ErrDenied, namespace, strings.Join(denied, ", "))
 	}
 

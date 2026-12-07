@@ -91,6 +91,7 @@ func TestOptionsParse_EnvOverridesDefaults(t *testing.T) {
 	t.Setenv("DD_MAXIMUM_GOROUTINES", "123")
 	t.Setenv("DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES", "7")
 	t.Setenv("DD_GENERIC_RESOURCE_REQUEUE_PERIOD", "5m")
+	t.Setenv("DD_RESOURCE_SECRET_REFERENCES_ENABLED", "true")
 	t.Setenv("DD_BYOC_CLUSTER_CONTROLLER_ENABLED", "true")
 	t.Setenv("DD_UNTAINT_CONTROLLER_WAIT_FOR_CSI_DRIVER", "true")
 	t.Setenv("DD_CREATE_CONTROLLER_REVISIONS", "true")
@@ -111,6 +112,7 @@ func TestOptionsParse_EnvOverridesDefaults(t *testing.T) {
 	require.Equal(t, 123, opts.maximumGoroutines)
 	require.Equal(t, 7, opts.datadogGenericResourceMaxWorkers)
 	require.Equal(t, 5*time.Minute, opts.datadogGenericResourceRequeuePeriod)
+	require.True(t, opts.resourceSecretReferencesEnabled)
 	require.True(t, opts.datadogBYOCClusterEnabled)
 	require.True(t, opts.untaintControllerWaitForCSIDriver)
 	require.True(t, opts.createControllerRevisions)
@@ -126,6 +128,7 @@ func TestOptionsParse_CLIOverridesEnv(t *testing.T) {
 		"-maximumGoroutines=456",
 		"-datadogGenericResourceMaxConcurrentReconciles=9",
 		"-datadogGenericResourceRequeuePeriod=2m30s",
+		"-resourceSecretReferencesEnabled=false",
 		"-leader-election-lease-duration=2m",
 		"-untaintControllerWaitForCSIDriver=false",
 		"-defaultDataPlaneLinuxEnabled=false",
@@ -136,6 +139,7 @@ func TestOptionsParse_CLIOverridesEnv(t *testing.T) {
 	t.Setenv("DD_MAXIMUM_GOROUTINES", "123")
 	t.Setenv("DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES", "7")
 	t.Setenv("DD_GENERIC_RESOURCE_REQUEUE_PERIOD", "5m")
+	t.Setenv("DD_RESOURCE_SECRET_REFERENCES_ENABLED", "true")
 	t.Setenv("DD_LEADER_ELECTION_LEASE_DURATION", "90s")
 	t.Setenv("DD_UNTAINT_CONTROLLER_WAIT_FOR_CSI_DRIVER", "true")
 	t.Setenv("DD_DEFAULT_DATA_PLANE_LINUX_ENABLED", "true")
@@ -148,6 +152,7 @@ func TestOptionsParse_CLIOverridesEnv(t *testing.T) {
 	require.False(t, opts.datadogMonitorEnabled)
 	require.Equal(t, 456, opts.maximumGoroutines)
 	require.Equal(t, 9, opts.datadogGenericResourceMaxWorkers)
+	require.False(t, opts.resourceSecretReferencesEnabled)
 	require.Equal(t, 150*time.Second, opts.datadogGenericResourceRequeuePeriod)
 	require.Equal(t, 2*time.Minute, opts.leaderElectionLeaseDuration)
 	require.False(t, opts.untaintControllerWaitForCSIDriver)
@@ -165,6 +170,7 @@ func TestOptionsParse_SecretBackendSGC(t *testing.T) {
 
 	require.Equal(t, "hashicorp.vault", opts.secretBackendType)
 	require.JSONEq(t, `{"vault_session":{"vault_auth_type":"kubernetes"}}`, opts.secretBackendConfig)
+	require.False(t, opts.resourceSecretReferencesEnabled, "secret references are off by default")
 }
 
 func TestParseSecretBackendConfig(t *testing.T) {
@@ -207,14 +213,17 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(false, nil, resolver.Access{}), "nil when the controller is disabled")
+	require.Nil(t, newGenericResourceSecretResolver(false, true, nil, resolver.Access{}), "nil when the controller is disabled")
 
-	_, err := newGenericResourceSecretResolver(true, errors.New("invalid config"), resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	_, err := newGenericResourceSecretResolver(true, false, nil, resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	require.EqualError(t, err, "unable to resolve secret references: secret references in resources are not enabled on the Operator")
+
+	_, err = newGenericResourceSecretResolver(true, true, errors.New("invalid config"), resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
 	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
 
 	secrets.SetSecretBackendType("k8s.secrets")
 	t.Cleanup(func() { secrets.SetSecretBackendType("") })
-	_, err = newGenericResourceSecretResolver(true, nil, resolver.Access{SameNamespace: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
+	_, err = newGenericResourceSecretResolver(true, true, nil, resolver.Access{Namespaced: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
 	require.ErrorIs(t, err, resolver.ErrDenied)
 }
 
@@ -225,17 +234,18 @@ func TestParseSecretAccess(t *testing.T) {
 		want    resolver.Access
 		wantErr string
 	}{
-		"unconfigured":         {opts: options{}, want: resolver.Access{}},
-		"unconfigured non-k8s": {opts: options{secretBackendType: "aws.secrets"}, want: resolver.Access{}},
-		"same namespace":       {opts: options{secretBackendType: k8s, secretScopeToNamespace: true}, want: resolver.Access{SameNamespace: true}},
+		"no backend":                 {opts: options{}, want: resolver.Access{}},
+		"non-k8s backend":            {opts: options{secretBackendType: "aws.secrets"}, want: resolver.Access{}},
+		"k8s backend command":        {opts: options{secretBackendType: k8s, secretBackendCommand: "/readsecret.sh"}, want: resolver.Access{}},
+		"k8s backend same namespace": {opts: options{secretBackendType: k8s}, want: resolver.Access{Namespaced: true}},
 		"allowed namespaces": {
 			opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team-a, shared"},
-			want: resolver.Access{AllowedNamespaces: []string{"team-a", "shared"}},
+			want: resolver.Access{Namespaced: true, AllowedNamespaces: []string{"team-a", "shared"}},
 		},
-		"invalid namespace": {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team_a"}, wantErr: `invalid allowed namespace "team_a"`},
-		"empty entry":       {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "a,,b"}, wantErr: `invalid allowed namespace ""`},
-		"non-k8s backend":   {opts: options{secretBackendType: "aws.secrets", secretScopeToNamespace: true}, wantErr: "require -secretBackendType=k8s.secrets"},
-		"backend command":   {opts: options{secretBackendType: k8s, secretBackendCommand: "/readsecret.sh", secretAllowedNamespaces: "a"}, wantErr: "require -secretBackendType=k8s.secrets"},
+		"invalid namespace":    {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team_a"}, wantErr: `invalid allowed namespace "team_a"`},
+		"empty entry":          {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "a,,b"}, wantErr: `invalid allowed namespace ""`},
+		"allowed with non-k8s": {opts: options{secretBackendType: "aws.secrets", secretAllowedNamespaces: "a"}, wantErr: "requires -secretBackendType=k8s.secrets"},
+		"allowed with command": {opts: options{secretBackendType: k8s, secretBackendCommand: "/readsecret.sh", secretAllowedNamespaces: "a"}, wantErr: "requires -secretBackendType=k8s.secrets"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := parseSecretAccess(&tc.opts)

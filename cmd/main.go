@@ -163,9 +163,9 @@ type options struct {
 	secretBackendConfig   string
 	secretRefreshInterval time.Duration
 
-	// Secret reference access options
-	secretScopeToNamespace  bool
-	secretAllowedNamespaces string
+	// Secret references in resources
+	resourceSecretReferencesEnabled bool
+	secretAllowedNamespaces         string
 }
 
 func (opts *options) Parse() {
@@ -190,8 +190,8 @@ func (opts *options) Parse() {
 	flag.StringVar(&opts.secretBackendType, "secretBackendType", "", "Secret backend type for the embedded secret-generic-connector")
 	flag.StringVar(&opts.secretBackendConfig, "secretBackendConfig", "", "JSON object of secret backend config for the secret-generic-connector")
 	flag.DurationVar(&opts.secretRefreshInterval, "secretRefreshInterval", 0, "Interval for refreshing secrets from secret backend")
-	flag.BoolVar(&opts.secretScopeToNamespace, "secretScopeToNamespace", false, "Allow resource secret references only to Kubernetes Secrets in the resource's namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
-	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets resource secret references can use (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
+	flag.BoolVar(&opts.resourceSecretReferencesEnabled, "resourceSecretReferencesEnabled", false, "Resolve ENC[] secret references in resources such as DatadogGenericResource with the secret backend")
+	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets any resource can reference, in addition to its own namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
 	flag.BoolVar(&opts.supportCilium, "supportCilium", false, "Support usage of Cilium network policies.")
 	flag.BoolVar(&opts.datadogAgentEnabled, "datadogAgentEnabled", true, "Enable the DatadogAgent controller")
 	flag.BoolVar(&opts.datadogMonitorEnabled, "datadogMonitorEnabled", false, "Enable the DatadogMonitor controller")
@@ -258,6 +258,7 @@ func (opts *options) Parse() {
 		boolEnv(&opts.datadogGenericResourceEnabled, "DD_GENERIC_RESOURCE_CONTROLLER_ENABLED"),
 		intEnv(&opts.datadogGenericResourceMaxWorkers, "DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES"),
 		durationEnv(&opts.datadogGenericResourceRequeuePeriod, "DD_GENERIC_RESOURCE_REQUEUE_PERIOD"),
+		boolEnv(&opts.resourceSecretReferencesEnabled, "DD_RESOURCE_SECRET_REFERENCES_ENABLED"),
 		boolEnv(&opts.datadogBYOCClusterEnabled, "DD_BYOC_CLUSTER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.datadogCSIDriverEnabled, "DD_CSI_DRIVER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.untaintControllerEnabled, "DD_UNTAINT_CONTROLLER_ENABLED"),
@@ -401,15 +402,15 @@ func run(opts *options) error {
 	secretBackendErr := configureSecretBackend(opts)
 	if secretBackendErr != nil {
 		msg := "Invalid -secretBackendConfig JSON, secret backend disabled"
-		if opts.datadogGenericResourceEnabled {
+		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
 			msg += "; DatadogGenericResource secret references will fail"
 		}
 		setupLog.Error(secretBackendErr, msg)
 	}
 	secretAccess, secretAccessErr := parseSecretAccess(opts)
 	if secretAccessErr != nil {
-		msg := "Invalid secret access options"
-		if opts.datadogGenericResourceEnabled {
+		msg := "Invalid -secretAllowedNamespaces"
+		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
 			msg += "; DatadogGenericResource secret references will fail"
 		}
 		setupLog.Error(secretAccessErr, msg)
@@ -582,7 +583,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
-		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, opts.resourceSecretReferencesEnabled, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -665,17 +666,22 @@ func configureSecretBackend(opts *options) error {
 }
 
 // newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
-func newGenericResourceSecretResolver(enabled bool, configErr error, access resolver.Access) ddgr.SecretResolver {
+// With references disabled, specs with references are refused rather than sent as text.
+func newGenericResourceSecretResolver(enabled, referencesEnabled bool, configErr error, access resolver.Access) ddgr.SecretResolver {
 	if !enabled {
 		return nil
+	}
+	if !referencesEnabled {
+		return resolver.Disabled()
 	}
 	return resolver.New(secrets.NewSecretBackend(), configErr, access)
 }
 
-// parseSecretAccess returns the secret reference access rules. Rules read namespaces from
-// k8s.secrets handles, so they require that backend (a custom command takes precedence over it).
+// parseSecretAccess returns the secret reference access rules. With k8s.secrets (and no custom
+// command, which takes precedence), resources can only reference Secrets in their own namespace
+// or allowed namespaces. Other backends' handles have no namespace to check.
 func parseSecretAccess(opts *options) (resolver.Access, error) {
-	access := resolver.Access{SameNamespace: opts.secretScopeToNamespace}
+	access := resolver.Access{Namespaced: opts.secretBackendType == "k8s.secrets" && opts.secretBackendCommand == ""}
 	if opts.secretAllowedNamespaces != "" {
 		for ns := range strings.SplitSeq(opts.secretAllowedNamespaces, ",") {
 			access.AllowedNamespaces = append(access.AllowedNamespaces, strings.TrimSpace(ns))
@@ -684,8 +690,8 @@ func parseSecretAccess(opts *options) (resolver.Access, error) {
 	if err := access.Validate(); err != nil {
 		return resolver.Access{}, err
 	}
-	if access.Restricted() && (opts.secretBackendType != "k8s.secrets" || opts.secretBackendCommand != "") {
-		return resolver.Access{}, errors.New("-secretScopeToNamespace and -secretAllowedNamespaces require -secretBackendType=k8s.secrets without -secretBackendCommand")
+	if len(access.AllowedNamespaces) > 0 && !access.Namespaced {
+		return resolver.Access{}, errors.New("-secretAllowedNamespaces requires -secretBackendType=k8s.secrets without -secretBackendCommand")
 	}
 	return access, nil
 }
