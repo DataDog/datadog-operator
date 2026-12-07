@@ -100,7 +100,7 @@ func TestApplyOrderedShutdown(t *testing.T) {
 		agent.StartupProbe.InitialDelaySeconds+agent.StartupProbe.PeriodSeconds*agent.StartupProbe.FailureThreshold,
 		"same startup budget as the default probe")
 	assert.Equal(t, def.ProbeHandler, agent.StartupProbe.ProbeHandler)
-	assert.Equal(t, int64(30), *spec.TerminationGracePeriodSeconds, "grace period unchanged")
+	assert.Equal(t, OrderedShutdownGracePeriodSeconds, *spec.TerminationGracePeriodSeconds, "30s grace period raised to 5 minutes")
 	assert.Equal(t, "agent", manager.PodTemplateSpec().Annotations[DefaultContainerAnnotation])
 }
 
@@ -119,8 +119,21 @@ func TestApplyOrderedShutdownKeepsUserStartupProbeAndDefaultContainer(t *testing
 	ApplyOrderedShutdown(logr.Discard(), manager)
 
 	assert.Equal(t, userProbe, manager.PodTemplateSpec().Spec.InitContainers[0].StartupProbe)
-	assert.Nil(t, manager.PodTemplateSpec().Spec.TerminationGracePeriodSeconds, "grace period unchanged")
+	assert.Equal(t, OrderedShutdownGracePeriodSeconds, *manager.PodTemplateSpec().Spec.TerminationGracePeriodSeconds, "unset grace period set to 5 minutes")
 	assert.Equal(t, "trace-agent", manager.PodTemplateSpec().Annotations[DefaultContainerAnnotation])
+}
+
+func TestApplyOrderedShutdownKeepsLongerGracePeriod(t *testing.T) {
+	grace := int64(600)
+	tmpl := corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+		TerminationGracePeriodSeconds: &grace,
+		Containers:                    []corev1.Container{container("agent"), container("system-probe")},
+	}}
+	manager := fake.NewPodTemplateManagers(t, tmpl)
+
+	ApplyOrderedShutdown(logr.Discard(), manager)
+
+	assert.Equal(t, int64(600), *manager.PodTemplateSpec().Spec.TerminationGracePeriodSeconds)
 }
 
 func TestApplyOrderedShutdownNoOp(t *testing.T) {

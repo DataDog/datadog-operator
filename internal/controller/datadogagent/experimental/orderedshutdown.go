@@ -40,6 +40,13 @@ const (
 	// the core agent's startup probe has passed, so it is checked every second
 	// instead of every 15s.
 	fastStartupProbePeriodSeconds int32 = 1
+
+	// OrderedShutdownGracePeriodSeconds is the node Agent pod's minimum grace
+	// period with ordered shutdown. The sidecars only wait for system-probe
+	// until the grace period runs out; past it they are stopped at once even if
+	// system-probe hasn't exited. 5 minutes leaves room for a slow eBPF teardown
+	// plus the sidecars' own shutdown.
+	OrderedShutdownGracePeriodSeconds int64 = 300
 )
 
 // IsOrderedShutdownEnabled reports whether the DDA/DDAI opted in to ordered
@@ -82,8 +89,9 @@ func NativeSidecarsSupported(apiServerVersion string, kubeletVersions map[string
 // made to check every second (with the same overall budget) to not hold the
 // others back. A startup probe set by the user is kept.
 //
-// The pod's grace period is unchanged: the sidecars get what is left of it once
-// system-probe has exited, and at least the kubelet's 2s minimum.
+// The pod's grace period is raised to at least OrderedShutdownGracePeriodSeconds:
+// the sidecars get what is left of it once system-probe has exited, and at
+// least the kubelet's 2s minimum. A longer grace period is kept.
 //
 // It is a no-op without a system-probe container or when it is the only
 // container. It must run after the features and the user overrides so it sees
@@ -133,6 +141,12 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 	podSpec.InitContainers = append(podSpec.InitContainers, sidecars...)
 	podSpec.Containers = []corev1.Container{podSpec.Containers[spIdx]}
 
+	grace := OrderedShutdownGracePeriodSeconds
+	if podSpec.TerminationGracePeriodSeconds != nil && *podSpec.TerminationGracePeriodSeconds > grace {
+		grace = *podSpec.TerminationGracePeriodSeconds
+	}
+	podSpec.TerminationGracePeriodSeconds = &grace
+
 	if len(coreAgent) > 0 {
 		if tmpl.Annotations == nil {
 			tmpl.Annotations = map[string]string{}
@@ -142,7 +156,8 @@ func ApplyOrderedShutdown(logger logr.Logger, manager feature.PodTemplateManager
 		}
 	}
 
-	logger.V(1).Info("Ordered shutdown applied: system-probe is the only regular container", "sidecars", len(sidecars))
+	logger.V(1).Info("Ordered shutdown applied: system-probe is the only regular container",
+		"sidecars", len(sidecars), "terminationGracePeriodSeconds", grace)
 }
 
 // fastStartupProbe returns a copy of probe checked every second, so it passes
