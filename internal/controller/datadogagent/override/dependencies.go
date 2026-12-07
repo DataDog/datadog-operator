@@ -11,7 +11,6 @@ import (
 
 	"github.com/go-logr/logr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/errors"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	componentdca "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusteragent"
@@ -72,27 +71,21 @@ func overridePodDisruptionBudget(logger logr.Logger, manager feature.ResourceMan
 }
 
 func overrideRBAC(logger logr.Logger, manager feature.ResourceManagers, override *v2alpha1.DatadogAgentComponentOverride, component v2alpha1.ComponentName, saName string, namespace string) error {
-	var errs []error
+	// Delete created RBACs if CreateRbac is set to false.
+	// Skip ServiceAccountAnnotations in this case since the ServiceAccount is not managed by the Operator.
+	if !createRBAC(override) {
+		logger.V(1).Info("Deleting RBACs", "component", string(component))
+		return manager.RBACManager().DeleteRBACByComponent(string(component))
+	}
 
 	// Service account annotations
 	if len(override.ServiceAccountAnnotations) > 0 {
-		if err := manager.RBACManager().AddServiceAccountAnnotations(namespace, saName, override.ServiceAccountAnnotations); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	// Delete created RBACs if CreateRbac is set to false
-	if !createRBAC(override) {
-		rbacManager := manager.RBACManager()
-		logger.V(1).Info("Deleting RBACs", "component", string(component))
-		errs = append(errs, rbacManager.DeleteServiceAccountByComponent(string(component), namespace))
-		errs = append(errs, rbacManager.DeleteRoleByComponent(string(component), namespace))
-		errs = append(errs, rbacManager.DeleteClusterRoleByComponent(string(component)))
+		return manager.RBACManager().AddServiceAccountAnnotations(namespace, saName, override.ServiceAccountAnnotations)
 	}
 
 	// Note: ServiceAccountName overrides are taken into account in the global dependencies code (out of pattern)
 
-	return errors.NewAggregate(errs)
+	return nil
 }
 
 func overrideCustomConfigs(manager feature.ResourceManagers, customConfigMap map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig, componentName v2alpha1.ComponentName, ddaName, namespace string) (errs []error) {

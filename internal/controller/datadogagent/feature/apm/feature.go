@@ -324,7 +324,7 @@ func (f *apmFeature) ManageDependencies(managers feature.ResourceManagers) error
 	// rbacs
 	if f.shouldEnableLanguageDetection() {
 		rbacName := getRBACResourceName(f.owner)
-		return managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getLanguageDetectionRBACPolicyRules())
+		return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getLanguageDetectionRBACPolicyRules(), string(v2alpha1.ClusterAgentComponentName))
 	}
 
 	return nil
