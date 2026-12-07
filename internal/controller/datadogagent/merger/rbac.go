@@ -40,9 +40,9 @@ func NewRBACManager(store store.StoreClient) RBACManager {
 	manager := &rbacManagerImpl{
 		store:                        store,
 		serviceAccountComponents:     make(map[types.NamespacedName]map[v2alpha1.ComponentName]struct{}),
-		roleComponents:               make(map[types.NamespacedName]map[v2alpha1.ComponentName]map[saSubject]struct{}),
-		clusterRoleComponents:        make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}),
-		clusterRoleBindingComponents: make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}),
+		roleComponents:               make(map[types.NamespacedName]componentSubjects),
+		clusterRoleComponents:        make(map[string]componentSubjects),
+		clusterRoleBindingComponents: make(map[string]componentSubjects),
 	}
 	return manager
 }
@@ -52,30 +52,34 @@ type saSubject struct {
 	name      string
 }
 
+type saSubjectSet map[saSubject]struct{}
+
+type componentSubjects map[v2alpha1.ComponentName]saSubjectSet
+
 // rbacManagerImpl use to manage RBAC resources.
 type rbacManagerImpl struct {
 	store store.StoreClient
 
 	serviceAccountComponents     map[types.NamespacedName]map[v2alpha1.ComponentName]struct{}
-	roleComponents               map[types.NamespacedName]map[v2alpha1.ComponentName]map[saSubject]struct{}
-	clusterRoleComponents        map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}
-	clusterRoleBindingComponents map[string]map[v2alpha1.ComponentName]map[saSubject]struct{}
+	roleComponents               map[types.NamespacedName]componentSubjects
+	clusterRoleComponents        map[string]componentSubjects
+	clusterRoleBindingComponents map[string]componentSubjects
 }
 
-func recordComponentSubject[K comparable](m map[K]map[v2alpha1.ComponentName]map[saSubject]struct{}, key K, component v2alpha1.ComponentName, subject saSubject) {
+func recordComponentSubject[K comparable](m map[K]componentSubjects, key K, component v2alpha1.ComponentName, subject saSubject) {
 	if m[key] == nil {
-		m[key] = make(map[v2alpha1.ComponentName]map[saSubject]struct{})
+		m[key] = make(componentSubjects)
 	}
 	if m[key][component] == nil {
-		m[key][component] = make(map[saSubject]struct{})
+		m[key][component] = make(saSubjectSet)
 	}
 	m[key][component][subject] = struct{}{}
 }
 
 // subjectsToRemove returns the subjects previously registered by a removed component
 // that are no longer referenced by any remaining component.
-func subjectsToRemove(removed map[saSubject]struct{}, remaining map[v2alpha1.ComponentName]map[saSubject]struct{}) map[saSubject]struct{} {
-	toRemove := make(map[saSubject]struct{})
+func subjectsToRemove(removed saSubjectSet, remaining componentSubjects) saSubjectSet {
+	toRemove := make(saSubjectSet)
 	for sub := range removed {
 		stillUsed := false
 		for _, otherSubs := range remaining {
@@ -91,7 +95,7 @@ func subjectsToRemove(removed map[saSubject]struct{}, remaining map[v2alpha1.Com
 	return toRemove
 }
 
-func filterSubjects(subjects []rbacv1.Subject, toRemove map[saSubject]struct{}) []rbacv1.Subject {
+func filterSubjects(subjects []rbacv1.Subject, toRemove saSubjectSet) []rbacv1.Subject {
 	filtered := make([]rbacv1.Subject, 0, len(subjects))
 	for _, sub := range subjects {
 		if sub.Kind == rbac.ServiceAccountKind {
@@ -105,10 +109,10 @@ func filterSubjects(subjects []rbacv1.Subject, toRemove map[saSubject]struct{}) 
 }
 
 func deleteComponentResource[K comparable](
-	m map[K]map[v2alpha1.ComponentName]map[saSubject]struct{},
+	m map[K]componentSubjects,
 	component v2alpha1.ComponentName,
 	deleteAll func(K) error,
-	trimSubjects func(K, map[saSubject]struct{}) error,
+	trimSubjects func(K, saSubjectSet) error,
 ) error {
 	var errs []error
 	for key, comps := range m {
@@ -242,7 +246,7 @@ func (m *rbacManagerImpl) AddPolicyRulesByComponent(component v2alpha1.Component
 		targetSaNamespace = saNamespace[0]
 	}
 	if m.roleComponents == nil {
-		m.roleComponents = make(map[types.NamespacedName]map[v2alpha1.ComponentName]map[saSubject]struct{})
+		m.roleComponents = make(map[types.NamespacedName]componentSubjects)
 	}
 	recordComponentSubject(m.roleComponents, types.NamespacedName{Namespace: namespace, Name: roleName}, component, saSubject{namespace: targetSaNamespace, name: saName})
 	return nil
@@ -261,7 +265,7 @@ func (m *rbacManagerImpl) deleteRole(namespace string, roleName string) error {
 	return errors.NewAggregate(errs)
 }
 
-func (m *rbacManagerImpl) removeRoleBindingSubjects(roleNamespace, roleName string, toRemove map[saSubject]struct{}) error {
+func (m *rbacManagerImpl) removeRoleBindingSubjects(roleNamespace, roleName string, toRemove saSubjectSet) error {
 	if len(toRemove) == 0 {
 		return nil
 	}
@@ -282,7 +286,7 @@ func (m *rbacManagerImpl) deleteRoleByComponent(component v2alpha1.ComponentName
 		m.roleComponents,
 		component,
 		func(key types.NamespacedName) error { return m.deleteRole(key.Namespace, key.Name) },
-		func(key types.NamespacedName, toRemove map[saSubject]struct{}) error {
+		func(key types.NamespacedName, toRemove saSubjectSet) error {
 			return m.removeRoleBindingSubjects(key.Namespace, key.Name, toRemove)
 		},
 	)
@@ -324,7 +328,7 @@ func (m *rbacManagerImpl) AddClusterPolicyRulesByComponent(component v2alpha1.Co
 		return err
 	}
 	if m.clusterRoleComponents == nil {
-		m.clusterRoleComponents = make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{})
+		m.clusterRoleComponents = make(map[string]componentSubjects)
 	}
 	recordComponentSubject(m.clusterRoleComponents, roleName, component, saSubject{namespace: namespace, name: saName})
 	return nil
@@ -353,7 +357,7 @@ func (m *rbacManagerImpl) deleteClusterRoleBinding(roleName string) error {
 	return nil
 }
 
-func (m *rbacManagerImpl) removeClusterRoleBindingSubjects(roleName string, toRemove map[saSubject]struct{}) error {
+func (m *rbacManagerImpl) removeClusterRoleBindingSubjects(roleName string, toRemove saSubjectSet) error {
 	if len(toRemove) == 0 {
 		return nil
 	}
@@ -445,7 +449,7 @@ func (m *rbacManagerImpl) AddClusterRoleBindingByComponent(component v2alpha1.Co
 		return err
 	}
 	if m.clusterRoleBindingComponents == nil {
-		m.clusterRoleBindingComponents = make(map[string]map[v2alpha1.ComponentName]map[saSubject]struct{})
+		m.clusterRoleBindingComponents = make(map[string]componentSubjects)
 	}
 	recordComponentSubject(m.clusterRoleBindingComponents, roleName, component, saSubject{namespace: namespace, name: saName})
 	return nil
