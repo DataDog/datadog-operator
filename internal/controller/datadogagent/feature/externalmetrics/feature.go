@@ -180,10 +180,10 @@ func (f *externalMetricsFeature) ManageDependencies(managers feature.ResourceMan
 
 	// RBACs
 	rbacResourcesName := componentdca.GetClusterAgentRbacResourcesName(f.owner)
-	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(ns, rbacResourcesName, f.serviceAccountName, getDCAClusterPolicyRules(f.useDDM, f.useWPA), string(v2alpha1.ClusterAgentComponentName)); err != nil {
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ns, rbacResourcesName, f.serviceAccountName, getDCAClusterPolicyRules(f.useDDM, f.useWPA)); err != nil {
 		return fmt.Errorf("error adding external metrics provider dca clusterrole and clusterrolebinding to store: %w", err)
 	}
-	if err := managers.RBACManager().AddClusterRoleBindingByComponent(ns, componentdca.GetHPAClusterRoleBindingName(f.owner), f.serviceAccountName, getAuthDelegatorRoleRef(), string(v2alpha1.ClusterAgentComponentName)); err != nil {
+	if err := managers.RBACManager().AddClusterRoleBindingByComponent(v2alpha1.ClusterAgentComponentName, ns, componentdca.GetHPAClusterRoleBindingName(f.owner), f.serviceAccountName, getAuthDelegatorRoleRef()); err != nil {
 		return fmt.Errorf("error adding external metrics provider auth delegator clusterrolebinding to store: %w", err)
 	}
 

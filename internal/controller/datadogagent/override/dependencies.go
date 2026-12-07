@@ -75,7 +75,7 @@ func overrideRBAC(logger logr.Logger, manager feature.ResourceManagers, override
 	// Skip ServiceAccountAnnotations in this case since the ServiceAccount is not managed by the Operator.
 	if !createRBAC(override) {
 		logger.V(1).Info("Deleting RBACs", "component", string(component))
-		return manager.RBACManager().DeleteRBACByComponent(string(component))
+		return manager.RBACManager().DeleteRBACByComponent(component)
 	}
 
 	// Service account annotations

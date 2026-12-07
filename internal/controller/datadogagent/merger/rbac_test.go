@@ -162,7 +162,7 @@ func TestRBACManager_AddPolicyRules(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := NewRBACManager(tt.store)
-			if err := m.AddPolicyRulesByComponent(tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies, string(v2alpha1.ClusterAgentComponentName)); (err != nil) != tt.wantErr {
+			if err := m.AddPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies); (err != nil) != tt.wantErr {
 				t.Errorf("RBACManager.AddPolicyRulesByComponent() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.validateFunc != nil {
@@ -267,7 +267,7 @@ func TestRBACManager_AddClusterPolicyRules(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := NewRBACManager(tt.store)
-			if err := m.AddClusterPolicyRulesByComponent(tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies, string(v2alpha1.ClusterAgentComponentName)); (err != nil) != tt.wantErr {
+			if err := m.AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, tt.args.namespace, tt.args.roleName, tt.args.saName, tt.args.policies); (err != nil) != tt.wantErr {
 				t.Errorf("RBACManager.AddClusterPolicyRulesByComponent() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.validateFunc != nil {
@@ -432,7 +432,7 @@ func newTestRBACStore(ns, name string) *store.Store {
 
 func TestRBACManager_DeleteByComponent_DeduplicationAndIdempotency(t *testing.T) {
 	ns := "datadog"
-	comp := string(v2alpha1.ClusterAgentComponentName)
+	comp := v2alpha1.ClusterAgentComponentName
 	rule1 := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}
 	rule2 := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"nodes"}, Verbs: []string{"list"}}
 	roleRef := rbacv1.RoleRef{APIGroup: rbac.RbacAPIGroup, Kind: rbac.ClusterRoleKind, Name: "system:auth-delegator"}
@@ -441,14 +441,14 @@ func TestRBACManager_DeleteByComponent_DeduplicationAndIdempotency(t *testing.T)
 	m := NewRBACManager(s)
 
 	// Register the same ServiceAccount, Role, ClusterRole, and standalone CRB twice for the same component.
-	require.NoError(t, m.AddServiceAccountByComponent(ns, "dca-sa", comp))
-	require.NoError(t, m.AddServiceAccountByComponent(ns, "dca-sa", comp))
-	require.NoError(t, m.AddPolicyRulesByComponent(ns, "dca-role", "dca-sa", []rbacv1.PolicyRule{rule1}, comp))
-	require.NoError(t, m.AddPolicyRulesByComponent(ns, "dca-role", "dca-sa", []rbacv1.PolicyRule{rule2}, comp))
-	require.NoError(t, m.AddClusterPolicyRulesByComponent(ns, "dca-cr", "dca-sa", []rbacv1.PolicyRule{rule1}, comp))
-	require.NoError(t, m.AddClusterPolicyRulesByComponent(ns, "dca-cr", "dca-sa", []rbacv1.PolicyRule{rule2}, comp))
-	require.NoError(t, m.AddClusterRoleBindingByComponent(ns, "dca-crb", "dca-sa", roleRef, comp))
-	require.NoError(t, m.AddClusterRoleBindingByComponent(ns, "dca-crb", "dca-sa", roleRef, comp))
+	require.NoError(t, m.AddServiceAccountByComponent(comp, ns, "dca-sa"))
+	require.NoError(t, m.AddServiceAccountByComponent(comp, ns, "dca-sa"))
+	require.NoError(t, m.AddPolicyRulesByComponent(comp, ns, "dca-role", "dca-sa", []rbacv1.PolicyRule{rule1}))
+	require.NoError(t, m.AddPolicyRulesByComponent(comp, ns, "dca-role", "dca-sa", []rbacv1.PolicyRule{rule2}))
+	require.NoError(t, m.AddClusterPolicyRulesByComponent(comp, ns, "dca-cr", "dca-sa", []rbacv1.PolicyRule{rule1}))
+	require.NoError(t, m.AddClusterPolicyRulesByComponent(comp, ns, "dca-cr", "dca-sa", []rbacv1.PolicyRule{rule2}))
+	require.NoError(t, m.AddClusterRoleBindingByComponent(comp, ns, "dca-crb", "dca-sa", roleRef))
+	require.NoError(t, m.AddClusterRoleBindingByComponent(comp, ns, "dca-crb", "dca-sa", roleRef))
 
 	// First deletion succeeds without duplicate-delete errors.
 	require.NoError(t, m.DeleteRBACByComponent(comp))
@@ -473,13 +473,13 @@ func TestRBACManager_DeleteByComponent_DeduplicationAndIdempotency(t *testing.T)
 func TestRBACManager_DeleteRoleByComponent_CrossNamespace(t *testing.T) {
 	agentNs := "datadog"
 	secretNs := "secrets-ns"
-	comp := string(v2alpha1.ClusterAgentComponentName)
+	comp := v2alpha1.ClusterAgentComponentName
 	rule := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}
 
 	s := newTestRBACStore(agentNs, "dda")
 	m := NewRBACManager(s)
 
-	require.NoError(t, m.AddPolicyRulesByComponent(secretNs, "secret-role", "dca-sa", []rbacv1.PolicyRule{rule}, comp, agentNs))
+	require.NoError(t, m.AddPolicyRulesByComponent(comp, secretNs, "secret-role", "dca-sa", []rbacv1.PolicyRule{rule}, agentNs))
 
 	_, foundRole := s.Get(kubernetes.RolesKind, secretNs, "secret-role")
 	require.True(t, foundRole)
@@ -499,8 +499,8 @@ func TestRBACManager_DeleteRoleByComponent_CrossNamespace(t *testing.T) {
 func TestRBACManager_DeleteByComponent_SharedResources(t *testing.T) {
 	agentNs := "datadog"
 	secretNs := "secrets-ns"
-	dcaComp := string(v2alpha1.ClusterAgentComponentName)
-	nodeComp := string(v2alpha1.NodeAgentComponentName)
+	dcaComp := v2alpha1.ClusterAgentComponentName
+	nodeComp := v2alpha1.NodeAgentComponentName
 	rule := rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}
 	roleRef := rbacv1.RoleRef{APIGroup: rbac.RbacAPIGroup, Kind: rbac.ClusterRoleKind, Name: "system:auth-delegator"}
 
@@ -508,14 +508,14 @@ func TestRBACManager_DeleteByComponent_SharedResources(t *testing.T) {
 		s := newTestRBACStore(agentNs, "dda")
 		m := NewRBACManager(s)
 
-		require.NoError(t, m.AddPolicyRulesByComponent(secretNs, "shared-role", "dca-sa", []rbacv1.PolicyRule{rule}, dcaComp, agentNs))
-		require.NoError(t, m.AddPolicyRulesByComponent(secretNs, "shared-role", "node-sa", []rbacv1.PolicyRule{rule}, nodeComp, agentNs))
+		require.NoError(t, m.AddPolicyRulesByComponent(dcaComp, secretNs, "shared-role", "dca-sa", []rbacv1.PolicyRule{rule}, agentNs))
+		require.NoError(t, m.AddPolicyRulesByComponent(nodeComp, secretNs, "shared-role", "node-sa", []rbacv1.PolicyRule{rule}, agentNs))
 
-		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "dca-sa", []rbacv1.PolicyRule{rule}, dcaComp))
-		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "node-sa", []rbacv1.PolicyRule{rule}, nodeComp))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(dcaComp, agentNs, "shared-cr", "dca-sa", []rbacv1.PolicyRule{rule}))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(nodeComp, agentNs, "shared-cr", "node-sa", []rbacv1.PolicyRule{rule}))
 
-		require.NoError(t, m.AddClusterRoleBindingByComponent(agentNs, "shared-crb", "dca-sa", roleRef, dcaComp))
-		require.NoError(t, m.AddClusterRoleBindingByComponent(agentNs, "shared-crb", "node-sa", roleRef, nodeComp))
+		require.NoError(t, m.AddClusterRoleBindingByComponent(dcaComp, agentNs, "shared-crb", "dca-sa", roleRef))
+		require.NoError(t, m.AddClusterRoleBindingByComponent(nodeComp, agentNs, "shared-crb", "node-sa", roleRef))
 
 		// Deleting DCA removes only DCA's subject; shared resources stay for NodeAgent.
 		require.NoError(t, m.DeleteRBACByComponent(dcaComp))
@@ -555,10 +555,10 @@ func TestRBACManager_DeleteByComponent_SharedResources(t *testing.T) {
 		s := newTestRBACStore(agentNs, "dda")
 		m := NewRBACManager(s)
 
-		require.NoError(t, m.AddServiceAccountByComponent(agentNs, "shared-sa", dcaComp))
-		require.NoError(t, m.AddServiceAccountByComponent(agentNs, "shared-sa", nodeComp))
-		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "shared-sa", []rbacv1.PolicyRule{rule}, dcaComp))
-		require.NoError(t, m.AddClusterPolicyRulesByComponent(agentNs, "shared-cr", "shared-sa", []rbacv1.PolicyRule{rule}, nodeComp))
+		require.NoError(t, m.AddServiceAccountByComponent(dcaComp, agentNs, "shared-sa"))
+		require.NoError(t, m.AddServiceAccountByComponent(nodeComp, agentNs, "shared-sa"))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(dcaComp, agentNs, "shared-cr", "shared-sa", []rbacv1.PolicyRule{rule}))
+		require.NoError(t, m.AddClusterPolicyRulesByComponent(nodeComp, agentNs, "shared-cr", "shared-sa", []rbacv1.PolicyRule{rule}))
 
 		// Deleting DCA keeps both the SA and the subject in the shared CRB because NodeAgent still uses it.
 		require.NoError(t, m.DeleteRBACByComponent(dcaComp))
@@ -587,7 +587,7 @@ func TestRBACManager_AddExternalClusterPolicyRules_UntouchedByComponentDelete(t 
 	rule := rbacv1.PolicyRule{APIGroups: []string{"external.metrics.k8s.io"}, Resources: []string{"*"}, Verbs: []string{"get", "list", "watch"}}
 
 	require.NoError(t, m.AddExternalClusterPolicyRules("kube-system", "external-metrics-reader", "horizontal-pod-autoscaler", []rbacv1.PolicyRule{rule}))
-	require.NoError(t, m.DeleteRBACByComponent(string(v2alpha1.ClusterAgentComponentName)))
+	require.NoError(t, m.DeleteRBACByComponent(v2alpha1.ClusterAgentComponentName))
 
 	_, foundCR := s.Get(kubernetes.ClusterRolesKind, "", "external-metrics-reader")
 	assert.True(t, foundCR)
