@@ -77,6 +77,7 @@ const (
 type resolvedOperation struct {
 	NamespacedName types.NamespacedName
 	Config         json.RawMessage
+	PARAction      *parActionChange
 }
 
 // experimentBackoff is the retry backoff for k8s operations during experiment signals.

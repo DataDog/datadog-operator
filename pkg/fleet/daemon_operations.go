@@ -63,7 +63,15 @@ func (d *Daemon) resolveOperation(req remoteAPIRequest, signal experimentSignal)
 	if len(cfg.Operations) != 1 {
 		return resolvedOperation{}, fmt.Errorf("%s: config %s must have exactly 1 operation, got %d", signal, cfg.ID, len(cfg.Operations))
 	}
-	if cfg.Operations[0].Operation != OperationUpdate {
+	operation := cfg.Operations[0]
+	if operation.Operation == OperationAddPARAction || operation.Operation == OperationEnablePAR {
+		change, err := parsePARActionChange(operation)
+		if err != nil {
+			return resolvedOperation{}, err
+		}
+		return resolvedOperation{NamespacedName: req.Params.NamespacedName, PARAction: change}, nil
+	}
+	if operation.Operation != OperationUpdate {
 		return resolvedOperation{}, fmt.Errorf("%s: invalid operation: %s", signal, cfg.Operations[0].Operation)
 	}
 
@@ -332,7 +340,7 @@ func (d *Daemon) promoteDatadogAgentExperiment(ctx context.Context, req remoteAP
 func (d *Daemon) planStart(ctx context.Context, req remoteAPIRequest, op resolvedOperation) (planResult, error) {
 	experimentID := req.Params.Version
 	pending := d.newPendingOperation(pendingIntentStart, req, op.NamespacedName, experimentID)
-	if d.managedAgentInstallationIdentity.Configured() {
+	if d.managedAgentInstallationIdentity.Configured() && op.PARAction == nil {
 		if _, err := decodeRemoteDatadogAgentConfig(op.Config, false); err != nil {
 			return planResult{}, fmt.Errorf("start DatadogAgent experiment: %w", err)
 		}
@@ -390,6 +398,13 @@ func (d *Daemon) planStart(ctx context.Context, req remoteAPIRequest, op resolve
 	}
 	if dda.Annotations[v2alpha1.AnnotationExperimentSignal] == v2alpha1.ExperimentSignalStart &&
 		dda.Annotations[v2alpha1.AnnotationExperimentID] == experimentID {
+		if op.PARAction != nil {
+			var err error
+			op.Config, err = parActionConfig(dda, *op.PARAction)
+			if err != nil {
+				return planResult{}, err
+			}
+		}
 		return d.planStartResend(ctx, req, op, dda, pending)
 	}
 	if runningID := runningExperimentID(dda); runningID != "" {
@@ -405,6 +420,18 @@ func (d *Daemon) planStart(ctx context.Context, req remoteAPIRequest, op resolve
 	// to a ControllerRevision owned by this DDA.
 	if err := d.checkBaselineReady(ctx, dda); err != nil {
 		return planResult{}, fmt.Errorf("start DatadogAgent experiment: %w", err)
+	}
+	if op.PARAction != nil {
+		var err error
+		op.Config, err = parActionConfig(dda, *op.PARAction)
+		if err != nil {
+			return planResult{}, err
+		}
+		if d.managedAgentInstallationIdentity.Configured() {
+			if _, err := decodeRemoteDatadogAgentConfig(op.Config, false); err != nil {
+				return planResult{}, err
+			}
+		}
 	}
 	// Derive the expected-spec-hash pin from a real apiserver dry-run, not
 	// an in-memory merge. The reconciler hashes the persisted spec after

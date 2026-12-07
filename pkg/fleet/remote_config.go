@@ -27,9 +27,11 @@ type installerConfig struct {
 type Operation string
 
 const (
-	OperationCreate Operation = "create"
-	OperationUpdate Operation = "update"
-	OperationDelete Operation = "delete"
+	OperationCreate       Operation = "create"
+	OperationUpdate       Operation = "update"
+	OperationDelete       Operation = "delete"
+	OperationAddPARAction Operation = "add-par-action"
+	OperationEnablePAR    Operation = "enable-par"
 )
 
 // fleetManagementOperation is a single fleet operation for config management of a Kubernetes resource.
@@ -37,6 +39,8 @@ const (
 type fleetManagementOperation struct {
 	Operation Operation       `json:"operation"`
 	Config    json.RawMessage `json:"config"`
+	Component string          `json:"component,omitempty"`
+	Action    string          `json:"action,omitempty"`
 }
 
 // remoteAPIRequest is a task sent to the fleet daemon via RC.
