@@ -102,7 +102,7 @@ spec:
 ```
 ## Use the secret backend
 
-The Operator uses its [secret backend][1] to resolve its own credentials and secret references in managed resources. Configure this backend on the Operator deployment. To configure secret retrieval for the Agents themselves, use `DatadogAgent.spec.global.secretBackend`.
+The Operator uses its own [secret backend][1], separate from the Agents' backend, to retrieve its credentials and secret references in resources such as `DatadogGenericResource`.
 
 To use a built-in backend, meaning the [secret-generic-connector][6] included in the Operator image, set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`, and set `-secretBackendConfig` if the backend needs JSON configuration. See [backend setup and handle formats][5]. The `datadog-operator` Helm chart doesn't set these flags yet, so add them to the container's `args`.
 
