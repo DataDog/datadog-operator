@@ -179,7 +179,7 @@ Further example manifests are provided [in the supported resources table](#suppo
 
 ## Secret references
 
-Use `ENC[<handle>]` as an entire string value in `spec.jsonSpec` to reference a secret. See [secret references in resources](../secret_management.md#secret-references-in-resources) for configuration and behavior. See the [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml) for a Synthetics API test using a Kubernetes Secret. Secret changes are applied at the next [force sync](#controller-tuning).
+Use `ENC[<handle>]` as an entire string value in `spec.jsonSpec` to reference a secret, as in this [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml). Secret changes reach Datadog at the next [force sync](#controller-tuning). See [Secret references in resources](../secret_management.md#secret-references-in-resources) for setup and behavior.
 
 ## Controller tuning
 
