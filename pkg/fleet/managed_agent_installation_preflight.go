@@ -158,7 +158,7 @@ func (d *Daemon) isCurrentManagedWebhook(configuration metav1.Object, webhooks [
 	if ownedByManagedAgent(configuration, target.Name) {
 		return true
 	}
-	serviceName := "datadog-admission-controller"
+	serviceName := defaultManagedAdmissionServiceName
 	if current.Spec.Features != nil && current.Spec.Features.AdmissionController != nil &&
 		current.Spec.Features.AdmissionController.ServiceName != nil {
 		serviceName = *current.Spec.Features.AdmissionController.ServiceName

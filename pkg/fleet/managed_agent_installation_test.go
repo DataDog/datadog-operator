@@ -40,6 +40,7 @@ var testManagedAgentInstallationIdentity = NewEKSManagedAgentInstallationIdentit
 
 type managedAgentInstallationTestClient struct {
 	client.Client
+	createAdmissionWebhooks bool
 }
 
 type rejectManagedAgentInstallationTargetCreateClient struct {
@@ -127,10 +128,25 @@ func (c *rejectManagedAgentInstallationTargetDeleteClient) Delete(ctx context.Co
 }
 
 func (c *managedAgentInstallationTestClient) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
-	if dda, ok := obj.(*v2alpha1.DatadogAgent); ok && dda.UID == "" {
+	dda, isDatadogAgent := obj.(*v2alpha1.DatadogAgent)
+	if isDatadogAgent && dda.UID == "" {
 		dda.UID = types.UID("created-dda-uid")
 	}
-	return c.Client.Create(ctx, obj, opts...)
+	if err := c.Client.Create(ctx, obj, opts...); err != nil {
+		return err
+	}
+	if !isDatadogAgent || !c.createAdmissionWebhooks {
+		return nil
+	}
+	for _, webhook := range []client.Object{
+		testManagedMutatingWebhook(defaultManagedWebhookName, dda.Namespace, defaultManagedAdmissionServiceName),
+		testManagedValidatingWebhook(defaultManagedWebhookName, dda.Namespace, defaultManagedAdmissionServiceName),
+	} {
+		if err := c.Client.Create(ctx, webhook); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *managedAgentInstallationTestClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
@@ -201,7 +217,7 @@ func TestManagedAgentInstallationConfigRejectsInvalidDocument(t *testing.T) {
 	}
 }
 
-func TestManagedAgentInstallationRevalidatesExistingResources(t *testing.T) {
+func TestManagedAgentInstallationRevalidatesExistingResourcesAndReinstalls(t *testing.T) {
 	ctx := context.Background()
 	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil, testFleetCredentialSecret())
 	command := testManagedAgentInstallationCommand(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
@@ -215,6 +231,13 @@ func TestManagedAgentInstallationRevalidatesExistingResources(t *testing.T) {
 	profile := &v1alpha1.DatadogAgentProfile{}
 	require.NoError(t, kubeClient.Get(ctx, managedAgentInstallationWindowsProfileKey, profile))
 	require.NoError(t, daemon.validateManagedAgentInstallationWindowsProfile(profile, dda))
+
+	require.NoError(t, daemon.uninstallDatadogAgent(ctx))
+	require.NoError(t, daemon.installDatadogAgent(ctx, command))
+	mutating := getManagedMutatingWebhook(t, ctx, kubeClient, defaultManagedWebhookName)
+	validating := getManagedValidatingWebhook(t, ctx, kubeClient, defaultManagedWebhookName)
+	assert.Equal(t, testManagedAgentInstallationIdentity.InstallationID(), mutating.Labels[fleetInstallationIDLabel])
+	assert.Equal(t, testManagedAgentInstallationIdentity.InstallationID(), validating.Labels[fleetInstallationIDLabel])
 }
 
 func TestManagedAgentInstallationRecoversPostAdmissionSpecHash(t *testing.T) {
@@ -236,7 +259,13 @@ func TestManagedAgentInstallationRecoversPostAdmissionSpecHash(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, desiredHash, liveHash)
 
-	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil, testFleetCredentialSecret(), dda)
+	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(
+		nil,
+		testFleetCredentialSecret(),
+		dda,
+		testManagedMutatingWebhook(defaultManagedWebhookName, dda.Namespace, defaultManagedAdmissionServiceName),
+		testManagedValidatingWebhook(defaultManagedWebhookName, dda.Namespace, defaultManagedAdmissionServiceName),
+	)
 	require.NoError(t, daemon.installDatadogAgent(ctx, command))
 
 	updated := &v2alpha1.DatadogAgent{}
@@ -1217,7 +1246,7 @@ func testManagedAgentInstallationDaemon(rcState []*pbgo.PackageState, objects ..
 		WithStatusSubresource(&v2alpha1.DatadogAgent{}).
 		WithObjects(objects...).
 		Build()
-	kubeClient := &managedAgentInstallationTestClient{Client: baseClient}
+	kubeClient := &managedAgentInstallationTestClient{Client: baseClient, createAdmissionWebhooks: true}
 	rcClient := &mockRCClient{state: rcState}
 	daemon := &Daemon{
 		rcClient:                             rcClient,

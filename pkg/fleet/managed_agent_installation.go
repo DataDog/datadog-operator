@@ -130,6 +130,9 @@ func (d *Daemon) installDatadogAgent(ctx context.Context, command managedAgentIn
 		if err := d.validateManagedAgentInstallationAgentProfilesExist(ctx, observed, command.Intent.AgentProfiles); err != nil {
 			return d.retainFleetDatadogAgentPartial(ctx, existing.UID, err)
 		}
+		if err := d.ensureManagedAdmissionWebhookOwnership(ctx, observed); err != nil {
+			return d.retainFleetDatadogAgentPartial(ctx, existing.UID, fmt.Errorf("record managed admission webhook ownership: %w", err))
+		}
 		return nil
 	}
 	if !apierrors.IsNotFound(getErr) {
@@ -223,6 +226,9 @@ func (d *Daemon) installDatadogAgent(ctx context.Context, command managedAgentIn
 	}
 	if err := d.validateManagedAgentInstallationAgentProfilesExist(ctx, observed, command.Intent.AgentProfiles); err != nil {
 		return d.retainFleetDatadogAgentPartial(ctx, dda.UID, err)
+	}
+	if err := d.ensureManagedAdmissionWebhookOwnership(ctx, observed); err != nil {
+		return d.retainFleetDatadogAgentPartial(ctx, dda.UID, fmt.Errorf("record managed admission webhook ownership: %w", err))
 	}
 
 	ctrl.LoggerFrom(ctx).Info("Created Fleet-managed DatadogAgent", "namespace", dda.Namespace, "name", dda.Name, "config", configID)
@@ -755,6 +761,20 @@ func (d *Daemon) managedAgentInstallationResourcesAbsent(ctx context.Context, ta
 	removed, err := d.datadogAgentInternalClusterResourcesRemoved(ctx, managedAgentInstallationPartOfLabelValue(target))
 	if err != nil {
 		return false, fmt.Errorf("list managed DatadogAgent dependents: %w", err)
+	}
+	if !removed {
+		return false, nil
+	}
+	removed, err = d.removeOwnedManagedAdmissionWebhooks(ctx, target)
+	if err != nil {
+		return false, fmt.Errorf("remove owned managed admission webhooks: %w", err)
+	}
+	if !removed {
+		return false, nil
+	}
+	removed, err = d.managedAdmissionWebhooksAbsent(ctx, target)
+	if err != nil {
+		return false, fmt.Errorf("verify managed admission webhook removal: %w", err)
 	}
 	return removed, nil
 }
