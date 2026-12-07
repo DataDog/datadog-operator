@@ -108,7 +108,7 @@ To use the Operator's [secret-generic-connector][6], set `-secretBackendType` on
 
 ### Deploy the Datadog Operator with the secret backend
 
-To use your own command, set `-secretBackendCommand` and `-secretBackendArgs`. With the `datadog-operator` Helm chart, set `secretBackend.command` and `secretBackend.arguments`, as shown in step 2. If both a command and `-secretBackendType` are set, the Operator uses the command.
+To use a custom command, set `-secretBackendCommand` and `-secretBackendArgs`. With the `datadog-operator` Helm chart, set `secretBackend.command` and `secretBackend.arguments`, as shown in step 2. If both a custom command and `-secretBackendType` are set, the Operator uses the custom command.
 
 1. Create a Datadog Operator container image that contains the secret backend command.
 
