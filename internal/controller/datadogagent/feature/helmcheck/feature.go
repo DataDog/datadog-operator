@@ -32,7 +32,8 @@ func init() {
 
 func buildHelmCheckFeature(options *feature.Options) feature.Feature {
 	helmCheckFeat := &helmCheckFeature{
-		rbacSuffix: common.ClusterAgentSuffix,
+		rbacSuffix:    common.ClusterAgentSuffix,
+		rbacComponent: v2alpha1.ClusterAgentComponentName,
 	}
 
 	if options != nil {
@@ -48,6 +49,7 @@ type helmCheckFeature struct {
 
 	serviceAccountName string
 	rbacSuffix         string
+	rbacComponent      v2alpha1.ComponentName
 
 	owner         metav1.Object
 	config        *corev1.ConfigMap
@@ -80,6 +82,7 @@ func (f *helmCheckFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 		if componentccr.RunsOnRunners(dda, ddaSpec, constants.HelmCheckName) {
 			f.runInClusterChecksRunner = true
 			f.rbacSuffix = common.ChecksRunnerSuffix
+			f.rbacComponent = v2alpha1.ClusterChecksRunnerComponentName
 			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
 			reqComp.ClusterChecksRunner.IsRequired = new(true)
 			reqComp.ClusterChecksRunner.Containers = []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
@@ -107,12 +110,8 @@ func (f *helmCheckFeature) ManageDependencies(managers feature.ResourceManagers)
 
 	// Manage RBAC permission
 	rbacName := getHelmCheckRBACResourceName(f.owner, f.rbacSuffix)
-	component := v2alpha1.ClusterAgentComponentName
-	if f.runInClusterChecksRunner {
-		component = v2alpha1.ClusterChecksRunnerComponentName
-	}
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, helmCheckRBACPolicyRules, string(component))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, helmCheckRBACPolicyRules, string(f.rbacComponent))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

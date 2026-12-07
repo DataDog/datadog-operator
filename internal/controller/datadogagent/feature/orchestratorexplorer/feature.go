@@ -40,7 +40,8 @@ func init() {
 
 func buildOrchestratorExplorerFeature(options *feature.Options) feature.Feature {
 	orchestratorExplorerFeat := &orchestratorExplorerFeature{
-		rbacSuffix: common.ClusterAgentSuffix,
+		rbacSuffix:    common.ClusterAgentSuffix,
+		rbacComponent: v2alpha1.ClusterAgentComponentName,
 	}
 
 	if options != nil {
@@ -58,6 +59,7 @@ type orchestratorExplorerFeature struct {
 	extraTags                         []string
 	ddURL                             string
 	rbacSuffix                        string
+	rbacComponent                     v2alpha1.ComponentName
 	serviceAccountName                string
 	owner                             metav1.Object
 	customConfig                      *v2alpha1.CustomConfig
@@ -127,6 +129,7 @@ func (f *orchestratorExplorerFeature) Configure(dda metav1.Object, ddaSpec *v2al
 		if componentccr.RunsOnRunners(dda, ddaSpec, constants.OrchestratorCheckName) {
 			f.runInClusterChecksRunner = true
 			f.rbacSuffix = common.ChecksRunnerSuffix
+			f.rbacComponent = v2alpha1.ClusterChecksRunnerComponentName
 			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
 			reqComp.ClusterChecksRunner.IsRequired = new(true)
 		}
@@ -184,12 +187,8 @@ func (f *orchestratorExplorerFeature) ManageDependencies(managers feature.Resour
 
 	// Manage RBAC permission
 	rbacName := GetOrchestratorExplorerRBACResourceName(f.owner, f.rbacSuffix)
-	component := v2alpha1.ClusterAgentComponentName
-	if f.runInClusterChecksRunner {
-		component = v2alpha1.ClusterChecksRunnerComponentName
-	}
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources), string(component))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources), string(f.rbacComponent))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

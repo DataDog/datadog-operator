@@ -35,7 +35,8 @@ func init() {
 
 func buildKSMFeature(options *feature.Options) feature.Feature {
 	ksmFeat := &ksmFeature{
-		rbacSuffix: common.ClusterAgentSuffix,
+		rbacSuffix:    common.ClusterAgentSuffix,
+		rbacComponent: v2alpha1.ClusterAgentComponentName,
 	}
 
 	if options != nil {
@@ -73,6 +74,7 @@ type ksmFeature struct {
 	draRBAC bool
 
 	rbacSuffix         string
+	rbacComponent      v2alpha1.ComponentName
 	serviceAccountName string
 
 	owner               metav1.Object
@@ -113,19 +115,17 @@ func (f *ksmFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 		f.useAPIServerCache = featureutils.HasFeatureEnableAnnotation(dda, featureutils.EnableKSMApiServerCacheAnnotation)
 		f.serviceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
-		clusterCheckComponent := v2alpha1.ClusterAgentComponentName
-
 		// This check will only run in the Cluster Checks Runners or Cluster Agent (not the Node Agent)
 		if componentccr.RunsOnRunners(dda, ddaSpec, constants.KubeStateMetricsCoreCheckName) {
 			f.runInClusterChecksRunner = true
 			f.rbacSuffix = common.ChecksRunnerSuffix
+			f.rbacComponent = v2alpha1.ClusterChecksRunnerComponentName
 			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
 			output.ClusterChecksRunner.IsRequired = new(true)
 			output.ClusterChecksRunner.Containers = []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
-			clusterCheckComponent = v2alpha1.ClusterChecksRunnerComponentName
 		}
 
-		clusterCheckVersion := common.GetComponentVersionFromSpec(ddaSpec, clusterCheckComponent)
+		clusterCheckVersion := common.GetComponentVersionFromSpec(ddaSpec, f.rbacComponent)
 		if f.runInClusterChecksRunner {
 			// A runner group claiming the check can run its own image.
 			clusterCheckVersion = componentccr.RunnerVersion(dda, ddaSpec, constants.KubeStateMetricsCoreCheckName)
@@ -168,7 +168,7 @@ func (f *ksmFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 				version string
 			}{
 				{v2alpha1.NodeAgentComponentName, common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)},
-				{clusterCheckComponent, clusterCheckVersion},
+				{f.rbacComponent, clusterCheckVersion},
 			}
 			for _, cv := range versions {
 				if !utils.IsAboveMinVersion(cv.version, podCollectionOnNodeMinVersion, nil) {
@@ -275,12 +275,8 @@ func (f *ksmFeature) ManageDependencies(managers feature.ResourceManagers) error
 
 	// Manage RBAC permission
 	rbacName := GetKubeStateMetricsRBACResourceName(f.owner, f.rbacSuffix)
-	component := v2alpha1.ClusterAgentComponentName
-	if f.runInClusterChecksRunner {
-		component = v2alpha1.ClusterChecksRunnerComponentName
-	}
 
-	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(collectorOpts), string(component))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(collectorOpts), string(f.rbacComponent))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec
