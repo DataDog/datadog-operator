@@ -162,8 +162,13 @@ func (s *delegatedTokenSource) Token(ctx context.Context) (*datadogapi.Delegated
 		}
 	}
 
-	tokenCopy := *s.token
-	return &tokenCopy, nil
+	// Copy the fields rather than the struct: newer API clients add a mutex to it.
+	return &datadogapi.DelegatedTokenCredentials{
+		OrgUUID:        s.token.OrgUUID,
+		DelegatedToken: s.token.DelegatedToken,
+		DelegatedProof: s.token.DelegatedProof,
+		Expiration:     s.token.Expiration,
+	}, nil
 }
 
 // Invalidate drops the cached token if it is the given one, so the next call to Token

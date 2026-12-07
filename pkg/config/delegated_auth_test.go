@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/secrets"
 )
 
 func TestDelegatedAuthSettingsFromEnv(t *testing.T) {
@@ -465,6 +466,23 @@ func TestFetchCredentials_AppKeyOptionalWithDelegatedAuth(t *testing.T) {
 	t.Setenv(constants.DDAPIKey, "")
 	_, err = cm.fetchCredentials()
 	require.Error(t, err, "api key is still required for intake")
+}
+
+func TestGetCredentials_DelegatedAuthCachesWithoutAppKey(t *testing.T) {
+	t.Setenv(constants.DDAPIKey, "ENC[ApiKey]")
+	t.Setenv(constants.DDAppKey, "")
+
+	decryptor := secrets.NewDummyDecryptor(0)
+	decryptor.On("Decrypt", []string{"ENC[ApiKey]"}).Once()
+	cm := NewCredentialManagerWithDecryptor(nil, decryptor)
+	cm.delegatedAuth = newFakeTokenSource(&fakeTokenProvider{now: time.Now}, time.Now)
+
+	for range 2 {
+		creds, err := cm.GetCredentials()
+		require.NoError(t, err)
+		assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]"}, creds)
+	}
+	decryptor.AssertNumberOfCalls(t, "Decrypt", 1)
 }
 
 func TestNewCredentialManager_DelegatedAuthFromEnv(t *testing.T) {

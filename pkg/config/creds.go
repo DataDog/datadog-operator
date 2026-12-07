@@ -247,8 +247,9 @@ func (cm *CredentialManager) withServerVariables(ctx context.Context) context.Co
 // It returns an error if the creds aren't configured or if the secret backend fails to decrypt.
 func (cm *CredentialManager) GetCredentials() (Creds, error) {
 	// The cache can hold API-key-only credentials (see GetAPIKeyCredentials);
-	// only serve it here when it also has the App key this function guarantees.
-	if creds, found := cm.getCredsFromCache(); found && creds.AppKey != "" {
+	// only serve it here when it also has the App key this function guarantees,
+	// which delegated auth makes optional.
+	if creds, found := cm.getCredsFromCache(); found && (creds.AppKey != "" || cm.DelegatedAuthEnabled()) {
 		return creds, nil
 	}
 
