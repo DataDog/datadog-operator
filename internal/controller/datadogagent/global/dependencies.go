@@ -53,6 +53,10 @@ func addDependencies(logger logr.Logger, ddaMeta metav1.Object, ddaSpec *v2alpha
 		}
 	}
 
+	if err := addFIPSDependencies(logger, ddaMeta, ddaSpec, manager); err != nil {
+		errs = append(errs, err)
+	}
+
 	return errs
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/global"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
@@ -625,4 +626,55 @@ func TestReconcileComponents_StoreHasPendingChanges(t *testing.T) {
 			assert.Equal(t, tt.wantPendingChanges, depsStore.HasPendingChanges())
 		})
 	}
+}
+
+func TestFIPSConfigData_PersistedInStep1WithoutFlapping(t *testing.T) {
+	ctx := context.Background()
+	ns := "datadog"
+	name := "dda"
+	customCfg := "custom-fips-proxy-config"
+	cmName := fmt.Sprintf(global.FIPSProxyCustomConfigMapName, name)
+
+	ddai := &datadoghqv1alpha1.DatadogAgentInternal{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: "ddai-uid"},
+		Spec: v2alpha1.DatadogAgentSpec{
+			Global: &v2alpha1.GlobalConfig{
+				Credentials:  &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+				UseFIPSAgent: ptr.To(false),
+				FIPS: &v2alpha1.FIPSConfig{
+					Enabled: ptr.To(true),
+					CustomFIPSConfig: &v2alpha1.CustomConfig{
+						ConfigData: ptr.To(customCfg),
+					},
+				},
+			},
+		},
+	}
+	defaults.DefaultDatadogAgentSpec(&ddai.Spec)
+
+	r := newRolloutTestReconciler(false)
+	r.scheme = agenttestutils.TestScheme()
+	r.platformInfo = kubernetes.NewPlatformInfoFromVersionMaps(&version.Info{GitVersion: "1.32.0"}, nil, nil)
+	r.client = fake.NewClientBuilder().WithScheme(r.scheme).WithStatusSubresource(ddai).WithObjects(ddai).Build()
+	r.componentRegistry = NewComponentRegistry(r)
+	r.componentRegistry.Register(NewClusterAgentComponent(r))
+	r.componentRegistry.Register(NewClusterChecksRunnerComponent(r))
+	r.componentRegistry.Register(NewOtelAgentGatewayComponent(r))
+
+	// First reconcile creates the FIPS ConfigMap in Step 1.
+	_, err := r.reconcileInstance(ctx, ddai)
+	require.NoError(t, err)
+
+	cm1 := &corev1.ConfigMap{}
+	require.NoError(t, r.client.Get(ctx, types.NamespacedName{Namespace: ns, Name: cmName}, cm1))
+	assert.Equal(t, map[string]string{global.FIPSProxyCustomConfigFileName: customCfg}, cm1.Data)
+
+	// Second reconcile keeps the same ConfigMap intact (no delete-recreate flapping).
+	_, err = r.reconcileInstance(ctx, ddai)
+	require.NoError(t, err)
+
+	cm2 := &corev1.ConfigMap{}
+	require.NoError(t, r.client.Get(ctx, types.NamespacedName{Namespace: ns, Name: cmName}, cm2))
+	assert.Equal(t, cm1.ResourceVersion, cm2.ResourceVersion)
+	assert.Equal(t, map[string]string{global.FIPSProxyCustomConfigFileName: customCfg}, cm2.Data)
 }
