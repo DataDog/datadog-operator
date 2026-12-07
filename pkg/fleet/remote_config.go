@@ -37,10 +37,12 @@ const (
 // fleetManagementOperation is a single fleet operation for config management of a Kubernetes resource.
 // Config is a JSON merge patch (no strategic merge patch).
 type fleetManagementOperation struct {
-	Operation Operation       `json:"operation"`
-	Config    json.RawMessage `json:"config"`
-	Component string          `json:"component,omitempty"`
-	Action    string          `json:"action,omitempty"`
+	Operation         Operation       `json:"operation"`
+	Config            json.RawMessage `json:"config"`
+	Component         string          `json:"component,omitempty"`
+	Action            string          `json:"action,omitempty"`
+	ResourceName      string          `json:"resource_name,omitempty"`
+	ResourceNamespace string          `json:"resource_namespace,omitempty"`
 }
 
 // remoteAPIRequest is a task sent to the fleet daemon via RC.

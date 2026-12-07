@@ -65,6 +65,9 @@ func (d *Daemon) resolveOperation(req remoteAPIRequest, signal experimentSignal)
 	}
 	operation := cfg.Operations[0]
 	if operation.Operation == OperationAddPARAction || operation.Operation == OperationEnablePAR {
+		if operation.ResourceName != req.Params.NamespacedName.Name || operation.ResourceNamespace != req.Params.NamespacedName.Namespace {
+			return resolvedOperation{}, fmt.Errorf("PAR configuration target differs from the reviewed DatadogAgent resource")
+		}
 		change, err := parsePARActionChange(operation)
 		if err != nil {
 			return resolvedOperation{}, err

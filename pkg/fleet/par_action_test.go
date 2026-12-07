@@ -22,7 +22,7 @@ func TestPARActionUsesExperimentPlanning(t *testing.T) {
 		Enabled: new(true), ActionsAllowlist: &shared,
 	}}
 	d, _ := testDaemon(dda, map[string]installerConfig{"test-config": {ID: "test-config", Operations: []fleetManagementOperation{{
-		Operation: OperationAddPARAction, Component: "clusterAgent", Action: "com.example.action",
+		Operation: OperationAddPARAction, Component: "clusterAgent", Action: "com.example.action", ResourceName: testDDANSN.Name, ResourceNamespace: testDDANSN.Namespace,
 	}}}})
 	op, err := d.resolveOperation(testStartRequest(), signalStartDatadogAgentExperiment)
 	require.NoError(t, err)
@@ -35,6 +35,10 @@ func TestPARActionUsesExperimentPlanning(t *testing.T) {
 	require.Contains(t, string(plan.patch), `"clusterAgent"`)
 	_, err = d.resolveOperation(testStartRequest(), signalStopDatadogAgentExperiment)
 	require.NoError(t, err)
+	changed := testStartRequest()
+	changed.Params.NamespacedName.Name = "another-datadog-agent"
+	_, err = d.resolveOperation(changed, signalStartDatadogAgentExperiment)
+	require.ErrorContains(t, err, "reviewed DatadogAgent resource")
 }
 
 func TestPARActionPreservesInheritedEntriesAndComponentScope(t *testing.T) {
