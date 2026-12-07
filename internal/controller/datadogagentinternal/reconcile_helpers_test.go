@@ -530,3 +530,99 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		}}, crb.Subjects)
 	})
 }
+
+func TestReconcileComponents_StoreHasPendingChanges(t *testing.T) {
+	ctx := context.Background()
+	ns := "datadog"
+	name := "dda"
+
+	tests := []struct {
+		name               string
+		secretBackend      *v2alpha1.SecretBackendConfig
+		required           feature.RequiredComponents
+		overrides          map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride
+		wantPendingChanges bool
+	}{
+		{
+			name: "default cluster (DCA enabled, CCR and OTel disabled) leaves no pending store changes",
+			required: feature.RequiredComponents{
+				ClusterAgent: feature.RequiredComponent{IsRequired: ptr.To(true)},
+			},
+			wantPendingChanges: false,
+		},
+		{
+			name: "all components enabled leaves no pending store changes",
+			required: feature.RequiredComponents{
+				ClusterAgent:        feature.RequiredComponent{IsRequired: ptr.To(true)},
+				ClusterChecksRunner: feature.RequiredComponent{IsRequired: ptr.To(true)},
+				OtelAgentGateway:    feature.RequiredComponent{IsRequired: ptr.To(true)},
+			},
+			wantPendingChanges: false,
+		},
+		{
+			name: "DCA disabled with no shared RBACs only deletes from store (no pending updates for Apply)",
+			required: feature.RequiredComponents{
+				ClusterAgent: feature.RequiredComponent{IsRequired: ptr.To(true)},
+				Agent:        feature.RequiredComponent{IsRequired: ptr.To(true)},
+			},
+			overrides: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+			},
+			wantPendingChanges: false,
+		},
+		{
+			name:          "DCA disabled with shared secretBackend CRB marks pending store changes after trimming subject",
+			secretBackend: &v2alpha1.SecretBackendConfig{EnableGlobalPermissions: ptr.To(true)},
+			required: feature.RequiredComponents{
+				ClusterAgent: feature.RequiredComponent{IsRequired: ptr.To(true)},
+				Agent:        feature.RequiredComponent{IsRequired: ptr.To(true)},
+			},
+			overrides: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+			},
+			wantPendingChanges: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ddai := &datadoghqv1alpha1.DatadogAgentInternal{
+				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: "ddai-uid"},
+				Spec: v2alpha1.DatadogAgentSpec{
+					Global: &v2alpha1.GlobalConfig{
+						Credentials:   &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+						SecretBackend: tt.secretBackend,
+					},
+					Override: tt.overrides,
+				},
+			}
+			defaults.DefaultDatadogAgentSpec(&ddai.Spec)
+
+			r := newRolloutTestReconciler(false)
+			r.scheme = agenttestutils.TestScheme()
+			r.platformInfo = kubernetes.NewPlatformInfoFromVersionMaps(&version.Info{GitVersion: "1.32.0"}, nil, nil)
+			r.client = fake.NewClientBuilder().WithScheme(r.scheme).WithStatusSubresource(ddai).WithObjects(ddai).Build()
+			r.componentRegistry = NewComponentRegistry(r)
+			r.componentRegistry.Register(NewClusterAgentComponent(r))
+			r.componentRegistry.Register(NewClusterChecksRunnerComponent(r))
+			r.componentRegistry.Register(NewOtelAgentGatewayComponent(r))
+
+			depsStore, resourceManagers := r.setupDependencies(ctx, ddai)
+			require.NoError(t, r.manageGlobalDependencies(ctx, ddai, resourceManagers, tt.required))
+			require.NoError(t, r.applyAndCleanupDependencies(ctx, ddai, depsStore))
+			require.False(t, depsStore.HasPendingChanges())
+
+			params := &ReconcileComponentParams{
+				DDAI:               ddai,
+				RequiredComponents: tt.required,
+				ResourceManagers:   resourceManagers,
+				Status:             ddai.Status.DeepCopy(),
+				ConditionMessages:  make(map[string][]string),
+			}
+
+			_, err := r.componentRegistry.ReconcileComponents(ctx, params)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPendingChanges, depsStore.HasPendingChanges())
+		})
+	}
+}

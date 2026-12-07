@@ -102,7 +102,6 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 
 	var groupsResult reconcile.Result
 	var groupsErr error
-	var dependenciesCleanedUp bool
 
 	// 2. Reconcile each component (DCA, CCR, OTel Gateway) using the component registry.
 	// Profile DDAIs only manage the Node Agent DaemonSet, so skip components to avoid cleanup of un-related components / running un-necessary operations.
@@ -118,7 +117,6 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 		}
 
 		result, err = r.componentRegistry.ReconcileComponents(ctx, params)
-		dependenciesCleanedUp = params.DependenciesCleanedUp
 		if utils.ShouldReturn(result, err) {
 			return r.updateStatusIfNeeded(ctx, instance, newStatus, result, err, now)
 		}
@@ -147,11 +145,11 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 	}
 
 	// 4. Cleanup stale dependencies (only for default DDAIs).
-	// If component cleanup modified the dependency store (e.g. trimming a disabled component's
-	// subject from a shared RoleBinding/ClusterRoleBinding), re-apply before cleanup so those
-	// updates are persisted to the API server.
+	// If any step after the initial apply added or updated objects in the dependency store
+	// (e.g. trimming a disabled component's subject from a shared RoleBinding/ClusterRoleBinding),
+	// re-apply before cleanup so those updates are persisted to the API server.
 	if !isDDAILabeledWithProfile(instance) {
-		if dependenciesCleanedUp {
+		if depsStore.HasPendingChanges() {
 			if err = r.applyAndCleanupDependencies(ctx, instance, depsStore); err != nil {
 				return r.updateStatusIfNeeded(ctx, instance, newStatus, result, err, now)
 			}
