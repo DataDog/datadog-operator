@@ -54,7 +54,7 @@ type cwsFeature struct {
 	syscallMonitorEnabled      bool
 	spec                       *v2alpha1.DatadogAgentSpec
 	networkEnabled             bool
-	activityDumpEnabled        bool
+	securityProfilesEnabled    bool
 	remoteConfigurationEnabled bool
 	directSendFromSystemProbe  bool
 	enforcementEnabled         bool
@@ -120,7 +120,7 @@ func (f *cwsFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 			f.networkEnabled = apiutils.BoolValue(cwsConfig.Network.Enabled)
 		}
 		if cwsConfig.SecurityProfiles != nil {
-			f.activityDumpEnabled = apiutils.BoolValue(cwsConfig.SecurityProfiles.Enabled)
+			f.securityProfilesEnabled = apiutils.BoolValue(cwsConfig.SecurityProfiles.Enabled)
 		}
 
 		if ddaSpec.Features != nil && ddaSpec.Features.RemoteConfiguration != nil {
@@ -287,12 +287,12 @@ func (f *cwsFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error
 		managers.EnvVar().AddEnvVarToContainer(apicommon.SystemProbeContainerName, networkEnvVar)
 	}
 
-	if f.activityDumpEnabled {
-		adEnvVar := &corev1.EnvVar{
-			Name:  DDRuntimeSecurityConfigActivityDumpEnabled,
+	if f.securityProfilesEnabled {
+		spEnvVar := &corev1.EnvVar{
+			Name:  DDRuntimeSecurityConfigSecurityProfileV2Enabled,
 			Value: "true",
 		}
-		managers.EnvVar().AddEnvVarToContainer(apicommon.SystemProbeContainerName, adEnvVar)
+		managers.EnvVar().AddEnvVarToContainer(apicommon.SystemProbeContainerName, spEnvVar)
 	}
 
 	if f.remoteConfigurationEnabled {
