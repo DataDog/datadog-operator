@@ -285,7 +285,6 @@ func TestManagedAgentInstallationIntentInstallAndUninstall(t *testing.T) {
 	daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon(
 		[]*pbgo.PackageState{{Package: packageDatadogOperator}},
 		testFleetCredentialSecret(),
-		unrelated,
 	)
 
 	install := managedAgentInstallationIntentSnapshot{raw: testManagedAgentInstallationIntent(
@@ -347,6 +346,7 @@ func TestManagedAgentInstallationIntentInstallAndUninstall(t *testing.T) {
 		daemon.taskMu.Unlock()
 	}
 
+	require.NoError(t, kubeClient.Create(ctx, unrelated))
 	uninstall := managedAgentInstallationIntentSnapshot{raw: testManagedAgentInstallationIntent(
 		t,
 		testAddonUninstallOperationID,
