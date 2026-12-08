@@ -926,8 +926,13 @@ trigger_internal_operator_nightly_image:
   variables:
     IMAGE_NAME: $PROJECTNAME
     TMPL_SRC_IMAGE: v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}
-    # Trigger a nightly images build that sets the RELEASE_TAG and BUILD_TAG
-    BUILD_NIGHTLY: "true"
+    # Tag nightlies with the commit instead of setting BUILD_NIGHTLY, which makes ddoghq/images
+    # compute a date-based `YYYYMMDD-main` tag. A commit-based tag gives each nightly build its
+    # own tag, so a second run on the same day deploys the new image instead of reusing the tag.
+    # Re-running the same commit rebuilds and replaces the same tag. publish_nightly_workflow
+    # sends this tag to k8s-datadog-agent-ops so both sides use the same value.
+    RELEASE_TAG: &nightly_image_tag main-${CI_COMMIT_SHORT_SHA}
+    BUILD_TAG: *nightly_image_tag
     RELEASE_STAGING: "true"
     RELEASE_PROD: "false"
 
@@ -945,8 +950,9 @@ trigger_internal_operator_check_nightly_image:
     IMAGE_VERSION: tmpl-v1
     IMAGE_NAME: $PROJECTNAME_CHECK
     TMPL_SRC_IMAGE: v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}
-    # Trigger a nightly images build that sets the RELEASE_TAG and BUILD_TAG
-    BUILD_NIGHTLY: "true"
+    # Same tag as trigger_internal_operator_nightly_image.
+    RELEASE_TAG: *nightly_image_tag
+    BUILD_TAG: *nightly_image_tag
     RELEASE_STAGING: "true"
     RELEASE_PROD: "false"
 
@@ -1121,6 +1127,8 @@ publish_nightly_workflow:
     strategy: depend
   variables:
     OPERATOR_NIGHTLY: "true"
+    # Image tag published by trigger_internal_operator_nightly_image.
+    OPERATOR_NIGHTLY_IMAGE_TAG: *nightly_image_tag
     DDR_WORKFLOW_ID: $DDR_WORKFLOW_ID
 
 # On success, this will cause CNAB to trigger a Deployment to Release Candidate clusters and open a corresponding pull request
