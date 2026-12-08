@@ -73,6 +73,12 @@ func TestManagedAgentInstallationPreflightDetectsExistingInstallations(t *testin
 				Name: "cluster-agent", Image: "registry.example/datadog/cluster-agent:latest",
 			}}}}},
 		},
+		"Cluster-Agent image with customized container name": &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "observer-controller", Namespace: "custom"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+				Name: "observer", Image: "registry.example/datadog/cluster-agent:latest",
+			}}}}},
+		},
 		"foreign DatadogAgent": &v2alpha1.DatadogAgent{
 			ObjectMeta: metav1.ObjectMeta{Name: "customer-agent", Namespace: "monitoring"},
 		},
@@ -116,6 +122,25 @@ func TestManagedAgentInstallationPreflightIgnoresDatadogCSIDriverDaemonSet(t *te
 
 	daemon, _, _ := testManagedAgentInstallationDaemon(nil, csiDaemonSet)
 	require.NoError(t, daemon.validateNoForeignDatadogInstallation(context.Background()))
+}
+
+func TestDatadogClusterAgentImageSignal(t *testing.T) {
+	for _, test := range []struct {
+		image string
+		want  bool
+	}{
+		{"registry.datadoghq.com/cluster-agent:7.80.0", true},
+		{"gcr.io/datadoghq/cluster-agent:7.80.0", true},
+		{"public.ecr.aws/datadog/cluster-agent@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true},
+		{"mirror.example/datadog/cluster-agent:latest", true},
+		{"mirror.example/datadog/cluster-agent-exporter:latest", false},
+		{"mirror.example/unrelated/cluster-agent:latest", false},
+		{"mirror.example/unrelated/datadog-cluster-agent-exporter:latest", false},
+	} {
+		t.Run(test.image, func(t *testing.T) {
+			assert.Equal(t, test.want, hasDatadogClusterAgentContainerSignal([]corev1.Container{{Name: "custom", Image: test.image}}))
+		})
+	}
 }
 
 func TestManagedAgentInstallationPreflightDoesNotMatchWebhookConfigurationNameAlone(t *testing.T) {

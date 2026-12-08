@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -19,6 +20,7 @@ import (
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -237,8 +239,26 @@ func hasDatadogAgentContainerSignal(containers []corev1.Container) bool {
 func hasDatadogClusterAgentContainerSignal(containers []corev1.Container) bool {
 	for _, container := range containers {
 		name := strings.ToLower(container.Name)
-		image := strings.ToLower(container.Image)
-		if name == "cluster-agent" && (strings.Contains(image, "datadog") || hasEnv(container.Env, "DD_CLUSTER_AGENT_AUTH_TOKEN")) {
+		if isDatadogClusterAgentImage(container.Image) ||
+			(name == "cluster-agent" && hasEnv(container.Env, "DD_CLUSTER_AGENT_AUTH_TOKEN")) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDatadogClusterAgentImage(image string) bool {
+	ref, err := name.ParseReference(image)
+	if err != nil {
+		return false
+	}
+	repository := ref.Context()
+	parts := strings.Split(repository.RepositoryStr(), "/")
+	if parts[len(parts)-1] != images.DefaultClusterAgentImageName {
+		return false
+	}
+	for _, part := range append(strings.Split(repository.RegistryStr(), "."), parts[:len(parts)-1]...) {
+		if part == "datadog" || part == "datadoghq" {
 			return true
 		}
 	}
