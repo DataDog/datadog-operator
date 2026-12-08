@@ -21,10 +21,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	ddacommon "github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/metrics"
 	"github.com/DataDog/datadog-operator/pkg/componenthealth"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -50,6 +54,7 @@ const (
 var _ manager.LeaderElectionRunnable = &ComponentHealthReconciler{}
 
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups=datadoghq.com,resources=datadogagentinternals,verbs=get;list;watch
 
 // componentHealthEmitter reports component-level issues on a fixed cadence. It is
 // snapshot-based: the controller periodically walks its state (see
@@ -83,11 +88,12 @@ type componentIssueKey struct {
 	issueType string
 }
 
-// componentIssueState is the live state of one component-level issue: the pods
-// currently exhibiting it, keyed by pod name, plus its lifecycle timestamps. The
-// issue is active while pods is non-empty.
+// componentIssueState is the live state of one component-level issue: the members
+// currently exhibiting it, keyed by member name, plus its lifecycle timestamps. A
+// member is a pod name for pod-derived issues and a DatadogAgentInternal name for
+// status-derived issues. The issue is active while members is non-empty.
 type componentIssueState struct {
-	pods      map[string]struct{}
+	members   map[string]struct{}
 	firstSeen time.Time // when the issue first appeared on the component
 	lastSeen  time.Time // last time the issue was observed active
 }
@@ -113,6 +119,32 @@ type componentScope struct {
 	component string
 }
 
+// memberKind is the kind of resource whose identities a store's issue members are.
+type memberKind int
+
+const (
+	memberKindPod  memberKind = iota // members are pod names, reported as AffectedPods
+	memberKindDDAI                   // members are DatadogAgentInternal names
+)
+
+// issueStore holds the live issue state for one feed. Feeds never share a
+// componentIssueKey (their issue types are disjoint), so a per-feed store makes
+// cross-feed interference structurally impossible and adding a feed just means
+// adding a store. All access is guarded by ComponentHealthReconciler.mu.
+type issueStore struct {
+	reported map[componentIssueKey]*componentIssueState // active issues and the members exhibiting each
+	resolved map[componentIssueKey]resolvedIssue        // cleared issues awaiting their RESOLVED snapshot
+	kind     memberKind                                 // what a member identifies; drives AffectedPods
+}
+
+func newIssueStore(kind memberKind) *issueStore {
+	return &issueStore{
+		reported: map[componentIssueKey]*componentIssueState{},
+		resolved: map[componentIssueKey]resolvedIssue{},
+		kind:     kind,
+	}
+}
+
 // ComponentHealthReconciler watches the managed cluster-level component pods
 // (Datadog Cluster Agent and Cluster Check Runners) and reports Kubernetes
 // health issues (OOMKills, crash loops, scheduling failures, image-pull
@@ -136,20 +168,26 @@ type ComponentHealthReconciler struct {
 	resolveGracePeriod time.Duration
 	clock              func() time.Time // overridable for tests; defaults to time.Now
 
-	// mu guards reported and resolved. reported holds every currently-active
-	// component-level issue and the set of pods exhibiting it. resolved holds the
-	// issues that have cleared since the last successfully-sent snapshot, so the
-	// next snapshot can carry an explicit RESOLVED signal for them rather than
-	// relying on backend TTL expiry. An entry stays in resolved until a snapshot
-	// carrying it is acknowledged (so a failed send retries it) or until the same
-	// issue becomes active again.
-	mu       sync.Mutex
-	reported map[componentIssueKey]*componentIssueState
-	resolved map[componentIssueKey]resolvedIssue
+	// mu guards every issue store. An entry stays in a store's resolved set until a
+	// snapshot carrying it is acknowledged (so a failed send retries it) or until the
+	// same issue becomes active again.
+	mu sync.Mutex
+	// podIssues holds pod-derived issues (fed by the pod watch); statusIssues holds
+	// status-derived issues (fed by the DatadogAgentInternal watch). See stores().
+	podIssues    *issueStore
+	statusIssues *issueStore
 
-	// seeded is closed after startup initializes issue state from existing pods.
-	// Reconcile waits for it so startup cannot overwrite a newer pod observation.
+	// seeded is closed after startup initializes issue state from existing pods and
+	// DatadogAgentInternals. Reconcile waits for it so startup cannot overwrite a
+	// newer observation.
 	seeded chan struct{}
+}
+
+// stores returns every issue store, for the cross-cutting passes (snapshot
+// collection, sweep, ack) that must span all feeds. Adding a feed means adding its
+// store here. Caller holds mu for stores that are mutated.
+func (r *ComponentHealthReconciler) stores() []*issueStore {
+	return []*issueStore{r.podIssues, r.statusIssues}
 }
 
 // NewComponentHealthReconciler builds a ComponentHealthReconciler with the
@@ -163,8 +201,8 @@ func NewComponentHealthReconciler(c client.Client, log logr.Logger) *ComponentHe
 		snapshotInterval:   defaultSnapshotInterval,
 		resolveGracePeriod: defaultResolveGracePeriod,
 		clock:              time.Now,
-		reported:           map[componentIssueKey]*componentIssueState{},
-		resolved:           map[componentIssueKey]resolvedIssue{},
+		podIssues:          newIssueStore(memberKindPod),
+		statusIssues:       newIssueStore(memberKindDDAI),
 		seeded:             make(chan struct{}),
 	}
 }
@@ -201,9 +239,9 @@ func (r *ComponentHealthReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	return ctrl.Result{}, nil
 }
 
-// reconcilePod folds one pod's currently-detected issues into the component-level
-// state: it registers the pod on the issues it now exhibits and removes it from
-// the component issues it no longer does, emitting Emit/Resolve on the component's
+// reconcilePod folds one pod's currently-detected issues into the pod-issue store:
+// it registers the pod on the issues it now exhibits and removes it from the
+// component issues it no longer does, emitting Emit/Resolve on the component's
 // presence transitions.
 func (r *ComponentHealthReconciler) reconcilePod(pod types.NamespacedName, component string, issues []componenthealth.DetectedIssue) {
 	// A pod can carry the same issue type on more than one container (e.g. two
@@ -218,53 +256,55 @@ func (r *ComponentHealthReconciler) reconcilePod(pod types.NamespacedName, compo
 
 	// Remove the pod from any component issue of this component that it no longer
 	// exhibits.
-	for key, state := range r.reported {
+	for key, state := range r.podIssues.reported {
 		if key.namespace != pod.Namespace || key.component != component {
 			continue
 		}
 		if _, still := current[key.issueType]; still {
 			continue
 		}
-		r.dropPod(key, state, pod.Name)
+		r.dropMember(r.podIssues, key, state, pod.Name)
 	}
 
 	// Register the pod on every issue it currently exhibits.
 	for issueType := range current {
 		key := componentIssueKey{namespace: pod.Namespace, component: component, issueType: issueType}
-		r.addPod(key, pod.Name)
+		r.addMember(r.podIssues, key, pod.Name)
 	}
 }
 
-// addPod records that a pod exhibits a component issue. On the transition from
-// absent to present on a component (the first affected pod), it counts the issue
-// and logs the edge; the active set itself is reported to the emitter on the
-// snapshot cadence (see Start), not here. Caller holds mu.
-func (r *ComponentHealthReconciler) addPod(key componentIssueKey, pod string) {
+// addMember records that a member (a pod for pod-derived issues, a
+// DatadogAgentInternal for status-derived issues) exhibits a component issue in the
+// given store. On the transition from absent to present on a component (the first
+// affected member), it counts the issue and logs the edge; the active set itself is
+// reported to the emitter on the snapshot cadence (see Start), not here. Caller
+// holds mu.
+func (r *ComponentHealthReconciler) addMember(store *issueStore, key componentIssueKey, member string) {
 	now := r.clock()
-	state := r.reported[key]
+	state := store.reported[key]
 	if state == nil {
-		state = &componentIssueState{pods: map[string]struct{}{}}
-		r.reported[key] = state
+		state = &componentIssueState{members: map[string]struct{}{}}
+		store.reported[key] = state
 	}
-	firstPod := len(state.pods) == 0
-	state.pods[pod] = struct{}{}
+	firstMember := len(state.members) == 0
+	state.members[member] = struct{}{}
 	// lastSeen advances on every observation of the issue; firstSeen is stamped
 	// once, when it first appears.
 	state.lastSeen = now
 
-	if firstPod {
+	if firstMember {
 		state.firstSeen = now
 		// A flap (re-activating while its resolve is still pending within the grace
 		// window) is not a new occurrence: keep the original first_seen and skip the
 		// detected log/counter. Otherwise drop the pending resolve and count it.
-		ri, pending := r.resolved[key]
+		ri, pending := store.resolved[key]
 		flap := pending && !ri.clearedAt.IsZero() && now.Sub(ri.clearedAt) < r.resolveGracePeriod
 		if flap && !ri.firstSeen.IsZero() {
 			state.firstSeen = ri.firstSeen
 		}
-		delete(r.resolved, key)
+		delete(store.resolved, key)
 
-		issue := r.issueFor(key, state)
+		issue := r.issueFor(store, key, state)
 		if flap {
 			r.log.V(1).Info("component health issue re-detected within resolve window",
 				"component", issue.Component,
@@ -282,17 +322,18 @@ func (r *ComponentHealthReconciler) addPod(key componentIssueKey, pod string) {
 			)
 		}
 	}
-	r.setActiveGauge(key)
+	r.setActiveGauge(store, key)
 }
 
-// dropPod removes a pod from a component issue, logging the edge and clearing the
-// state when the last affected pod is gone. Caller holds mu.
-func (r *ComponentHealthReconciler) dropPod(key componentIssueKey, state *componentIssueState, pod string) {
-	if _, ok := state.pods[pod]; !ok {
+// dropMember removes a member from a component issue in the given store, logging
+// the edge and clearing the state when the last affected member is gone. Caller
+// holds mu.
+func (r *ComponentHealthReconciler) dropMember(store *issueStore, key componentIssueKey, state *componentIssueState, member string) {
+	if _, ok := state.members[member]; !ok {
 		return
 	}
-	delete(state.pods, pod)
-	if len(state.pods) == 0 {
+	delete(state.members, member)
+	if len(state.members) == 0 {
 		// Debug only: the raw clear flaps for a crash-looping component. The
 		// default-level resolve is logged once, debounced, in emitSnapshot.
 		r.log.V(1).Info("component health issue clear observed",
@@ -300,35 +341,125 @@ func (r *ComponentHealthReconciler) dropPod(key componentIssueKey, state *compon
 			"issue_type", key.issueType,
 			"namespace", key.namespace,
 		)
-		delete(r.reported, key)
+		delete(store.reported, key)
 		// Remember the clear so a later snapshot carries an explicit RESOLVED signal
 		// for it, carrying the lifecycle timestamps. The signal is withheld until the
 		// issue has stayed clear for resolveGracePeriod (see collectSnapshot), and the
 		// tombstone is dropped once the snapshot carrying it is acknowledged.
 		now := r.clock()
-		r.resolved[key] = resolvedIssue{
+		store.resolved[key] = resolvedIssue{
 			firstSeen:  state.firstSeen,
 			lastSeen:   state.lastSeen,
 			resolvedAt: now,
 			clearedAt:  now,
 		}
-		r.setActiveGauge(key)
+		r.setActiveGauge(store, key)
 		return
 	}
-	r.setActiveGauge(key)
+	r.setActiveGauge(store, key)
 }
 
-// forgetPod removes a pod from every component issue it contributed to (used when
-// the pod disappears), clearing any issue whose last pod it was.
+// forgetPod removes a pod from every pod-derived component issue it contributed to
+// (used when the pod disappears), clearing any issue whose last pod it was.
 func (r *ComponentHealthReconciler) forgetPod(pod types.NamespacedName) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for key, state := range r.reported {
+	for key, state := range r.podIssues.reported {
 		if key.namespace != pod.Namespace {
 			continue
 		}
-		r.dropPod(key, state, pod.Name)
+		r.dropMember(r.podIssues, key, state, pod.Name)
+	}
+}
+
+// reconcileDDAI evaluates a single DatadogAgentInternal and folds its
+// status-derived health issues (rollout and reconcile failures of the cluster-level
+// components) into the component-level state. It is the DDAI-watch counterpart of
+// Reconcile.
+func (r *ComponentHealthReconciler) reconcileDDAI(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	// Retry after startup has initialized issue state.
+	select {
+	case <-r.seeded:
+	default:
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+
+	ddai := &v1alpha1.DatadogAgentInternal{}
+	if err := r.client.Get(ctx, req.NamespacedName, ddai); err != nil {
+		if apierrors.IsNotFound(err) {
+			r.forgetDDAI(req.NamespacedName)
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
+	}
+
+	if !ddai.DeletionTimestamp.IsZero() {
+		r.forgetDDAI(req.NamespacedName)
+		return ctrl.Result{}, nil
+	}
+
+	r.reconcileDDAIStatus(req.NamespacedName, detectDDAIStatusIssues(ddai))
+	return ctrl.Result{}, nil
+}
+
+// detectDDAIStatusIssues maps a DatadogAgentInternal's status onto the
+// status-derived health issues of its cluster-level components, pairing each
+// component's DeploymentStatus with its reconcile condition.
+func detectDDAIStatusIssues(ddai *v1alpha1.DatadogAgentInternal) []componenthealth.DetectedIssue {
+	status := &ddai.Status
+	// Up to len(StatusIssueTypes) issues per cluster-level component (2 components).
+	issues := make([]componenthealth.DetectedIssue, 0, 2*len(componenthealth.StatusIssueTypes))
+	issues = append(issues, componenthealth.DetectComponentStatusIssues(
+		constants.DefaultClusterAgentResourceSuffix, ddai.Namespace,
+		status.ClusterAgent, condition.GetDDAICondition(status, ddacommon.ClusterAgentReconcileConditionType))...)
+	issues = append(issues, componenthealth.DetectComponentStatusIssues(
+		constants.DefaultClusterChecksRunnerResourceSuffix, ddai.Namespace,
+		status.ClusterChecksRunner, condition.GetDDAICondition(status, ddacommon.ClusterChecksRunnerReconcileConditionType))...)
+	return issues
+}
+
+// reconcileDDAIStatus folds one DatadogAgentInternal's currently-detected
+// status issues into the component-level state, using the DDAI name as the member:
+// it registers the DDAI on the status issues it now exhibits and removes it from
+// the ones it no longer does, in the status-issue store.
+func (r *ComponentHealthReconciler) reconcileDDAIStatus(ddai types.NamespacedName, issues []componenthealth.DetectedIssue) {
+	current := make(map[componentIssueKey]struct{}, len(issues))
+	for _, issue := range issues {
+		current[componentIssueKey{namespace: ddai.Namespace, component: issue.Component, issueType: issue.IssueType}] = struct{}{}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	// Remove this DDAI from any status issue in its namespace it no longer exhibits.
+	for key, state := range r.statusIssues.reported {
+		if key.namespace != ddai.Namespace {
+			continue
+		}
+		if _, still := current[key]; still {
+			continue
+		}
+		r.dropMember(r.statusIssues, key, state, ddai.Name)
+	}
+
+	// Register this DDAI on every status issue it currently exhibits.
+	for key := range current {
+		r.addMember(r.statusIssues, key, ddai.Name)
+	}
+}
+
+// forgetDDAI removes a DatadogAgentInternal from every status issue it contributed
+// to (used when the DDAI disappears), clearing any issue whose last member it was.
+func (r *ComponentHealthReconciler) forgetDDAI(ddai types.NamespacedName) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for key, state := range r.statusIssues.reported {
+		if key.namespace != ddai.Namespace {
+			continue
+		}
+		r.dropMember(r.statusIssues, key, state, ddai.Name)
 	}
 }
 
@@ -341,31 +472,30 @@ func (r *ComponentHealthReconciler) collectSnapshot() (active, resolved []compon
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	active = make([]componenthealth.ComponentIssue, 0, len(r.reported))
-	for key, state := range r.reported {
-		active = append(active, r.issueFor(key, state))
+	for _, store := range r.stores() {
+		for key, state := range store.reported {
+			active = append(active, r.issueFor(store, key, state))
+		}
+		for key, ri := range store.resolved {
+			// Withhold the RESOLVED signal until the issue has stayed clear for the grace
+			// period, so a flapping component does not emit a false resolve. A zero
+			// clearedAt (startup sweep) is emitted immediately; otherwise the tombstone
+			// stays pending until it ages past the window or a re-activation drops it.
+			if !ri.clearedAt.IsZero() && now.Sub(ri.clearedAt) < r.resolveGracePeriod {
+				continue
+			}
+			resolved = append(resolved, componenthealth.ComponentIssue{
+				Component:  key.component,
+				IssueType:  key.issueType,
+				Severity:   componenthealth.SeverityForIssueType(key.issueType),
+				Namespace:  key.namespace,
+				FirstSeen:  ri.firstSeen,
+				LastSeen:   ri.lastSeen,
+				ResolvedAt: ri.resolvedAt,
+			})
+		}
 	}
 	sortIssues(active)
-
-	resolved = make([]componenthealth.ComponentIssue, 0, len(r.resolved))
-	for key, ri := range r.resolved {
-		// Withhold the RESOLVED signal until the issue has stayed clear for the grace
-		// period, so a flapping component does not emit a false resolve. A zero
-		// clearedAt (startup sweep) is emitted immediately; otherwise the tombstone
-		// stays pending until it ages past the window or a re-activation drops it.
-		if !ri.clearedAt.IsZero() && now.Sub(ri.clearedAt) < r.resolveGracePeriod {
-			continue
-		}
-		resolved = append(resolved, componenthealth.ComponentIssue{
-			Component:  key.component,
-			IssueType:  key.issueType,
-			Severity:   componenthealth.SeverityForIssueType(key.issueType),
-			Namespace:  key.namespace,
-			FirstSeen:  ri.firstSeen,
-			LastSeen:   ri.lastSeen,
-			ResolvedAt: ri.resolvedAt,
-		})
-	}
 	sortIssues(resolved)
 
 	return active, resolved
@@ -387,8 +517,13 @@ func (r *ComponentHealthReconciler) ackResolved(resolved []componenthealth.Compo
 	defer r.mu.Unlock()
 	for _, issue := range resolved {
 		key := componentIssueKey{namespace: issue.Namespace, component: issue.Component, issueType: issue.IssueType}
-		if ri, ok := r.resolved[key]; ok && ri.resolvedAt.Equal(issue.ResolvedAt) {
-			delete(r.resolved, key)
+		// The tombstone lives in exactly one store (issue types are disjoint across
+		// feeds); find and drop it there.
+		for _, store := range r.stores() {
+			if ri, ok := store.resolved[key]; ok && ri.resolvedAt.Equal(issue.ResolvedAt) {
+				delete(store.resolved, key)
+				break
+			}
 		}
 	}
 }
@@ -463,12 +598,14 @@ func (r *ComponentHealthReconciler) Start(ctx context.Context) error {
 	}
 }
 
-// seedAndSweep loads active issues from existing component pods, then queues
-// RESOLVED signals for the remaining issue types. This clears issues that
-// recovered while the operator was stopped.
+// seedAndSweep loads active issues from existing component pods and
+// DatadogAgentInternal statuses, then queues RESOLVED signals for the remaining
+// issue types. This clears issues that recovered while the operator was stopped.
 //
-// Components with no remaining pods are skipped; their previous issues expire
-// through the backend TTL.
+// Each feed is swept over its own catalog and its own observed components:
+// pod-derived issues over components seen in the pod list, status-derived issues
+// over components seen in the DDAI statuses. Components not observed by a feed are
+// skipped; their previous issues expire through the backend TTL.
 func (r *ComponentHealthReconciler) seedAndSweep(ctx context.Context) error {
 	ls := managedComponentLabelSelector()
 	sel, err := metav1.LabelSelectorAsSelector(&ls)
@@ -481,7 +618,7 @@ func (r *ComponentHealthReconciler) seedAndSweep(ctx context.Context) error {
 		return err
 	}
 
-	observed := map[componentScope]struct{}{}
+	podObserved := map[componentScope]struct{}{}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
 		if !pod.DeletionTimestamp.IsZero() {
@@ -491,33 +628,65 @@ func (r *ComponentHealthReconciler) seedAndSweep(ctx context.Context) error {
 		if component == "" {
 			continue
 		}
-		observed[componentScope{namespace: pod.Namespace, component: component}] = struct{}{}
+		podObserved[componentScope{namespace: pod.Namespace, component: component}] = struct{}{}
 		issues := componenthealth.DetectPodIssues(pod, r.restartThreshold)
 		r.reconcilePod(types.NamespacedName{Namespace: pod.Namespace, Name: pod.Name}, component, issues)
 	}
 
-	r.sweepResolved(observed)
+	ddais := &v1alpha1.DatadogAgentInternalList{}
+	if err := r.client.List(ctx, ddais); err != nil {
+		return err
+	}
+
+	statusObserved := map[componentScope]struct{}{}
+	for i := range ddais.Items {
+		ddai := &ddais.Items[i]
+		if !ddai.DeletionTimestamp.IsZero() {
+			continue
+		}
+		for _, scope := range observedDDAIScopes(ddai) {
+			statusObserved[scope] = struct{}{}
+		}
+		r.reconcileDDAIStatus(types.NamespacedName{Namespace: ddai.Namespace, Name: ddai.Name}, detectDDAIStatusIssues(ddai))
+	}
+
+	r.sweepResolved(r.podIssues, podObserved, componenthealth.PodIssueTypes)
+	r.sweepResolved(r.statusIssues, statusObserved, componenthealth.StatusIssueTypes)
 	return nil
 }
 
-// sweepResolved queues a RESOLVED tombstone for every catalog issue type that is
-// not currently active on an observed component, skipping issues that are active
-// or already pending resolution. Caller must not hold mu.
-func (r *ComponentHealthReconciler) sweepResolved(observed map[componentScope]struct{}) {
+// observedDDAIScopes returns the cluster-level component scopes a DDAI reports a
+// status for, so the sweep only resolves status issues for components that
+// actually exist (e.g. not Cluster Checks Runner when it is disabled).
+func observedDDAIScopes(ddai *v1alpha1.DatadogAgentInternal) []componentScope {
+	var scopes []componentScope
+	if ddai.Status.ClusterAgent != nil {
+		scopes = append(scopes, componentScope{namespace: ddai.Namespace, component: constants.DefaultClusterAgentResourceSuffix})
+	}
+	if ddai.Status.ClusterChecksRunner != nil {
+		scopes = append(scopes, componentScope{namespace: ddai.Namespace, component: constants.DefaultClusterChecksRunnerResourceSuffix})
+	}
+	return scopes
+}
+
+// sweepResolved queues a RESOLVED tombstone in store for every issue type in
+// issueTypes that is not currently active on an observed component, skipping issues
+// that are active or already pending resolution. Caller must not hold mu.
+func (r *ComponentHealthReconciler) sweepResolved(store *issueStore, observed map[componentScope]struct{}, issueTypes []string) {
 	now := r.clock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for scope := range observed {
-		for _, issueType := range componenthealth.PodIssueTypes {
+		for _, issueType := range issueTypes {
 			key := componentIssueKey{namespace: scope.namespace, component: scope.component, issueType: issueType}
-			if _, active := r.reported[key]; active {
+			if _, active := store.reported[key]; active {
 				continue
 			}
-			if _, pending := r.resolved[key]; pending {
+			if _, pending := store.resolved[key]; pending {
 				continue
 			}
 			// Only resolvedAt is known here; the backend matches on issue identity.
-			r.resolved[key] = resolvedIssue{resolvedAt: now}
+			store.resolved[key] = resolvedIssue{resolvedAt: now}
 		}
 	}
 }
@@ -527,13 +696,19 @@ func (r *ComponentHealthReconciler) sweepResolved(observed map[componentScope]st
 // double-reporting the same cluster's issues.
 func (r *ComponentHealthReconciler) NeedLeaderElection() bool { return true }
 
-// issueFor builds the component-level issue payload from the current state.
-func (r *ComponentHealthReconciler) issueFor(key componentIssueKey, state *componentIssueState) componenthealth.ComponentIssue {
-	pods := make([]string, 0, len(state.pods))
-	for pod := range state.pods {
-		pods = append(pods, pod)
+// issueFor builds the component-level issue payload from the current state. When
+// the store's members are pods they are reported as AffectedPods; otherwise (e.g. a
+// status store whose members are DatadogAgentInternal names) AffectedPods is left
+// empty.
+func (r *ComponentHealthReconciler) issueFor(store *issueStore, key componentIssueKey, state *componentIssueState) componenthealth.ComponentIssue {
+	var pods []string
+	if store.kind == memberKindPod {
+		pods = make([]string, 0, len(state.members))
+		for pod := range state.members {
+			pods = append(pods, pod)
+		}
+		sort.Strings(pods)
 	}
-	sort.Strings(pods)
 	return componenthealth.ComponentIssue{
 		Component:    key.component,
 		IssueType:    key.issueType,
@@ -545,14 +720,15 @@ func (r *ComponentHealthReconciler) issueFor(key componentIssueKey, state *compo
 	}
 }
 
-// setActiveGauge recomputes the active-pod gauge for key.component/key.issueType
-// by summing affected pods across every namespace, since the gauge itself is not
-// labeled by namespace (see ComponentHealthIssuesActive). Caller holds mu.
-func (r *ComponentHealthReconciler) setActiveGauge(key componentIssueKey) {
+// setActiveGauge recomputes the active gauge for key.component/key.issueType by
+// summing affected members in store across every namespace, since the gauge itself
+// is not labeled by namespace (see ComponentHealthIssuesActive). A given issue type
+// lives in exactly one store. Caller holds mu.
+func (r *ComponentHealthReconciler) setActiveGauge(store *issueStore, key componentIssueKey) {
 	total := 0
-	for k, state := range r.reported {
+	for k, state := range store.reported {
 		if k.component == key.component && k.issueType == key.issueType {
-			total += len(state.pods)
+			total += len(state.members)
 		}
 	}
 	metrics.ComponentHealthIssuesActive.WithLabelValues(key.component, key.issueType).Set(float64(total))
@@ -577,9 +753,11 @@ func managedComponentLabelSelector() metav1.LabelSelector {
 	}
 }
 
-// SetupWithManager wires the controller to watch only the managed cluster-level
-// component pods (cluster-agent, cluster-checks-runner). Node Agent pods are
-// intentionally excluded.
+// SetupWithManager wires two controllers sharing this reconciler's state: one
+// watching the managed cluster-level component pods (cluster-agent,
+// cluster-checks-runner; Node Agent pods are intentionally excluded) for
+// pod-derived issues, and one watching DatadogAgentInternal for status-derived
+// rollout and reconcile issues.
 func (r *ComponentHealthReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ls := managedComponentLabelSelector()
 	pred, err := predicate.LabelSelectorPredicate(ls)
@@ -591,6 +769,15 @@ func (r *ComponentHealthReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named(componentHealthControllerName).
 		For(&corev1.Pod{}, builder.WithPredicates(pred)).
 		Complete(r); err != nil {
+		return err
+	}
+
+	// Status-derived issues are fed from the DatadogAgentInternal status, which is
+	// already cached whenever the DatadogAgent controller is enabled.
+	if err := ctrl.NewControllerManagedBy(mgr).
+		Named(componentHealthControllerName + "DDAI").
+		For(&v1alpha1.DatadogAgentInternal{}).
+		Complete(reconcile.Func(r.reconcileDDAI)); err != nil {
 		return err
 	}
 
