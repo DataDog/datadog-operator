@@ -207,7 +207,7 @@ Datadog Agent also can be integrated with other secret management solutions, suc
 
 Configure the [Operator secret backend](#use-the-secret-backend), then use `ENC[<handle>]` as an entire string value anywhere in a `DatadogGenericResource` `spec.jsonSpec`. Spaces and tabs around `ENC[...]` are allowed. Strings with other text, such as `"token ENC[<handle>]"`, and JSON object keys are left unchanged.
 
-The Operator sends resolved values to Datadog and keeps only the references in Kubernetes. These values never appear in status, events, or logs. If a secret can't be retrieved or no backend is configured, the Operator doesn't change the resource in Datadog, reports an error on the Kubernetes resource, and retries. Deleting a resource doesn't require access to secrets.
+The Operator sends resolved values to Datadog and keeps only the references in Kubernetes. These values are kept out of status, events, and logs. If a secret can't be retrieved or no backend is configured, the Operator doesn't change the resource in Datadog, reports an error on the Kubernetes resource, and retries. Deleting a resource doesn't require access to secrets.
 
 The Operator retrieves secrets with its own backend permissions, not those of the user who created the resource.
 
