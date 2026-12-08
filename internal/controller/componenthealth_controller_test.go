@@ -604,11 +604,11 @@ func TestComponentHealth_StartupSweepResolvesCatalog(t *testing.T) {
 	// Every catalog issue type is resolved once for each observed component.
 	for _, component := range []string{constants.DefaultClusterAgentResourceSuffix, constants.DefaultClusterChecksRunnerResourceSuffix} {
 		keys := resolvedKeys(resolved, component)
-		for _, issueType := range componenthealth.AllIssueTypes {
+		for _, issueType := range componenthealth.PodIssueTypes {
 			_, ok := keys[issueType]
 			assert.Truef(t, ok, "expected RESOLVED for %s/%s", component, issueType)
 		}
-		assert.Len(t, keys, len(componenthealth.AllIssueTypes))
+		assert.Len(t, keys, len(componenthealth.PodIssueTypes))
 	}
 }
 
@@ -638,7 +638,7 @@ func TestComponentHealth_StartupSweepKeepsActiveIssue(t *testing.T) {
 	keys := resolvedKeys(resolved, constants.DefaultClusterAgentResourceSuffix)
 	_, oomResolved := keys[componenthealth.IssueOOMKilled]
 	assert.False(t, oomResolved, "an active issue must not be resolved by the sweep")
-	assert.Len(t, keys, len(componenthealth.AllIssueTypes)-1)
+	assert.Len(t, keys, len(componenthealth.PodIssueTypes)-1)
 }
 
 // TestComponentHealth_StartupSweepEmitsOnce verifies the sweep's RESOLVED signals
@@ -651,7 +651,7 @@ func TestComponentHealth_StartupSweepEmitsOnce(t *testing.T) {
 
 	require.NoError(t, r.seedAndSweep(context.Background()))
 	r.emitSnapshot(context.Background())
-	assert.Len(t, e.lastSnapshot().resolved, len(componenthealth.AllIssueTypes), "sweep resolves are delivered on the first snapshot")
+	assert.Len(t, e.lastSnapshot().resolved, len(componenthealth.PodIssueTypes), "sweep resolves are delivered on the first snapshot")
 
 	r.emitSnapshot(context.Background())
 	assert.Empty(t, e.lastSnapshot().resolved, "acknowledged sweep resolves are not re-sent")

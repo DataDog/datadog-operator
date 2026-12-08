@@ -508,7 +508,7 @@ func (r *ComponentHealthReconciler) sweepResolved(observed map[componentScope]st
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for scope := range observed {
-		for _, issueType := range componenthealth.AllIssueTypes {
+		for _, issueType := range componenthealth.PodIssueTypes {
 			key := componentIssueKey{namespace: scope.namespace, component: scope.component, issueType: issueType}
 			if _, active := r.reported[key]; active {
 				continue

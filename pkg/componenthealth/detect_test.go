@@ -13,6 +13,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -243,4 +245,41 @@ func TestDetectPodIssues_RestartThresholdDisabled(t *testing.T) {
 	})
 	// threshold <= 0 disables the high-restart heuristic.
 	assert.Nil(t, DetectPodIssues(pod, 0))
+}
+
+func TestDetectComponentStatusIssues(t *testing.T) {
+	failed := &v2alpha1.DeploymentStatus{
+		State: string(condition.DatadogAgentStateFailed), Status: "Failed (3/5/3)", Replicas: 5, AvailableReplicas: 3,
+	}
+	running := &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateRunning), Replicas: 5, AvailableReplicas: 5}
+	// A routine rollout must NOT be reported as unavailable.
+	updating := &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateUpdating), Replicas: 5, AvailableReplicas: 2}
+	reconcileOK := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "Success"}
+	reconcileBad := &metav1.Condition{Status: metav1.ConditionFalse, Reason: "Error", Message: "boom"}
+
+	tests := []struct {
+		name          string
+		deploy        *v2alpha1.DeploymentStatus
+		reconcileCond *metav1.Condition
+		want          []string
+	}{
+		{"healthy", running, reconcileOK, nil},
+		{"nil inputs", nil, nil, nil},
+		{"rollout failed", failed, reconcileOK, []string{IssueUnavailable}},
+		{"routine rollout not flagged", updating, reconcileOK, nil},
+		{"reconcile failed", running, reconcileBad, []string{IssueReconcileFailed}},
+		{"both", failed, reconcileBad, []string{IssueUnavailable, IssueReconcileFailed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := DetectComponentStatusIssues(constants.DefaultClusterAgentResourceSuffix, "datadog", tt.deploy, tt.reconcileCond)
+			assert.ElementsMatch(t, tt.want, issueTypes(issues))
+			for _, i := range issues {
+				assert.Equal(t, constants.DefaultClusterAgentResourceSuffix, i.Component)
+				assert.Equal(t, "datadog", i.Namespace)
+				assert.Equal(t, SeverityHigh, i.Severity)
+				assert.Empty(t, i.PodName, "status issues are not attributed to a pod")
+			}
+		})
+	}
 }
