@@ -68,8 +68,9 @@ func NewStore(owner metav1.Object, options *StoreOptions) *Store {
 // Store Kubernetes resource dependencies store
 // this store helps to keep track of every resources that the different agent deployments depend on.
 type Store struct {
-	deps  map[kubernetes.ObjectKind]map[string]client.Object
-	mutex sync.RWMutex
+	deps              map[kubernetes.ObjectKind]map[string]client.Object
+	hasPendingChanges bool
+	mutex             sync.RWMutex
 
 	supportCilium        bool
 	platformInfo         kubernetes.PlatformInfo
@@ -140,7 +141,15 @@ func (ds *Store) AddOrUpdate(kind kubernetes.ObjectKind, obj client.Object) erro
 	}
 
 	ds.deps[kind][id] = obj
+	ds.hasPendingChanges = true
 	return nil
+}
+
+// HasPendingChanges reports whether objects have been added or updated in the store since the last successful Apply.
+func (ds *Store) HasPendingChanges() bool {
+	ds.mutex.RLock()
+	defer ds.mutex.RUnlock()
+	return ds.hasPendingChanges
 }
 
 // AddOrUpdateStore used to add or update an object in the Store
@@ -206,8 +215,8 @@ func (ds *Store) Delete(kind kubernetes.ObjectKind, namespace string, name strin
 
 // Apply use to create/update resources in the api-server
 func (ds *Store) Apply(ctx context.Context, k8sClient client.Client) []error {
-	ds.mutex.RLock()
-	defer ds.mutex.RUnlock()
+	ds.mutex.Lock()
+	defer ds.mutex.Unlock()
 
 	var errs []error
 	var objsToCreate []client.Object
@@ -259,6 +268,9 @@ func (ds *Store) Apply(ctx context.Context, k8sClient client.Client) []error {
 			ds.logger.Error(err, "store.store Update", "obj.namespace", obj.GetNamespace(), "obj.name", obj.GetName())
 			errs = append(errs, err)
 		}
+	}
+	if len(errs) == 0 {
+		ds.hasPendingChanges = false
 	}
 	return errs
 }

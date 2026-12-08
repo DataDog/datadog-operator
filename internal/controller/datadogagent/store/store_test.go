@@ -931,3 +931,48 @@ func TestStore_DeleteAll(t *testing.T) {
 		})
 	}
 }
+
+func TestStore_HasPendingChanges(t *testing.T) {
+	testScheme := testutils.TestScheme()
+	owner := &v2alpha1.DatadogAgent{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "bar",
+			Name:      "foo",
+		},
+	}
+	ds := NewStore(owner, &StoreOptions{
+		Scheme: testScheme,
+		Logger: logf.Log.WithName(t.Name()),
+	})
+	k8sClient := fake.NewClientBuilder().WithScheme(testScheme).Build()
+
+	// Fresh store has no pending changes.
+	assert.False(t, ds.HasPendingChanges())
+
+	// AddOrUpdate marks the store as having pending changes.
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "bar",
+			Name:      "test-cm",
+		},
+	}
+	assert.NoError(t, ds.AddOrUpdate(kubernetes.ConfigMapKind, cm))
+	assert.True(t, ds.HasPendingChanges())
+
+	// Successful Apply clears pending changes.
+	assert.Empty(t, ds.Apply(context.Background(), k8sClient))
+	assert.False(t, ds.HasPendingChanges())
+
+	// Delete alone does not require Apply (Cleanup handles deletions).
+	assert.True(t, ds.Delete(kubernetes.ConfigMapKind, "bar", "test-cm"))
+	assert.False(t, ds.HasPendingChanges())
+
+	// Subsequent AddOrUpdate marks pending changes again.
+	assert.NoError(t, ds.AddOrUpdate(kubernetes.ConfigMapKind, cm))
+	assert.True(t, ds.HasPendingChanges())
+
+	// Failed Apply preserves pending changes.
+	failingClient := fake.NewClientBuilder().Build() // empty scheme -> Get fails
+	assert.NotEmpty(t, ds.Apply(context.Background(), failingClient))
+	assert.True(t, ds.HasPendingChanges())
+}
