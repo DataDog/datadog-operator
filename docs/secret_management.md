@@ -218,11 +218,13 @@ Secrets are retrieved at each create, update, and force sync, so a changed secre
 
 ### Secret access
 
-With `-secretBackendType=k8s.secrets` and no `-secretBackendCommand`, a resource can only reference Secrets in its own namespace, using the `<namespace>/<secret-name>;<key>` format. To also allow Secrets from other namespaces, such as a shared secrets namespace, set `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces. These rules don't apply to DatadogAgent credentials.
+With the `k8s.secrets` backend, a resource can only reference Secrets in its own namespace, using the `<namespace>/<secret-name>;<key>` format. To also allow Secrets from other namespaces, such as a shared secrets namespace, set `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces.
 
-Denied references are reported on the resource, and no secret is retrieved. If `-secretAllowedNamespaces` is invalid, or set with another backend or a custom command, the Operator logs an error and refuses all secret references.
+Other backends, and custom commands such as `/readsecret.sh`, have no namespace rules. A resource can reference any secret the Operator's backend can read, so give the backend access only to the secrets that resources need. For example, mount only those files for `/readsecret.sh`.
 
-Anyone who can create a supported resource in a namespace can use every Secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources. For other backends, limit the Operator's backend permissions instead.
+Denied references are reported on the resource, and no secret is retrieved. If `-secretAllowedNamespaces` is invalid, or set with another backend or a custom command, the Operator logs an error and refuses all secret references. These rules don't apply to the Operator's own API and application keys.
+
+Anyone who can create a supported resource in a namespace can use every secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources.
 
 ## Additional notes
 
