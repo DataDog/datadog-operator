@@ -474,6 +474,15 @@ rules:
   - list
   - watch
 - apiGroups:
+  - kubefledged.io
+  resources:
+  - imagecaches
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+- apiGroups:
   - kueue.x-k8s.io
   resources:
   - clusterqueues

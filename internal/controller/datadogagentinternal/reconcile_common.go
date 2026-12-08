@@ -262,6 +262,10 @@ func (r *Reconciler) createOrUpdateDaemonset(ctx context.Context, ddai *v1alpha1
 		// check if same hash
 		needUpdate := !comparison.IsSameSpecMD5Hash(hash, currentDaemonset.GetAnnotations()) || currentDaemonsetPodTemplateLabelHash != daemonsetPodTemplateLabelHash
 		if !needUpdate {
+			if r.options.AgentImagePrePullEnabled {
+				// The desired images went back to the running ones while a pre-pull was pending.
+				r.cancelPendingPrePull(ctx, currentDaemonset, newStatus)
+			}
 			// Even if the DaemonSet is still the same, its status might have
 			// changed (for example, the number of pods ready). This call is
 			// needed to keep the agent status updated.
@@ -269,6 +273,20 @@ func (r *Reconciler) createOrUpdateDaemonset(ctx context.Context, ddai *v1alpha1
 
 			// Stop reconcile loop since DaemonSet hasn't changed
 			return reconcile.Result{}, nil
+		}
+
+		// Hold the update until the new images are on the nodes, so the agent
+		// pods are not down for the duration of the image pull.
+		if r.options.AgentImagePrePullEnabled {
+			proceed, prePullErr := r.prePullAgentImages(ctx, ddai, currentDaemonset, daemonset, newStatus)
+			if prePullErr != nil {
+				return reconcile.Result{}, prePullErr
+			}
+			if !proceed {
+				newStatus.Agent = condition.UpdateDaemonSetStatusDDAI(currentDaemonset.Name, currentDaemonset, newStatus.Agent, &now)
+				return reconcile.Result{RequeueAfter: prePullPollPeriod}, nil
+			}
+			r.cleanupPrePull(ctx, daemonset)
 		}
 
 		// TODO: these parameters can be added to the override.PodTemplateSpec. (It exists in v1alpha1)
