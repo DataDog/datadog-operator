@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
-	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -66,14 +65,6 @@ func (d *Daemon) validateNoForeignDatadogInstallation(ctx context.Context) error
 	if err := reader.List(ctx, deployments); err != nil {
 		return fmt.Errorf("check existing Datadog Cluster Agent Deployments: %w", err)
 	}
-	mutatingWebhooks := &admissionregistrationv1.MutatingWebhookConfigurationList{}
-	if err := reader.List(ctx, mutatingWebhooks); err != nil {
-		return fmt.Errorf("check existing Datadog mutating admission webhooks: %w", err)
-	}
-	validatingWebhooks := &admissionregistrationv1.ValidatingWebhookConfigurationList{}
-	if err := reader.List(ctx, validatingWebhooks); err != nil {
-		return fmt.Errorf("check existing Datadog validating admission webhooks: %w", err)
-	}
 	agents := &v2alpha1.DatadogAgentList{}
 	if err := reader.List(ctx, agents); err != nil && !meta.IsNoMatchError(err) {
 		return fmt.Errorf("check existing DatadogAgent resources: %w", err)
@@ -106,20 +97,6 @@ func (d *Daemon) validateNoForeignDatadogInstallation(ctx context.Context) error
 			return newExistingInstallationError("Deployment", workload.Namespace, workload.Name)
 		}
 	}
-	for i := range mutatingWebhooks.Items {
-		configuration := &mutatingWebhooks.Items[i]
-		webhooks := mutatingAdmissionWebhooks(configuration)
-		if isDatadogAdmissionWebhook(configuration, webhooks) && !d.isCurrentManagedWebhook(configuration, webhooks, current, target) {
-			return newExistingInstallationError("MutatingWebhookConfiguration", "", configuration.Name)
-		}
-	}
-	for i := range validatingWebhooks.Items {
-		configuration := &validatingWebhooks.Items[i]
-		webhooks := validatingAdmissionWebhooks(configuration)
-		if isDatadogAdmissionWebhook(configuration, webhooks) && !d.isCurrentManagedWebhook(configuration, webhooks, current, target) {
-			return newExistingInstallationError("ValidatingWebhookConfiguration", "", configuration.Name)
-		}
-	}
 	return nil
 }
 
@@ -146,32 +123,6 @@ func (d *Daemon) isCurrentManagedResource(resource metav1.Object, currentExists 
 		return true
 	}
 	return ownedByManagedAgent(resource, target.Name)
-}
-
-func (d *Daemon) isCurrentManagedWebhook(configuration metav1.Object, webhooks []admissionWebhook, current *v2alpha1.DatadogAgent, target types.NamespacedName) bool {
-	if current == nil {
-		return false
-	}
-	labels := configuration.GetLabels()
-	if labels[fleetInstallationIDLabel] == d.managedAgentInstallationIdentity.InstallationID() &&
-		labels[fleetTargetIDLabel] == d.managedAgentInstallationIdentity.TargetID() {
-		return true
-	}
-	if ownedByManagedAgent(configuration, target.Name) {
-		return true
-	}
-	serviceName := "datadog-admission-controller"
-	if current.Spec.Features != nil && current.Spec.Features.AdmissionController != nil &&
-		current.Spec.Features.AdmissionController.ServiceName != nil {
-		serviceName = *current.Spec.Features.AdmissionController.ServiceName
-	}
-	for _, webhook := range webhooks {
-		service := webhook.service
-		if service == nil || service.Namespace != target.Namespace || service.Name != serviceName {
-			return false
-		}
-	}
-	return len(webhooks) > 0
 }
 
 func ownedByManagedAgent(resource metav1.Object, targetName string) bool {
@@ -268,48 +219,6 @@ func isDatadogClusterAgentImage(image string) bool {
 func hasEnv(env []corev1.EnvVar, name string) bool {
 	for _, item := range env {
 		if item.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-type admissionWebhook struct {
-	name    string
-	service *admissionregistrationv1.ServiceReference
-}
-
-func mutatingAdmissionWebhooks(configuration *admissionregistrationv1.MutatingWebhookConfiguration) []admissionWebhook {
-	webhooks := make([]admissionWebhook, 0, len(configuration.Webhooks))
-	for _, webhook := range configuration.Webhooks {
-		webhooks = append(webhooks, admissionWebhook{name: webhook.Name, service: webhook.ClientConfig.Service})
-	}
-	return webhooks
-}
-
-func validatingAdmissionWebhooks(configuration *admissionregistrationv1.ValidatingWebhookConfiguration) []admissionWebhook {
-	webhooks := make([]admissionWebhook, 0, len(configuration.Webhooks))
-	for _, webhook := range configuration.Webhooks {
-		webhooks = append(webhooks, admissionWebhook{name: webhook.Name, service: webhook.ClientConfig.Service})
-	}
-	return webhooks
-}
-
-func isDatadogAdmissionWebhook(configuration metav1.Object, webhooks []admissionWebhook) bool {
-	if hasDatadogMetadata(configuration.GetLabels()) {
-		return true
-	}
-	for _, webhook := range webhooks {
-		if strings.Contains(strings.ToLower(webhook.name), "datadog") {
-			return true
-		}
-	}
-	return false
-}
-
-func hasDatadogMetadata(labels map[string]string) bool {
-	for _, key := range []string{kubernetes.AppKubernetesNameLabelKey, kubernetes.AppKubernetesPartOfLabelKey, "app", "chart"} {
-		if strings.Contains(strings.ToLower(labels[key]), "datadog") {
 			return true
 		}
 	}

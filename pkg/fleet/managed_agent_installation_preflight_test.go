@@ -82,14 +82,6 @@ func TestManagedAgentInstallationPreflightDetectsExistingInstallations(t *testin
 		"foreign DatadogAgent": &v2alpha1.DatadogAgent{
 			ObjectMeta: metav1.ObjectMeta{Name: "customer-agent", Namespace: "monitoring"},
 		},
-		"mutating-webhook-only installation with customized configuration name": &admissionregistrationv1.MutatingWebhookConfiguration{
-			ObjectMeta: metav1.ObjectMeta{Name: "platform-pod-mutator"},
-			Webhooks:   []admissionregistrationv1.MutatingWebhook{{Name: "agent-injection.datadoghq.com"}},
-		},
-		"validating-webhook-only installation": &admissionregistrationv1.ValidatingWebhookConfiguration{
-			ObjectMeta: metav1.ObjectMeta{Name: "datadog-webhook"},
-			Webhooks:   []admissionregistrationv1.ValidatingWebhook{{Name: "agent-validation.datadoghq.com"}},
-		},
 	}
 
 	for name, object := range tests {
@@ -214,16 +206,8 @@ func TestManagedAgentInstallationPreflightExcludesCurrentInstallationResources(t
 
 func TestManagedAgentInstallationPreflightTreatsAPIFailuresSafely(t *testing.T) {
 	tests := map[string]func(client.ObjectList) bool{
-		"DaemonSets":  func(list client.ObjectList) bool { _, ok := list.(*appsv1.DaemonSetList); return ok },
-		"Deployments": func(list client.ObjectList) bool { _, ok := list.(*appsv1.DeploymentList); return ok },
-		"mutating webhooks": func(list client.ObjectList) bool {
-			_, ok := list.(*admissionregistrationv1.MutatingWebhookConfigurationList)
-			return ok
-		},
-		"validating webhooks": func(list client.ObjectList) bool {
-			_, ok := list.(*admissionregistrationv1.ValidatingWebhookConfigurationList)
-			return ok
-		},
+		"DaemonSets":    func(list client.ObjectList) bool { _, ok := list.(*appsv1.DaemonSetList); return ok },
+		"Deployments":   func(list client.ObjectList) bool { _, ok := list.(*appsv1.DeploymentList); return ok },
 		"DatadogAgents": func(list client.ObjectList) bool { _, ok := list.(*v2alpha1.DatadogAgentList); return ok },
 	}
 	for name, matches := range tests {
