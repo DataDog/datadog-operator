@@ -102,7 +102,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 			agentPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-minimum",
 				FieldSelector: "status.phase=Running"})
-			assert.NoError(s.T(), err)
+			assert.NoError(c, err)
 
 			for _, pod := range agentPods.Items {
 				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, pod.Name, "agent", agentStatusCommand("collector", "-j"))
@@ -113,20 +113,31 @@ func (s *k8sSuite) TestGenericK8s() {
 			}
 
 			metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-			s.Assert().NoError(err)
+			assert.NoError(c, err)
 			assert.Contains(c, metricNames, "kubernetes.cpu.usage.total")
 
 			metrics, err := s.Env().FakeIntake.Client().FilterMetrics("kubernetes.cpu.usage.total", matchOpts...)
-			s.Assert().NoError(err)
+			assert.NoError(c, err)
 
+			// kubernetes.cpu.usage.total is a rate of cAdvisor's cumulative CPU
+			// counter, so a sample is 0 when the counter did not move between two
+			// check runs (common right after the Agent starts). The fakeintake keeps
+			// every point since the flush, so require a non-zero point rather than
+			// rejecting any zero.
+			hasNonZeroPoint := false
+		findNonZeroPoint:
 			for _, metric := range metrics {
-				for _, points := range metric.Points {
-					s.Assert().Greater(points.Value, float64(0))
+				for _, point := range metric.Points {
+					if point.Value > 0 {
+						hasNonZeroPoint = true
+						break findNonZeroPoint
+					}
 				}
 			}
+			assert.True(c, hasNonZeroPoint, "expected at least one non-zero kubernetes.cpu.usage.total point")
 
 			clusterAgentPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: common.ClusterAgentSelector + ",agent.datadoghq.com/e2e-test=datadog-agent-minimum"})
-			assert.NoError(s.T(), err)
+			assert.NoError(c, err)
 
 			for _, pod := range clusterAgentPods.Items {
 				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, pod.Name, "agent", agentStatusCommand("collector", "-j"))
@@ -184,7 +195,7 @@ func (s *k8sSuite) TestGenericK8s() {
 			utils.VerifyNumPodsForSelector(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), 1, "app.kubernetes.io/instance=datadog-ccr-enabled-cluster-checks-runner")
 
 			ccrPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: "app.kubernetes.io/instance=datadog-ccr-enabled-cluster-checks-runner"})
-			assert.NoError(s.T(), err)
+			assert.NoError(c, err)
 
 			for _, ccr := range ccrPods.Items {
 				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, ccr.Name, "agent", agentStatusCommand("collector", "-j"))
