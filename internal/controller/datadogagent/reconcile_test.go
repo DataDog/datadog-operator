@@ -7,10 +7,12 @@ package datadogagent
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -1439,6 +1441,190 @@ func Test_otelImageTags(t *testing.T) {
 
 	runTestCases(t, tests, runDDAReconcilerTest)
 	runTestCases(t, tests, runFullReconcilerTest)
+}
+
+// Test_hostProfilerImageTags checks, through a full reconcile, how spec.override.nodeAgent.image
+// applies to the host-profiler (ddot-ebpf) container and its seccomp setup init container.
+func Test_hostProfilerImageTags(t *testing.T) {
+	const resourcesName = "foo"
+	const resourcesNamespace = "bar"
+	const dsName = "foo-agent"
+
+	defaultRequeueDuration := 15 * time.Second
+	defaultEBPF := fmt.Sprintf("%s/ddot-ebpf:%s", images.DefaultImageRegistry, images.HostProfilerLatestVersion)
+	defaultAgent := fmt.Sprintf("%s/agent:%s", images.DefaultImageRegistry, images.AgentLatestVersion)
+	reg := func(image string) string { return images.DefaultImageRegistry + "/" + image }
+	always := corev1.PullAlways
+
+	type want struct {
+		agent, hostProfiler string
+		// seccompDisabled expects no seccomp setup init container.
+		seccompDisabled bool
+		// pullPolicy expected on the host-profiler and seccomp setup containers; empty means not set by the override.
+		pullPolicy corev1.PullPolicy
+		// otel, when set, is the expected otel-agent image.
+		otel string
+	}
+	hostProfilerCase := func(name string, dda *v2alpha1.DatadogAgent, w want) testCase {
+		return testCase{
+			name: name,
+			dda:  dda,
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertHostProfilerImages(t, c, resourcesNamespace, dsName, w.agent, w.hostProfiler, w.seccompDisabled, w.pullPolicy)
+				if w.otel != "" {
+					assert.Equal(t, w.otel, getDsContainers(c, resourcesNamespace, dsName)[apicommon.OtelAgent].Image)
+				}
+			},
+		}
+	}
+	nodeAgentImage := func(imageConfig v2alpha1.AgentImageConfig) v2alpha1.DatadogAgentComponentOverride {
+		return v2alpha1.DatadogAgentComponentOverride{Image: &imageConfig}
+	}
+	builder := func() *testutils.DatadogAgentBuilder {
+		return testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).WithHostProfilerEnabled(true)
+	}
+	seccompDisabled := builder().
+		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).
+		Build()
+	seccompDisabled.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{Enabled: ptr.To(false)}
+	loggingSeccomp := builder().
+		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).
+		Build()
+	loggingSeccomp.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{LoggingEnabled: ptr.To(true)}
+
+	tests := []testCase{
+		hostProfilerCase("no override",
+			builder().Build(),
+			want{agent: defaultAgent, hostProfiler: defaultEBPF}),
+		hostProfilerCase("tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("tag and jmx flag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true})).Build(),
+			want{agent: reg("agent:7.80.0-jmx"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("tag with jmx suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"})).Build(),
+			want{agent: reg("agent:7.80.0-jmx"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("tag with full suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-full"})).Build(),
+			want{agent: reg("agent:7.80.0-full"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("tag with fips suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"})).Build(),
+			want{agent: reg("agent:7.80.0-fips"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("tag with fips-jmx suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx"})).Build(),
+			want{agent: reg("agent:7.80.0-fips-jmx"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("name",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent"})).Build(),
+			want{agent: reg("testagent:" + images.AgentLatestVersion), hostProfiler: defaultEBPF}),
+		hostProfilerCase("name and tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"})).Build(),
+			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF}),
+		hostProfilerCase("name with tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent:7.80.0"})).Build(),
+			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF}),
+		hostProfilerCase("fully qualified name and tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/testagent:7.80.0", Tag: "7.81.0"})).Build(),
+			want{agent: "gcr.io/datacat/testagent:7.80.0", hostProfiler: defaultEBPF}),
+		hostProfilerCase("tag and pull policy",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0", PullPolicy: &always})).Build(),
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0"), pullPolicy: corev1.PullAlways}),
+		hostProfilerCase("name and pull policy",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", PullPolicy: &always})).Build(),
+			want{agent: reg("testagent:" + images.AgentLatestVersion), hostProfiler: defaultEBPF, pullPolicy: corev1.PullAlways}),
+		hostProfilerCase("global registry and tag",
+			builder().WithRegistry("custom.registry.io").
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
+			want{agent: "custom.registry.io/agent:7.80.0", hostProfiler: "custom.registry.io/ddot-ebpf:7.80.0"}),
+		hostProfilerCase("global registry with port and tag",
+			builder().WithRegistry("registry.local:5000/mirror").
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"})).Build(),
+			want{agent: "registry.local:5000/mirror/agent:7.80.0-jmx", hostProfiler: "registry.local:5000/mirror/ddot-ebpf:7.80.0"}),
+		hostProfilerCase("experimental host-profiler tag wins over node agent tag",
+			builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"tag":"7.90.0"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.90.0")}),
+		hostProfilerCase("experimental host-profiler name keeps node agent tag",
+			builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"name":"host-profiler-custom"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("host-profiler-custom:7.80.0")}),
+		hostProfilerCase("experimental agent override keeps node agent tag on host-profiler",
+			builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"agent":{"tag":"7.90.0"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
+			want{agent: reg("agent:7.90.0"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("seccomp disabled and tag",
+			seccompDisabled,
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0"), seccompDisabled: true}),
+		hostProfilerCase("logging seccomp and tag",
+			loggingSeccomp,
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+		hostProfilerCase("otel collector and tag sync both sidecars",
+			builder().WithOTelCollectorEnabled(true).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
+			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0"), otel: reg("ddot-collector:7.80.0")}),
+		hostProfilerCase("otel collector and name override leave both sidecars",
+			builder().WithOTelCollectorEnabled(true).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"})).Build(),
+			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF, otel: reg("ddot-collector:" + images.DdotCollectorLatestVersion)}),
+	}
+
+	runTestCases(t, tests, runDDAReconcilerTest)
+	runTestCases(t, tests, runFullReconcilerTest)
+}
+
+// assertHostProfilerImages checks the host-profiler container image and that the seccomp setup init
+// container and the seccomp profile name derive from the same image.
+func assertHostProfilerImages(t *testing.T, c client.Client, namespace, dsName, wantAgent, wantImage string, seccompDisabled bool, wantPullPolicy corev1.PullPolicy) {
+	t.Helper()
+
+	ds := &appsv1.DaemonSet{}
+	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: namespace, Name: dsName}, ds))
+	podSpec := ds.Spec.Template.Spec
+
+	containers := map[string]corev1.Container{}
+	for _, container := range podSpec.Containers {
+		containers[container.Name] = container
+	}
+	initContainers := map[string]corev1.Container{}
+	for _, container := range podSpec.InitContainers {
+		initContainers[container.Name] = container
+	}
+
+	assert.Equal(t, wantAgent, containers[string(apicommon.CoreAgentContainerName)].Image, "agent image")
+
+	hostProfiler, ok := containers[string(apicommon.HostProfiler)]
+	assert.True(t, ok, "host-profiler container should be present")
+	assert.Equal(t, wantImage, hostProfiler.Image, "host-profiler image")
+	if wantPullPolicy != "" {
+		assert.Equal(t, wantPullPolicy, hostProfiler.ImagePullPolicy, "host-profiler pull policy")
+	}
+	assert.NotNil(t, hostProfiler.SecurityContext)
+	assert.NotNil(t, hostProfiler.SecurityContext.SeccompProfile)
+
+	setup, hasSetup := initContainers[string(apicommon.HostProfilerSeccompSetupContainerName)]
+	if seccompDisabled {
+		assert.False(t, hasSetup, "seccomp setup init container should not be present")
+		assert.Equal(t, corev1.SeccompProfileTypeUnconfined, hostProfiler.SecurityContext.SeccompProfile.Type)
+		return
+	}
+
+	assert.True(t, hasSetup, "seccomp setup init container should be present")
+	assert.Equal(t, wantImage, setup.Image, "seccomp setup image must match the host-profiler image")
+	if wantPullPolicy != "" {
+		assert.Equal(t, wantPullPolicy, setup.ImagePullPolicy, "seccomp setup pull policy")
+	}
+
+	assert.Equal(t, corev1.SeccompProfileTypeLocalhost, hostProfiler.SecurityContext.SeccompProfile.Type)
+	assert.NotNil(t, hostProfiler.SecurityContext.SeccompProfile.LocalhostProfile)
+	profile := *hostProfiler.SecurityContext.SeccompProfile.LocalhostProfile
+	// The profile name is a hash of the final image (see hostprofiler.seccompProfileName).
+	sum := sha256.Sum256([]byte(wantImage))
+	assert.True(t, strings.HasPrefix(profile, fmt.Sprintf("host-profiler-%x", sum[:4])), "seccomp profile %q should be derived from %s", profile, wantImage)
+	assert.Contains(t, strings.Join(setup.Command, " "), common.SeccompRootVolumePath+"/"+profile, "seccomp setup should install the profile used by the container")
 }
 
 func getDsContainers(c client.Client, resourcesNamespace, dsName string) map[apicommon.AgentContainerName]corev1.Container {

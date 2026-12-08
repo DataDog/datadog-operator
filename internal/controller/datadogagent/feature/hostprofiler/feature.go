@@ -15,6 +15,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
+	"github.com/DataDog/datadog-operator/pkg/images"
 )
 
 var errHostPIDDisabledManually = errors.New("host PID is required for host profiler")
@@ -205,10 +206,10 @@ func (o *hostProfilerFeature) ManageNodeAgent(managers feature.PodTemplateManage
 		hostProfilerContainer.SecurityContext = &corev1.SecurityContext{}
 	}
 
-	// Experimental image overrides are applied after ManageNodeAgent, so mirror their image
-	// resolution here to keep the seccomp profile and init container aligned with the final
+	// Node Agent and experimental image overrides are applied after ManageNodeAgent, so mirror their
+	// image resolution here to keep the seccomp profile and init container aligned with the final
 	// host-profiler container image.
-	hostProfilerImage := resolveHostProfilerImage(o.owner, hostProfilerContainer.Image)
+	hostProfilerImage := resolveHostProfilerImage(o.owner, o.spec, hostProfilerContainer.Image)
 
 	sc := hostProfilerContainer.SecurityContext
 	if !o.hostProfilerRoot {
@@ -299,12 +300,14 @@ func (o *hostProfilerFeature) ManageOtelAgentGateway(managers feature.PodTemplat
 }
 
 // resolveHostProfilerImage returns the host-profiler image to use for the seccomp init container
-// and profile name. It uses the same experimental image override semantics as the final pod
-// mutation so the seccomp init image cannot drift from the host-profiler container image.
-func resolveHostProfilerImage(dda metav1.Object, baseImage string) string {
-	hostProfilerImage, err := experimental.ResolveImageOverride(dda, string(apicommon.HostProfiler), baseImage)
+// and profile name. It applies the Node Agent image override and then the experimental image
+// override, in the same order and with the same semantics as the final pod mutation, so the
+// seccomp init image cannot drift from the host-profiler container image.
+func resolveHostProfilerImage(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, baseImage string) string {
+	image := images.OverrideImageVersion(baseImage, common.AgentImageConfigForComponentSpec(ddaSpec, v2alpha1.NodeAgentComponentName))
+	hostProfilerImage, err := experimental.ResolveImageOverride(dda, string(apicommon.HostProfiler), image)
 	if err != nil {
-		return baseImage
+		return image
 	}
 	return hostProfilerImage
 }
