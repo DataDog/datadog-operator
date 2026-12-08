@@ -1122,6 +1122,8 @@ publish_nightly_workflow:
   variables:
     OPERATOR_NIGHTLY: "true"
     DDR_WORKFLOW_ID: $DDR_WORKFLOW_ID
+    CONDUCTOR_RUN_GUID: $CONDUCTOR_RUN_GUID
+    CONDUCTOR_ENV: $CONDUCTOR_ENV
 
 # On success, this will cause CNAB to trigger a Deployment to Release Candidate clusters and open a corresponding pull request
 publish_release_candidate_workflow:
