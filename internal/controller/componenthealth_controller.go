@@ -403,19 +403,56 @@ func (r *ComponentHealthReconciler) reconcileDDAI(ctx context.Context, req ctrl.
 	return ctrl.Result{}, nil
 }
 
+// ddaiStatusComponent describes one component fed from the DatadogAgentInternal
+// status.
+type ddaiStatusComponent struct {
+	name       string
+	issueTypes []string                                        // types this component can emit, for the resolve sweep
+	present    func(*v1alpha1.DatadogAgentInternalStatus) bool // whether the component exists on a DDAI
+	detect     func(namespace string, s *v1alpha1.DatadogAgentInternalStatus) []componenthealth.DetectedIssue
+}
+
+// ddaiStatusComponents is the single source of truth for the DDAI-status feed:
+// detection and the resolve sweep are both driven from it. The cluster-level
+// components (Deployments) report rollout and reconcile issues; the node Agent (a
+// DaemonSet) reports only reconcile issues (see DetectAgentStatusIssues).
+var ddaiStatusComponents = []ddaiStatusComponent{
+	{
+		name:       constants.DefaultClusterAgentResourceSuffix,
+		issueTypes: componenthealth.StatusIssueTypes,
+		present:    func(s *v1alpha1.DatadogAgentInternalStatus) bool { return s.ClusterAgent != nil },
+		detect: func(ns string, s *v1alpha1.DatadogAgentInternalStatus) []componenthealth.DetectedIssue {
+			return componenthealth.DetectComponentStatusIssues(constants.DefaultClusterAgentResourceSuffix, ns,
+				s.ClusterAgent, condition.GetDDAICondition(s, ddacommon.ClusterAgentReconcileConditionType))
+		},
+	},
+	{
+		name:       constants.DefaultClusterChecksRunnerResourceSuffix,
+		issueTypes: componenthealth.StatusIssueTypes,
+		present:    func(s *v1alpha1.DatadogAgentInternalStatus) bool { return s.ClusterChecksRunner != nil },
+		detect: func(ns string, s *v1alpha1.DatadogAgentInternalStatus) []componenthealth.DetectedIssue {
+			return componenthealth.DetectComponentStatusIssues(constants.DefaultClusterChecksRunnerResourceSuffix, ns,
+				s.ClusterChecksRunner, condition.GetDDAICondition(s, ddacommon.ClusterChecksRunnerReconcileConditionType))
+		},
+	},
+	{
+		name:       constants.DefaultAgentResourceSuffix,
+		issueTypes: []string{componenthealth.IssueReconcileFailed},
+		present:    func(s *v1alpha1.DatadogAgentInternalStatus) bool { return s.Agent != nil },
+		detect: func(ns string, s *v1alpha1.DatadogAgentInternalStatus) []componenthealth.DetectedIssue {
+			return componenthealth.DetectAgentStatusIssues(constants.DefaultAgentResourceSuffix, ns,
+				condition.GetDDAICondition(s, ddacommon.AgentReconcileConditionType))
+		},
+	},
+}
+
 // detectDDAIStatusIssues maps a DatadogAgentInternal's status onto the
-// status-derived health issues of its cluster-level components, pairing each
-// component's DeploymentStatus with its reconcile condition.
+// status-derived health issues of its managed components.
 func detectDDAIStatusIssues(ddai *v1alpha1.DatadogAgentInternal) []componenthealth.DetectedIssue {
-	status := &ddai.Status
-	// Up to len(StatusIssueTypes) issues per cluster-level component (2 components).
-	issues := make([]componenthealth.DetectedIssue, 0, 2*len(componenthealth.StatusIssueTypes))
-	issues = append(issues, componenthealth.DetectComponentStatusIssues(
-		constants.DefaultClusterAgentResourceSuffix, ddai.Namespace,
-		status.ClusterAgent, condition.GetDDAICondition(status, ddacommon.ClusterAgentReconcileConditionType))...)
-	issues = append(issues, componenthealth.DetectComponentStatusIssues(
-		constants.DefaultClusterChecksRunnerResourceSuffix, ddai.Namespace,
-		status.ClusterChecksRunner, condition.GetDDAICondition(status, ddacommon.ClusterChecksRunnerReconcileConditionType))...)
+	issues := make([]componenthealth.DetectedIssue, 0, len(ddaiStatusComponents)*len(componenthealth.StatusIssueTypes))
+	for _, c := range ddaiStatusComponents {
+		issues = append(issues, c.detect(ddai.Namespace, &ddai.Status)...)
+	}
 	return issues
 }
 
@@ -638,35 +675,28 @@ func (r *ComponentHealthReconciler) seedAndSweep(ctx context.Context) error {
 		return err
 	}
 
-	statusObserved := map[componentScope]struct{}{}
 	for i := range ddais.Items {
 		ddai := &ddais.Items[i]
 		if !ddai.DeletionTimestamp.IsZero() {
 			continue
 		}
-		for _, scope := range observedDDAIScopes(ddai) {
-			statusObserved[scope] = struct{}{}
-		}
 		r.reconcileDDAIStatus(types.NamespacedName{Namespace: ddai.Namespace, Name: ddai.Name}, detectDDAIStatusIssues(ddai))
 	}
 
 	r.sweepResolved(r.podIssues, podObserved, componenthealth.PodIssueTypes)
-	r.sweepResolved(r.statusIssues, statusObserved, componenthealth.StatusIssueTypes)
+	// Sweep each status component over the issue types it can emit, so e.g. the node
+	// Agent does not get a spurious component_unavailable resolve.
+	for _, c := range ddaiStatusComponents {
+		observed := map[componentScope]struct{}{}
+		for i := range ddais.Items {
+			ddai := &ddais.Items[i]
+			if ddai.DeletionTimestamp.IsZero() && c.present(&ddai.Status) {
+				observed[componentScope{namespace: ddai.Namespace, component: c.name}] = struct{}{}
+			}
+		}
+		r.sweepResolved(r.statusIssues, observed, c.issueTypes)
+	}
 	return nil
-}
-
-// observedDDAIScopes returns the cluster-level component scopes a DDAI reports a
-// status for, so the sweep only resolves status issues for components that
-// actually exist (e.g. not Cluster Checks Runner when it is disabled).
-func observedDDAIScopes(ddai *v1alpha1.DatadogAgentInternal) []componentScope {
-	var scopes []componentScope
-	if ddai.Status.ClusterAgent != nil {
-		scopes = append(scopes, componentScope{namespace: ddai.Namespace, component: constants.DefaultClusterAgentResourceSuffix})
-	}
-	if ddai.Status.ClusterChecksRunner != nil {
-		scopes = append(scopes, componentScope{namespace: ddai.Namespace, component: constants.DefaultClusterChecksRunnerResourceSuffix})
-	}
-	return scopes
 }
 
 // sweepResolved queues a RESOLVED tombstone in store for every issue type in

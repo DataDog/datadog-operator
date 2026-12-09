@@ -110,6 +110,17 @@ func activeIssue(r *ComponentHealthReconciler, issueType string) *componenthealt
 	return nil
 }
 
+// activeIssueForComponent returns the active issue of the given component+type, or
+// nil if none is active.
+func activeIssueForComponent(r *ComponentHealthReconciler, component, issueType string) *componenthealth.ComponentIssue {
+	for _, issue := range activeSnapshot(r) {
+		if issue.Component == component && issue.IssueType == issueType {
+			return &issue
+		}
+	}
+	return nil
+}
+
 func detectedCount(t *testing.T, issueType string) float64 {
 	t.Helper()
 	return testutil.ToFloat64(metrics.ComponentHealthIssuesDetected.WithLabelValues(testComponent, issueType))
@@ -815,4 +826,28 @@ func TestComponentHealth_PodAndDDAIFeedsAreIndependent(t *testing.T) {
 	r.reconcilePod(podKey("dca-0"), testComponent, nil)
 	assert.Nil(t, activeIssue(r, componenthealth.IssueOOMKilled))
 	assert.NotNil(t, activeIssue(r, componenthealth.IssueUnavailable), "pod feed must not touch status-derived issues")
+}
+
+// TestComponentHealth_DDAIAgentReconcileFailureReportedAndResolved verifies the node
+// Agent reports component_reconcile_failed from its AgentReconcile condition, that an
+// unavailable DaemonSet does NOT produce component_unavailable, and that it resolves.
+func TestComponentHealth_DDAIAgentReconcileFailureReportedAndResolved(t *testing.T) {
+	r := newTestReconciler(&recordingEmitter{})
+	agent := constants.DefaultAgentResourceSuffix
+
+	d := ddai("ddai-0", runningDeploy(), nil,
+		metav1.Condition{Type: ddacommon.AgentReconcileConditionType, Status: metav1.ConditionFalse, Reason: "Error", Message: "boom"})
+	// Agent unavailable on every node: must NOT yield component_unavailable.
+	d.Status.Agent = &v2alpha1.DaemonSetStatus{Desired: 3, Available: 0, State: string(condition.DatadogAgentStateProgressing)}
+	r.reconcileDDAIStatus(ddaiKey("ddai-0"), detectDDAIStatusIssues(d))
+
+	assert.NotNil(t, activeIssueForComponent(r, agent, componenthealth.IssueReconcileFailed))
+	assert.Nil(t, activeIssueForComponent(r, agent, componenthealth.IssueUnavailable), "node agent must not report availability issues")
+
+	// Reconcile recovers: the issue resolves.
+	ok := ddai("ddai-0", runningDeploy(), nil,
+		metav1.Condition{Type: ddacommon.AgentReconcileConditionType, Status: metav1.ConditionTrue, Reason: "Success"})
+	ok.Status.Agent = &v2alpha1.DaemonSetStatus{Desired: 3, Available: 3, State: string(condition.DatadogAgentStateRunning)}
+	r.reconcileDDAIStatus(ddaiKey("ddai-0"), detectDDAIStatusIssues(ok))
+	assert.Nil(t, activeIssueForComponent(r, agent, componenthealth.IssueReconcileFailed), "recovered reconcile must clear the issue")
 }

@@ -260,11 +260,34 @@ func hasIssueForContainer(issues []DetectedIssue, issueType, container string) b
 	return false
 }
 
+// statusIssue builds a component-level (status-derived) DetectedIssue.
+// PodName/Container are left empty: these issues are not attributable to a pod.
+func statusIssue(component, namespace, issueType, reason, msg string) DetectedIssue {
+	return DetectedIssue{
+		Component: component,
+		IssueType: issueType,
+		Severity:  issueSeverity[issueType],
+		Namespace: namespace,
+		Reason:    reason,
+		Message:   msg,
+	}
+}
+
+// reconcileFailedIssue returns an IssueReconcileFailed for component when the
+// reconcile condition is present and False. Shared by the Deployment and DaemonSet
+// status detectors, since the reconcile condition is component-type agnostic.
+func reconcileFailedIssue(component, namespace string, reconcileCond *metav1.Condition) (DetectedIssue, bool) {
+	if reconcileCond == nil || reconcileCond.Status != metav1.ConditionFalse {
+		return DetectedIssue{}, false
+	}
+	return statusIssue(component, namespace, IssueReconcileFailed, reconcileCond.Reason,
+		fmt.Sprintf("%s reconciliation failed: %s", component, reconcileCond.Message)), true
+}
+
 // DetectComponentStatusIssues returns the status-derived health issues for a
-// managed cluster-level component from its DeploymentStatus and reconcile
-// condition. Inputs may be nil (component not yet observed), yielding no issue of
-// that kind. PodName/Container are left empty: these are component-level issues
-// not attributable to a single pod.
+// managed cluster-level component (a Deployment) from its DeploymentStatus and
+// reconcile condition. Inputs may be nil (component not yet observed), yielding no
+// issue of that kind.
 //
 //   - IssueUnavailable is raised on the computed rollout State Failed. Gating on
 //     State rather than AvailableReplicas != Replicas excludes in-progress
@@ -273,33 +296,38 @@ func hasIssueForContainer(issues []DetectedIssue, issueType, container string) b
 //     False.
 func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.DeploymentStatus, reconcileCond *metav1.Condition) []DetectedIssue {
 	var issues []DetectedIssue
-	add := func(issueType, reason, msg string) {
-		issues = append(issues, DetectedIssue{
-			Component: component,
-			IssueType: issueType,
-			Severity:  issueSeverity[issueType],
-			Namespace: namespace,
-			Reason:    reason,
-			Message:   msg,
-		})
-	}
 
-	reconcileFailed := reconcileCond != nil && reconcileCond.Status == metav1.ConditionFalse
+	reconcileIssue, reconcileFailed := reconcileFailedIssue(component, namespace, reconcileCond)
 
 	// Only an observed replica failure is a rollout issue. The operator also sets
 	// State == Failed synthetically when it can't create/update the Deployment (a
 	// reconcile error passes a nil Deployment to UpdateDeploymentStatus), which is
 	// reported as a reconcile failure instead, so skip the rollout issue then.
 	if !reconcileFailed && deploy != nil && deploy.State == string(condition.DatadogAgentStateFailed) {
-		add(IssueUnavailable, string(condition.DatadogAgentStateFailed),
+		issues = append(issues, statusIssue(component, namespace, IssueUnavailable, string(condition.DatadogAgentStateFailed),
 			fmt.Sprintf("%s deployment rollout is failing: %s (available %d/%d)",
-				component, deploy.Status, deploy.AvailableReplicas, deploy.Replicas))
+				component, deploy.Status, deploy.AvailableReplicas, deploy.Replicas)))
 	}
 
 	if reconcileFailed {
-		add(IssueReconcileFailed, reconcileCond.Reason,
-			fmt.Sprintf("%s reconciliation failed: %s", component, reconcileCond.Message))
+		issues = append(issues, reconcileIssue)
 	}
 
+	return issues
+}
+
+// DetectAgentStatusIssues returns the status-derived health issues for the node
+// Agent from its reconcile condition.
+//
+// The node Agent is a DaemonSet, whose availability is not a well-defined health
+// signal (its rollout State never reaches Failed, and Available != Desired flaps on
+// node churn and rolling updates), so IssueUnavailable is intentionally not reported
+// for it. Only IssueReconcileFailed is, when the reconcile condition is present and
+// False.
+func DetectAgentStatusIssues(component, namespace string, reconcileCond *metav1.Condition) []DetectedIssue {
+	var issues []DetectedIssue
+	if issue, ok := reconcileFailedIssue(component, namespace, reconcileCond); ok {
+		issues = append(issues, issue)
+	}
 	return issues
 }

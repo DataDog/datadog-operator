@@ -285,3 +285,30 @@ func TestDetectComponentStatusIssues(t *testing.T) {
 		})
 	}
 }
+
+func TestDetectAgentStatusIssues(t *testing.T) {
+	reconcileOK := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "Success"}
+	reconcileBad := &metav1.Condition{Status: metav1.ConditionFalse, Reason: "Error", Message: "boom"}
+
+	tests := []struct {
+		name          string
+		reconcileCond *metav1.Condition
+		want          []string
+	}{
+		{"nil condition", nil, nil},
+		{"reconcile ok", reconcileOK, nil},
+		{"reconcile failed", reconcileBad, []string{IssueReconcileFailed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := DetectAgentStatusIssues(constants.DefaultAgentResourceSuffix, "datadog", tt.reconcileCond)
+			assert.ElementsMatch(t, tt.want, issueTypes(issues))
+			// The node Agent never reports availability issues.
+			assert.NotContains(t, issueTypes(issues), IssueUnavailable)
+			for _, i := range issues {
+				assert.Equal(t, constants.DefaultAgentResourceSuffix, i.Component)
+				assert.Equal(t, "datadog", i.Namespace)
+			}
+		})
+	}
+}
