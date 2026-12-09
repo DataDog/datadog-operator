@@ -1312,7 +1312,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: c8459908ba50be36cdfba36ac263ecc8
+    agent.datadoghq.com/agentspechash: 5d5d045bab934e3285637ced06e0ffff
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1683,6 +1683,12 @@ spec:
         - name: DD_PROVIDER_KIND
           value: gke-autopilot
         - name: DD_REMOTE_CONFIGURATION_ENABLED
+          value: "true"
+        - name: DD_SBOM_ENABLED
+          value: "true"
+        - name: DD_SBOM_CONTAINER_IMAGE_ENABLED
+          value: "true"
+        - name: DD_SBOM_HOST_ENABLED
           value: "true"
         - name: DD_DISCOVERY_ENABLED
           value: "true"

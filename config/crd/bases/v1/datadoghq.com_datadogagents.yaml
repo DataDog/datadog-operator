@@ -3020,7 +3020,8 @@ spec:
                                   description: |-
                                     Enable this option to activate SBOM enrichment with runtime "package in use" detection.
                                     Requires system-probe for eBPF-based file access tracking.
-                                    Default: false
+                                    Set it to false to turn the enrichment off.
+                                    Default: unset (Agent 7.88 and later turn it on where CWS runs and the Agent collects container image or host SBOMs)
                                   type: boolean
                               type: object
                           type: object
@@ -12648,7 +12649,8 @@ spec:
                                       description: |-
                                         Enable this option to activate SBOM enrichment with runtime "package in use" detection.
                                         Requires system-probe for eBPF-based file access tracking.
-                                        Default: false
+                                        Set it to false to turn the enrichment off.
+                                        Default: unset (Agent 7.88 and later turn it on where CWS runs and the Agent collects container image or host SBOMs)
                                       type: boolean
                                   type: object
                               type: object
