@@ -2250,7 +2250,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 585da1ac43c39b6b9e899e938d0aed1a
+    agent.datadoghq.com/agentspechash: b151edc1854d366dd35a1a4f4d260cb2
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2376,7 +2376,7 @@ spec:
           value: "true"
         - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
           value: "true"
-        image: gcr.io/datadoghq/agent:7.86.0
+        image: gcr.io/datadoghq/agent:7.86.1
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -2431,7 +2431,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.86.0
+        image: gcr.io/datadoghq/agent:7.86.1
         name: init-config
         resources: {}
         volumeMounts:
@@ -2460,7 +2460,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.86.0
+        image: gcr.io/datadoghq/agent:7.86.1
         name: init-copy-check-assets
         resources: {}
         securityContext:
