@@ -3031,7 +3031,7 @@
                       "description": "Usage contains configuration for the \"package in use\" enrichment.",
                       "properties": {
                         "enabled": {
-                          "description": "Enable this option to activate SBOM enrichment with runtime \"package in use\" detection.\nRequires system-probe for eBPF-based file access tracking.\nDefault: false",
+                          "description": "Enable this option to activate SBOM enrichment with runtime \"package in use\" detection.\nRequires system-probe for eBPF-based file access tracking.\nSet it to false to turn the enrichment off.\nDefault: unset (newer Agents turn it on where they collect container image or host SBOMs and CWS or FIM runs with eBPF)",
                           "type": "boolean"
                         }
                       },
@@ -12232,7 +12232,7 @@
                           "description": "Usage contains configuration for the \"package in use\" enrichment.",
                           "properties": {
                             "enabled": {
-                              "description": "Enable this option to activate SBOM enrichment with runtime \"package in use\" detection.\nRequires system-probe for eBPF-based file access tracking.\nDefault: false",
+                              "description": "Enable this option to activate SBOM enrichment with runtime \"package in use\" detection.\nRequires system-probe for eBPF-based file access tracking.\nSet it to false to turn the enrichment off.\nDefault: unset (newer Agents turn it on where they collect container image or host SBOMs and CWS or FIM runs with eBPF)",
                               "type": "boolean"
                             }
                           },

@@ -16,6 +16,7 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
@@ -49,7 +50,8 @@ type sbomFeature struct {
 	containerImageOverlayFSDirectScan       bool
 	hostEnabled                             bool
 	hostAnalyzers                           []string
-	enrichmentUsageEnabled                  bool
+	enrichmentUsageEnabled                  *bool
+	provider                                string
 }
 
 // ID returns the ID of the Feature
@@ -60,7 +62,7 @@ func (f *sbomFeature) ID() feature.IDType {
 // NodeAgentProviderCapabilities mounts tracefs on Talos, where it is a standalone
 // mount rather than nested under the debugfs mount enrichment adds.
 func (f *sbomFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabilityMap {
-	if !f.enrichmentUsageEnabled {
+	if !apiutils.BoolValue(f.enrichmentUsageEnabled) {
 		return nil
 	}
 
@@ -74,7 +76,8 @@ func (f *sbomFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapab
 }
 
 // Configure is used to configure the feature from a v2alpha1.DatadogAgent instance.
-func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, ddaRCStatus *v2alpha1.RemoteConfigConfiguration) (reqComp feature.RequiredComponents) {
+func (f *sbomFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, ddaRCStatus *v2alpha1.RemoteConfigConfiguration) (reqComp feature.RequiredComponents) {
+	f.provider = dda.GetAnnotations()[kubernetes.ProviderAnnotationKey]
 
 	// Merge configuration from Status.RemoteConfigConfiguration into the Spec
 	mergeConfigs(ddaSpec, ddaRCStatus)
@@ -93,13 +96,13 @@ func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentS
 			f.hostEnabled = true
 			f.hostAnalyzers = sbomConfig.Host.Analyzers
 		}
-		if sbomConfig.Enrichment != nil && sbomConfig.Enrichment.Usage != nil && apiutils.BoolValue(sbomConfig.Enrichment.Usage.Enabled) {
-			f.enrichmentUsageEnabled = true
+		if sbomConfig.Enrichment != nil && sbomConfig.Enrichment.Usage != nil && sbomConfig.Enrichment.Usage.Enabled != nil {
+			f.enrichmentUsageEnabled = new(*sbomConfig.Enrichment.Usage.Enabled)
 		}
 		containers := []apicommon.AgentContainerName{
 			apicommon.CoreAgentContainerName,
 		}
-		if f.enrichmentUsageEnabled {
+		if apiutils.BoolValue(f.enrichmentUsageEnabled) {
 			containers = append(containers, apicommon.SystemProbeContainerName)
 		}
 		reqComp = feature.RequiredComponents{
@@ -165,12 +168,30 @@ func (f *sbomFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplat
 // ManageNodeAgent allows a feature to configure the Node Agent's corev1.PodTemplateSpec
 // It should do nothing if the feature doesn't need to configure it.
 func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	// system-probe defaults sbom.enrichment.usage.enabled from the SBOM
+	// settings, as the core agent does, so it gets them too, except on GKE
+	// Autopilot: there the default stays off, as CWS is rejected, and the
+	// WorkloadAllowlist can constrain the environment of system-probe.
+	probeDefaults := f.provider != kubernetes.GKEAutopilotProvider
+	sbomContainers := []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
+	if probeDefaults {
+		sbomContainers = append(sbomContainers, apicommon.SystemProbeContainerName)
+	}
+
+	managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
 		Name:  DDSBOMEnabled,
 		Value: apiutils.BoolToString(&f.enabled),
 	})
 
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	// The core agent gets DD_CONTAINER_IMAGE_ENABLED from its default environment.
+	if probeDefaults {
+		managers.EnvVar().AddEnvVarToContainer(apicommon.SystemProbeContainerName, &corev1.EnvVar{
+			Name:  agent.DDContainerImageEnabled,
+			Value: "true",
+		})
+	}
+
+	managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
 		Name:  DDSBOMContainerImageEnabled,
 		Value: apiutils.BoolToString(&f.containerImageEnabled),
 	})
@@ -181,7 +202,7 @@ func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) erro
 		})
 	}
 
-	if f.enrichmentUsageEnabled {
+	if apiutils.BoolValue(f.enrichmentUsageEnabled) {
 		managers.PodTemplateSpec().Spec.HostPID = true
 
 		managers.SecurityContext().AddCapabilitiesToContainer(
@@ -238,7 +259,7 @@ func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) erro
 		volMgr.AddVolume(&criLibVol)
 	}
 
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
 		Name:  DDSBOMHostEnabled,
 		Value: apiutils.BoolToString(&f.hostEnabled),
 	})
@@ -263,17 +284,17 @@ func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) erro
 		volMgr.AddVolume(&hostRootVol)
 	}
 
-	if f.enrichmentUsageEnabled {
-		managers.EnvVar().AddEnvVarToContainers(
-			[]apicommon.AgentContainerName{
-				apicommon.CoreAgentContainerName,
-				apicommon.SystemProbeContainerName,
-			},
-			&corev1.EnvVar{
-				Name:  DDSBOMEnrichmentUsageEnabled,
-				Value: "true",
-			},
-		)
+	// Unset, the Agent default applies. True reaches system-probe, which runs
+	// the enrichment, everywhere.
+	if f.enrichmentUsageEnabled != nil {
+		usageContainers := sbomContainers
+		if *f.enrichmentUsageEnabled {
+			usageContainers = []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.SystemProbeContainerName}
+		}
+		managers.EnvVar().AddEnvVarToContainers(usageContainers, &corev1.EnvVar{
+			Name:  DDSBOMEnrichmentUsageEnabled,
+			Value: apiutils.BoolToString(f.enrichmentUsageEnabled),
+		})
 	}
 
 	return nil
