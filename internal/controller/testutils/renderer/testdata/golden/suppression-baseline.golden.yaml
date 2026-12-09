@@ -1300,7 +1300,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 1a1443949e15d1e65607c884522492b4
+    agent.datadoghq.com/agentspechash: ffdd0758b72ce6c0ede9761c94ff8bb7
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1708,6 +1708,12 @@ spec:
         - name: DD_DOGSTATSD_SOCKET
           value: /var/run/datadog/dsd.socket
         - name: DD_REMOTE_CONFIGURATION_ENABLED
+          value: "true"
+        - name: DD_SBOM_ENABLED
+          value: "true"
+        - name: DD_SBOM_CONTAINER_IMAGE_ENABLED
+          value: "true"
+        - name: DD_SBOM_HOST_ENABLED
           value: "true"
         - name: DD_DISCOVERY_ENABLED
           value: "true"

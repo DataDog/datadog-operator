@@ -57,7 +57,7 @@ type sbomFeature struct {
 	containerImageMountStorage              bool
 	hostEnabled                             bool
 	hostAnalyzers                           []string
-	enrichmentUsageEnabled                  bool
+	enrichmentUsageEnabled                  *bool
 }
 
 // ID returns the ID of the Feature
@@ -76,7 +76,7 @@ func (f *sbomFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapab
 			RemoveVolumes: []string{containerdDirVolumeName, criDirVolumeName, dockerDirVolumeName},
 		},
 	}
-	if f.enrichmentUsageEnabled {
+	if apiutils.BoolValue(f.enrichmentUsageEnabled) {
 		caps[kubernetes.TalosProvider] = providercaps.ProviderCapabilities{
 			Volumes: []providercaps.VolumeAndMount{
 				providercaps.HostPathVolumeAndMount(common.TracefsVolumeName, common.TracefsPath, false, apicommon.SystemProbeContainerName),
@@ -113,13 +113,13 @@ func (f *sbomFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgen
 			f.hostEnabled = true
 			f.hostAnalyzers = sbomConfig.Host.Analyzers
 		}
-		if sbomConfig.Enrichment != nil && sbomConfig.Enrichment.Usage != nil && apiutils.BoolValue(sbomConfig.Enrichment.Usage.Enabled) {
-			f.enrichmentUsageEnabled = true
+		if sbomConfig.Enrichment != nil && sbomConfig.Enrichment.Usage != nil && sbomConfig.Enrichment.Usage.Enabled != nil {
+			f.enrichmentUsageEnabled = new(*sbomConfig.Enrichment.Usage.Enabled)
 		}
 		containers := []apicommon.AgentContainerName{
 			apicommon.CoreAgentContainerName,
 		}
-		if f.enrichmentUsageEnabled {
+		if apiutils.BoolValue(f.enrichmentUsageEnabled) {
 			containers = append(containers, apicommon.SystemProbeContainerName)
 		}
 		reqComp = feature.RequiredComponents{
@@ -196,17 +196,29 @@ func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) erro
 	return f.manageNodeAgent(managers, false)
 }
 
-// manageNodeAgent configures the node Agent's pod template. The settings
+// manageNodeAgent configures the node Agent's pod template. Most settings
 // target the agent container, which the single container of
 // singleContainer mode replaces, so that mode skips the runtime storage
 // volumes and the AppArmor annotation, which only the agent container uses.
 func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, singleContainer bool) error {
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	// system-probe reads the SBOM settings too: from Agent 7.86 it reports
+	// runtime usage for the host SBOM when the enrichment, sbom.enabled and
+	// sbom.host.enabled are on, and Agents that include
+	// DataDog/datadog-agent#59519 default sbom.enrichment.usage.enabled from
+	// sbom.enabled, sbom.container_image.enabled, sbom.host.enabled and
+	// container_image.enabled, as the core agent does. container_image.enabled
+	// is true in both, from envVarsForCoreAgent and the Agent default.
+	sbomContainers := []apicommon.AgentContainerName{
+		apicommon.CoreAgentContainerName,
+		apicommon.SystemProbeContainerName,
+	}
+
+	managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
 		Name:  DDSBOMEnabled,
 		Value: apiutils.BoolToString(&f.enabled),
 	})
 
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
 		Name:  DDSBOMContainerImageEnabled,
 		Value: apiutils.BoolToString(&f.containerImageEnabled),
 	})
@@ -217,7 +229,7 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		})
 	}
 
-	if f.enrichmentUsageEnabled {
+	if apiutils.BoolValue(f.enrichmentUsageEnabled) {
 		managers.PodTemplateSpec().Spec.HostPID = true
 
 		managers.SecurityContext().AddCapabilitiesToContainer(
@@ -227,6 +239,9 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 			},
 			apicommon.SystemProbeContainerName,
 		)
+		// Unconfined, as the default containerd profile denies system-probe
+		// the files of host processes through /proc/<pid>/root.
+		managers.Annotation().AddAnnotation(common.SystemProbeAppArmorAnnotationKey, common.SystemProbeAppArmorAnnotationValue)
 
 		volMountMgr := managers.VolumeMount()
 		volMgr := managers.Volume()
@@ -288,7 +303,7 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		}
 	}
 
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
 		Name:  DDSBOMHostEnabled,
 		Value: apiutils.BoolToString(&f.hostEnabled),
 	})
@@ -313,17 +328,12 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		volMgr.AddVolume(&hostRootVol)
 	}
 
-	if f.enrichmentUsageEnabled {
-		managers.EnvVar().AddEnvVarToContainers(
-			[]apicommon.AgentContainerName{
-				apicommon.CoreAgentContainerName,
-				apicommon.SystemProbeContainerName,
-			},
-			&corev1.EnvVar{
-				Name:  DDSBOMEnrichmentUsageEnabled,
-				Value: "true",
-			},
-		)
+	// Unset, the Agent default applies.
+	if f.enrichmentUsageEnabled != nil {
+		managers.EnvVar().AddEnvVarToContainers(sbomContainers, &corev1.EnvVar{
+			Name:  DDSBOMEnrichmentUsageEnabled,
+			Value: apiutils.BoolToString(f.enrichmentUsageEnabled),
+		})
 	}
 
 	return nil
