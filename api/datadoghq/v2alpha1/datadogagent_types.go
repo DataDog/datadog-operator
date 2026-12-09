@@ -987,7 +987,8 @@ type SBOMEnrichmentConfig struct {
 type SBOMEnrichmentUsageConfig struct {
 	// Enable this option to activate SBOM enrichment with runtime "package in use" detection.
 	// Requires system-probe for eBPF-based file access tracking.
-	// Default: false
+	// Set it to false to turn the enrichment off.
+	// Default: unset (newer Agents turn it on where they collect container image or host SBOMs and CWS or FIM runs with eBPF)
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
 }

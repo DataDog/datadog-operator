@@ -42,7 +42,7 @@ func Test_sbomFeature_NodeAgentProviderCapabilities(t *testing.T) {
 	}
 
 	t.Run("talos adds the tracefs volume when enrichment is enabled", func(t *testing.T) {
-		f := &sbomFeature{enabled: true, enrichmentUsageEnabled: true}
+		f := &sbomFeature{enabled: true, enrichmentUsageEnabled: new(true)}
 		tmpl := newPodTemplate()
 		mgr := feature.NewPodTemplateManagers(tmpl)
 		require.NoError(t, f.ManageNodeAgent(mgr))
@@ -66,7 +66,7 @@ func Test_sbomFeature_NodeAgentProviderCapabilities(t *testing.T) {
 	})
 
 	t.Run("default provider adds no tracefs volume", func(t *testing.T) {
-		f := &sbomFeature{enabled: true, enrichmentUsageEnabled: true}
+		f := &sbomFeature{enabled: true, enrichmentUsageEnabled: new(true)}
 		tmpl := newPodTemplate()
 		mgr := feature.NewPodTemplateManagers(tmpl)
 		require.NoError(t, f.ManageNodeAgent(mgr))
