@@ -78,7 +78,7 @@ No `make manifests` / `make generate` is needed unless you touch `api/` types or
 
 ### Step 8: QA
 
-When a PR-built Operator image exists, run `/fr:verify-agent-health-issue` from the `fr` plugin. It runs the staging QA from [QA: Verify Each Hop](https://datadoghq.atlassian.net/wiki/spaces/~712020a8f446c3e04945b6b2e7083f203d1f50/pages/7445480972/QA+Verify+Each+Hop): it reads the issue back on the served surfaces, then tests the lifecycle, false positives and false negatives, and the AI prompt. The e2e suite only reaches a fakeintake, so QA runs your image on a kind cluster with both gates on, `DD_SITE` set to staging and a QA-org API key. It writes Artifact A for this PR. Step 7 proves the code builds and its tests pass; QA proves the issue is served, calibrated and fixable.
+When a PR-built Operator image exists, run `/fr:verify-agent-health-issue` from the `fr` plugin. It runs the staging QA from [QA: Verify Each Hop](https://datadoghq.atlassian.net/wiki/spaces/FRM/pages/7445480972/QA+Verify+Each+Hop): it reads the issue back on the served surfaces, then tests the lifecycle, false positives and false negatives, and the AI prompt. The e2e suite only reaches a fakeintake, so QA runs your image on a kind cluster with both gates on, `DD_SITE` set to staging and a QA-org API key. It writes Artifact A for this PR. Step 7 proves the code builds and its tests pass; QA proves the issue is served, calibrated and fixable.
 
 ## Worked example
 
