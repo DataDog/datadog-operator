@@ -197,7 +197,7 @@ func cwsAgentNodeWantFunc(withSubFeatures bool, directSendFromSysProbe bool, enf
 						Value: "true",
 					},
 					&corev1.EnvVar{
-						Name:  DDRuntimeSecurityConfigSecurityProfileV2Enabled,
+						Name:  DDRuntimeSecurityConfigActivityDumpEnabled,
 						Value: "true",
 					},
 					&corev1.EnvVar{

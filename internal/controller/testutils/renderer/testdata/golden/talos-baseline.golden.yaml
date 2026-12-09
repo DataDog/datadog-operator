@@ -1342,7 +1342,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: c25a547812f5a380ae72ede8b00b554c
+    agent.datadoghq.com/agentspechash: 28aac5f5301779b839533e5519019be8
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1737,7 +1737,7 @@ spec:
           value: "true"
         - name: DD_RUNTIME_SECURITY_CONFIG_NETWORK_ENABLED
           value: "true"
-        - name: DD_RUNTIME_SECURITY_CONFIG_SECURITY_PROFILE_V2_ENABLED
+        - name: DD_RUNTIME_SECURITY_CONFIG_ACTIVITY_DUMP_ENABLED
           value: "true"
         - name: DD_RUNTIME_SECURITY_CONFIG_REMOTE_CONFIGURATION_ENABLED
           value: "true"
