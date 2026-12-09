@@ -268,7 +268,9 @@ func TestDetectComponentStatusIssues(t *testing.T) {
 		{"rollout failed", failed, reconcileOK, []string{IssueUnavailable}},
 		{"routine rollout not flagged", updating, reconcileOK, nil},
 		{"reconcile failed", running, reconcileBad, []string{IssueReconcileFailed}},
-		{"both", failed, reconcileBad, []string{IssueUnavailable, IssueReconcileFailed}},
+		// A reconcile error sets State == Failed synthetically; report only the
+		// reconcile failure, not a (false) rollout failure.
+		{"synthetic failed on reconcile error", failed, reconcileBad, []string{IssueReconcileFailed}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -284,13 +284,19 @@ func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.D
 		})
 	}
 
-	if deploy != nil && deploy.State == string(condition.DatadogAgentStateFailed) {
+	reconcileFailed := reconcileCond != nil && reconcileCond.Status == metav1.ConditionFalse
+
+	// Only an observed replica failure is a rollout issue. The operator also sets
+	// State == Failed synthetically when it can't create/update the Deployment (a
+	// reconcile error passes a nil Deployment to UpdateDeploymentStatus), which is
+	// reported as a reconcile failure instead, so skip the rollout issue then.
+	if !reconcileFailed && deploy != nil && deploy.State == string(condition.DatadogAgentStateFailed) {
 		add(IssueUnavailable, string(condition.DatadogAgentStateFailed),
 			fmt.Sprintf("%s deployment rollout is failing: %s (available %d/%d)",
 				component, deploy.Status, deploy.AvailableReplicas, deploy.Replicas))
 	}
 
-	if reconcileCond != nil && reconcileCond.Status == metav1.ConditionFalse {
+	if reconcileFailed {
 		add(IssueReconcileFailed, reconcileCond.Reason,
 			fmt.Sprintf("%s reconciliation failed: %s", component, reconcileCond.Message))
 	}
