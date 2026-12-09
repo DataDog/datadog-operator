@@ -213,17 +213,17 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(false, true, nil, resolver.Access{}), "nil when the controller is disabled")
+	require.Nil(t, newGenericResourceSecretResolver(false, true, nil, resolver.Access{}, 0), "nil when the controller is disabled")
 
-	_, err := newGenericResourceSecretResolver(true, false, nil, resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	_, err := newGenericResourceSecretResolver(true, false, nil, resolver.Access{}, 0).ResolveJSON("ns", `{"v": "ENC[a]"}`)
 	require.EqualError(t, err, "unable to resolve secret references: secret references in resources are not enabled on the Operator")
 
-	_, err = newGenericResourceSecretResolver(true, true, errors.New("invalid config"), resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	_, err = newGenericResourceSecretResolver(true, true, errors.New("invalid config"), resolver.Access{}, 0).ResolveJSON("ns", `{"v": "ENC[a]"}`)
 	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
 
 	secrets.SetSecretBackendType("k8s.secrets")
 	t.Cleanup(func() { secrets.SetSecretBackendType("") })
-	_, err = newGenericResourceSecretResolver(true, true, nil, resolver.Access{Namespaced: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
+	_, err = newGenericResourceSecretResolver(true, true, nil, resolver.Access{Namespaced: true}, 0).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
 	require.ErrorIs(t, err, resolver.ErrDenied)
 }
 
