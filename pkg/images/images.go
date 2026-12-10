@@ -259,7 +259,7 @@ func OverrideImageVersion(currentImage string, overrideImageSpec *v2alpha1.Agent
 		return currentImage
 	}
 	// fromImageConfig strips the variant suffixes from the tag; only the version is kept.
-	return FromString(currentImage).WithTag(fromImageConfig(overrideImageSpec).tag).ToString()
+	return FromString(currentImage).WithTag(fromImageConfig(overrideImageSpec).Version()).ToString()
 }
 
 // Version returns the Agent tag without image variant suffixes.

@@ -921,6 +921,7 @@ func TestOverrideImageVersion(t *testing.T) {
 		{name: "fips-jmx suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
 		{name: "fips-full suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-full"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
 		{name: "fips suffix and jmx flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
+		{name: "servercore suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-servercore"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
 
 		// The current image keeps its own variants (e.g. FIPS set by global.useFIPSAgent).
 		{name: "current fips kept on plain tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0-fips"},
