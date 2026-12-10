@@ -104,7 +104,9 @@ spec:
 
 The Operator uses its own [secret backend][1], separate from the Agents' backend, to retrieve its credentials and secret references in resources such as `DatadogGenericResource`.
 
-To use the Operator's [secret-generic-connector][6], set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`. If the backend needs configuration, pass it as JSON with `-secretBackendConfig`. See [backend setup and handle formats][5] for the available types. The `datadog-operator` Helm chart has no values for these flags yet, so add them to the container's `args`.
+To use the Operator's [secret-generic-connector][6], set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`. If the backend needs configuration, pass it as JSON with `-secretBackendConfig`. See [backend setup and handle formats][5] for the available types. The `datadog-operator` Helm chart doesn't have values for these flags, so add them to the container's `args`.
+
+**Note**: The secret-generic-connector backend requires Datadog Operator v1.32+.
 
 ### Deploy the Datadog Operator with the secret backend
 
@@ -204,6 +206,8 @@ spec:
 Datadog Agent also can be integrated with other secret management solutions, such as AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager and more. Configurations depend on each backend type. Please see the [instructions][5] for more information.
 
 ## Secret references in resources
+
+**Note**: Requires Datadog Operator v1.34+.
 
 Configure the [Operator secret backend](#use-the-secret-backend) and set `DD_RESOURCE_SECRET_REFERENCES_ENABLED=true` (or `-resourceSecretReferencesEnabled`) on the Operator, then use `ENC[<handle>]` as an entire string value anywhere in a `DatadogGenericResource` `spec.jsonSpec`. Spaces and tabs around `ENC[...]` are allowed. Strings with other text, such as `"token ENC[<handle>]"`, and JSON object keys are left unchanged.
 
