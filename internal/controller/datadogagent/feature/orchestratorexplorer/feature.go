@@ -65,6 +65,8 @@ type orchestratorExplorerFeature struct {
 	customConfig                      *v2alpha1.CustomConfig
 	customResources                   []string
 	configConfigMapName               string
+	autoscalingInstance               bool
+	clusterAgentServiceAccountName    string
 
 	logger logr.Logger
 
@@ -72,6 +74,9 @@ type orchestratorExplorerFeature struct {
 }
 
 const NoProcessAgentMinVersion = "7.51.0-0"
+
+// autoscalingInstanceMinVersion is the first Cluster Agent release whose orchestrator check takes a namespace.
+const autoscalingInstanceMinVersion = "7.87.0-0"
 
 // ID returns the ID of the Feature
 func (f *orchestratorExplorerFeature) ID() feature.IDType {
@@ -132,6 +137,13 @@ func (f *orchestratorExplorerFeature) Configure(dda metav1.Object, ddaSpec *v2al
 			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
 			reqComp.ClusterChecksRunner.IsRequired = new(true)
 		}
+
+		// A user-provided config may not dispatch the full check, and two instances in the Cluster Agent would skip
+		// each other's resources.
+		f.autoscalingInstance = f.runInClusterChecksRunner && f.customConfig == nil &&
+			autoscaling != nil && autoscaling.Workload != nil && apiutils.BoolValue(autoscaling.Workload.Enabled) &&
+			utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName), autoscalingInstanceMinVersion, nil)
+		f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 	}
 
 	reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
@@ -187,7 +199,15 @@ func (f *orchestratorExplorerFeature) ManageDependencies(managers feature.Resour
 	// Manage RBAC permission
 	rbacName := GetOrchestratorExplorerRBACResourceName(f.owner, f.rbacSuffix)
 
-	return managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources))
+	if err := managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources)); err != nil {
+		return err
+	}
+
+	if f.autoscalingInstance {
+		autoscalingRBACName := GetOrchestratorExplorerRBACResourceName(f.owner, autoscalingRBACSuffix)
+		return managers.RBACManager().AddPolicyRules(f.owner.GetNamespace(), autoscalingRBACName, f.clusterAgentServiceAccountName, getAutoscalingInstanceRBACPolicyRules())
+	}
+	return nil
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec
