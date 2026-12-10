@@ -585,7 +585,7 @@ func nodeAgentImageOverrideSpec(imageConfig *v2alpha1.AgentImageConfig) *v2alpha
 
 func TestResolveHostProfilerImage(t *testing.T) {
 	const baseImage = "gcr.io/datadoghq/ddot-ebpf:7.86.0"
-	tagOverride := nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0"})
+	tagOverride := nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0"})
 
 	tests := []struct {
 		name        string
@@ -616,20 +616,20 @@ func TestResolveHostProfilerImage(t *testing.T) {
 		{
 			name: "other component image override is ignored",
 			spec: &v2alpha1.DatadogAgentSpec{Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-				v2alpha1.ClusterAgentComponentName:        {Image: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}},
-				v2alpha1.ClusterChecksRunnerComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.81.0"}},
+				v2alpha1.ClusterAgentComponentName:        {Image: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}},
+				v2alpha1.ClusterChecksRunnerComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.88.0"}},
 			}},
 			want: baseImage,
 		},
-		{name: "node agent tag", spec: tagOverride, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "node agent tag with jmx suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}), want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "node agent tag with jmx flag", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true}), want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "node agent tag with full suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0-full"}), want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "node agent tag with fips suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"}), want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "node agent tag with fips-jmx suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx"}), want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
+		{name: "node agent tag", spec: tagOverride, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with jmx suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with jmx flag", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with full suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-full"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with fips suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with fips-jmx suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
 		{name: "node agent name is ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent"}), want: baseImage},
-		{name: "node agent name and tag are ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"}), want: baseImage},
-		{name: "node agent name with tag is ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "gcr.io/x/testagent:7.80.0"}), want: baseImage},
+		{name: "node agent name and tag are ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"}), want: baseImage},
+		{name: "node agent name with tag is ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "gcr.io/x/testagent:7.87.0"}), want: baseImage},
 
 		// Experimental image override only.
 		{
@@ -679,7 +679,7 @@ func TestResolveHostProfilerImage(t *testing.T) {
 			name:        "experimental name only keeps node agent tag",
 			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler"}}`},
 			spec:        tagOverride,
-			want:        "gcr.io/datadoghq/host-profiler:7.80.0",
+			want:        "gcr.io/datadoghq/host-profiler:7.87.0",
 		},
 		{
 			name:        "experimental full ref wins over node agent tag",
@@ -691,18 +691,18 @@ func TestResolveHostProfilerImage(t *testing.T) {
 			name:        "experimental override for another container keeps node agent tag",
 			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"agent":{"tag":"v2"}}`},
 			spec:        tagOverride,
-			want:        "gcr.io/datadoghq/ddot-ebpf:7.80.0",
+			want:        "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
 			name:        "experimental malformed json keeps node agent tag",
 			annotations: map[string]string{experimentalImageOverrideAnnotation: `not-json`},
 			spec:        tagOverride,
-			want:        "gcr.io/datadoghq/ddot-ebpf:7.80.0",
+			want:        "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
 			name:        "experimental tag with node agent name override",
 			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
-			spec:        nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"}),
+			spec:        nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"}),
 			want:        "gcr.io/datadoghq/ddot-ebpf:v2",
 		},
 	}
@@ -716,8 +716,8 @@ func TestResolveHostProfilerImage(t *testing.T) {
 
 func TestResolveHostProfilerImageKeepsBaseVariants(t *testing.T) {
 	// FIPS is set on the base image by global.useFIPSAgent; the Node Agent tag override keeps it.
-	got := resolveHostProfilerImage(&metav1.ObjectMeta{}, nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.80.0"}), "custom.registry.io/ddot-ebpf:7.86.0-fips")
-	assert.Equal(t, "custom.registry.io/ddot-ebpf:7.80.0-fips", got)
+	got := resolveHostProfilerImage(&metav1.ObjectMeta{}, nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0"}), "custom.registry.io/ddot-ebpf:7.86.0-fips")
+	assert.Equal(t, "custom.registry.io/ddot-ebpf:7.87.0-fips", got)
 }
 
 // TestHostProfilerSeccompImageStaysAlignedThroughOverrides runs the hostprofiler feature, then the
@@ -742,38 +742,38 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 		{name: "pull policy only", imageOverride: &v2alpha1.AgentImageConfig{PullPolicy: &always}, wantImage: baseImage},
 		{name: "name only", imageOverride: &v2alpha1.AgentImageConfig{Name: "agent", PullPolicy: &always}, wantImage: baseImage},
 		{name: "name and tag", imageOverride: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "nightly", PullPolicy: &always}, wantImage: baseImage},
-		{name: "fully qualified name", imageOverride: &v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/agent:latest", Tag: "7.80.0"}, wantImage: baseImage},
-		{name: "tag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0", PullPolicy: &always}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag without pull policy", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag with jmx flag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag with jmx suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag with full suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0-full"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag with fips suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag with fips-jmx suffix and jmx flag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx", JMXEnabled: true}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "tag with fips-full suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-full"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
+		{name: "fully qualified name", imageOverride: &v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/agent:latest", Tag: "7.87.0"}, wantImage: baseImage},
+		{name: "tag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag without pull policy", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with jmx flag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with jmx suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with full suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-full"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with fips suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with fips-jmx suffix and jmx flag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx", JMXEnabled: true}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with fips-full suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-full"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
 		{
 			name:          "tag keeps fips base image variant",
 			baseImage:     "gcr.io/datadoghq/ddot-ebpf:7.86.0-fips",
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
-			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.80.0-fips",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.87.0-fips",
 		},
 		{
 			name:          "tag keeps custom registry",
 			baseImage:     "registry.local:5000/mirror/ddot-ebpf:7.86.0",
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
-			wantImage:     "registry.local:5000/mirror/ddot-ebpf:7.80.0",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "registry.local:5000/mirror/ddot-ebpf:7.87.0",
 		},
 		{
 			name:           "tag with logging seccomp",
-			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
+			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
 			loggingSeccomp: true,
-			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.80.0",
+			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
 			name:           "tag with seccomp disabled",
-			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.80.0", PullPolicy: &always},
+			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always},
 			seccompEnabled: ptr.To(false),
-			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.80.0",
+			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
 			name:        "experimental tag only",
@@ -783,32 +783,32 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 		{
 			name:          "experimental tag wins over node agent tag",
 			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0", PullPolicy: &always},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always},
 			wantImage:     "gcr.io/datadoghq/ddot-ebpf:v2",
 		},
 		{
 			name:          "experimental name only keeps node agent tag",
 			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler"}}`},
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
-			wantImage:     "gcr.io/datadoghq/host-profiler:7.80.0",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/host-profiler:7.87.0",
 		},
 		{
 			name:          "experimental full ref wins over node agent tag",
 			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`},
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
 			wantImage:     "gcr.io/x/host-profiler:v2",
 		},
 		{
 			name:          "experimental override for another container keeps node agent tag",
 			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"agent":{"tag":"v2"}}`},
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
-			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.80.0",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
 			name:          "experimental malformed json keeps node agent tag",
 			annotations:   map[string]string{experimentalImageOverrideAnnotation: `not-json`},
-			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
-			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.80.0",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
 			name:          "experimental name and tag with node agent name override",
@@ -820,7 +820,7 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 		{
 			name:           "experimental tag with node agent tag and logging seccomp",
 			annotations:    map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
-			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.80.0"},
+			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
 			loggingSeccomp: true,
 			wantImage:      "gcr.io/datadoghq/ddot-ebpf:v2",
 		},

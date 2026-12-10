@@ -1485,11 +1485,11 @@ func Test_hostProfilerImageTags(t *testing.T) {
 		return testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).WithHostProfilerEnabled(true)
 	}
 	seccompDisabled := builder().
-		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).
+		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).
 		Build()
 	seccompDisabled.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{Enabled: ptr.To(false)}
 	loggingSeccomp := builder().
-		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).
+		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).
 		Build()
 	loggingSeccomp.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{LoggingEnabled: ptr.To(true)}
 
@@ -1498,78 +1498,78 @@ func Test_hostProfilerImageTags(t *testing.T) {
 			builder().Build(),
 			want{agent: defaultAgent, hostProfiler: defaultEBPF}),
 		hostProfilerCase("tag",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("tag and jmx flag",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true})).Build(),
-			want{agent: reg("agent:7.80.0-jmx"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true})).Build(),
+			want{agent: reg("agent:7.87.0-jmx"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("tag with jmx suffix",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"})).Build(),
-			want{agent: reg("agent:7.80.0-jmx"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"})).Build(),
+			want{agent: reg("agent:7.87.0-jmx"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("tag with full suffix",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-full"})).Build(),
-			want{agent: reg("agent:7.80.0-full"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-full"})).Build(),
+			want{agent: reg("agent:7.87.0-full"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("tag with fips suffix",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"})).Build(),
-			want{agent: reg("agent:7.80.0-fips"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"})).Build(),
+			want{agent: reg("agent:7.87.0-fips"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("tag with fips-jmx suffix",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx"})).Build(),
-			want{agent: reg("agent:7.80.0-fips-jmx"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx"})).Build(),
+			want{agent: reg("agent:7.87.0-fips-jmx"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("name",
 			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent"})).Build(),
 			want{agent: reg("testagent:" + images.AgentLatestVersion), hostProfiler: defaultEBPF}),
 		hostProfilerCase("name and tag",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"})).Build(),
-			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"})).Build(),
+			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF}),
 		hostProfilerCase("name with tag",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent:7.80.0"})).Build(),
-			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent:7.87.0"})).Build(),
+			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF}),
 		hostProfilerCase("fully qualified name and tag",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/testagent:7.80.0", Tag: "7.81.0"})).Build(),
-			want{agent: "gcr.io/datacat/testagent:7.80.0", hostProfiler: defaultEBPF}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/testagent:7.87.0", Tag: "7.88.0"})).Build(),
+			want{agent: "gcr.io/datacat/testagent:7.87.0", hostProfiler: defaultEBPF}),
 		hostProfilerCase("tag and pull policy",
-			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0", PullPolicy: &always})).Build(),
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0"), pullPolicy: corev1.PullAlways}),
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0"), pullPolicy: corev1.PullAlways}),
 		hostProfilerCase("name and pull policy",
 			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", PullPolicy: &always})).Build(),
 			want{agent: reg("testagent:" + images.AgentLatestVersion), hostProfiler: defaultEBPF, pullPolicy: corev1.PullAlways}),
 		hostProfilerCase("global registry and tag",
 			builder().WithRegistry("custom.registry.io").
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
-			want{agent: "custom.registry.io/agent:7.80.0", hostProfiler: "custom.registry.io/ddot-ebpf:7.80.0"}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: "custom.registry.io/agent:7.87.0", hostProfiler: "custom.registry.io/ddot-ebpf:7.87.0"}),
 		hostProfilerCase("global registry with port and tag",
 			builder().WithRegistry("registry.local:5000/mirror").
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"})).Build(),
-			want{agent: "registry.local:5000/mirror/agent:7.80.0-jmx", hostProfiler: "registry.local:5000/mirror/ddot-ebpf:7.80.0"}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"})).Build(),
+			want{agent: "registry.local:5000/mirror/agent:7.87.0-jmx", hostProfiler: "registry.local:5000/mirror/ddot-ebpf:7.87.0"}),
 		hostProfilerCase("experimental host-profiler tag wins over node agent tag",
 			builder().
 				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"tag":"7.90.0"}}`}).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.90.0")}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.90.0")}),
 		hostProfilerCase("experimental host-profiler name keeps node agent tag",
 			builder().
 				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"name":"host-profiler-custom"}}`}).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("host-profiler-custom:7.80.0")}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("host-profiler-custom:7.87.0")}),
 		hostProfilerCase("experimental agent override keeps node agent tag on host-profiler",
 			builder().
 				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"agent":{"tag":"7.90.0"}}`}).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
-			want{agent: reg("agent:7.90.0"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.90.0"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("seccomp disabled and tag",
 			seccompDisabled,
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0"), seccompDisabled: true}),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0"), seccompDisabled: true}),
 		hostProfilerCase("logging seccomp and tag",
 			loggingSeccomp,
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0")}),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
 		hostProfilerCase("otel collector and tag sync both sidecars",
 			builder().WithOTelCollectorEnabled(true).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0"})).Build(),
-			want{agent: reg("agent:7.80.0"), hostProfiler: reg("ddot-ebpf:7.80.0"), otel: reg("ddot-collector:7.80.0")}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0"), otel: reg("ddot-collector:7.87.0")}),
 		hostProfilerCase("otel collector and name override leave both sidecars",
 			builder().WithOTelCollectorEnabled(true).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"})).Build(),
-			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF, otel: reg("ddot-collector:" + images.DdotCollectorLatestVersion)}),
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"})).Build(),
+			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF, otel: reg("ddot-collector:" + images.DdotCollectorLatestVersion)}),
 	}
 
 	runTestCases(t, tests, runDDAReconcilerTest)

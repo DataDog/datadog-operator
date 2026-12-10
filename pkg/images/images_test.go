@@ -900,40 +900,40 @@ func TestOverrideImageVersion(t *testing.T) {
 
 		// A Name targets the Agent image: the whole override is ignored, tag included.
 		{name: "name only", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "agent"}, want: ebpf},
-		{name: "name and tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "7.80.0"}, want: ebpf},
-		{name: "name with tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "agent:7.80.0"}, want: ebpf},
-		{name: "fully qualified name", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/agent:7.80.0", Tag: "7.81.0"}, want: ebpf},
-		{name: "registry with port in name", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "registry.local:5000/agent", Tag: "7.80.0"}, want: ebpf},
+		{name: "name and tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "7.87.0"}, want: ebpf},
+		{name: "name with tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "agent:7.87.0"}, want: ebpf},
+		{name: "fully qualified name", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/agent:7.87.0", Tag: "7.88.0"}, want: ebpf},
+		{name: "registry with port in name", current: ebpf, override: &v2alpha1.AgentImageConfig{Name: "registry.local:5000/agent", Tag: "7.87.0"}, want: ebpf},
 
 		// Tag-only overrides: only the version is applied.
-		{name: "plain tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
+		{name: "plain tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
 		{name: "non-semver tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "nightly-main-abc123"}, want: "gcr.io/datadoghq/ddot-ebpf:nightly-main-abc123"},
-		{name: "rc tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-rc.1"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0-rc.1"},
+		{name: "rc tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-rc.1"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0-rc.1"},
 		{name: "same tag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.86.0"}, want: ebpf},
-		{name: "pull policy kept out of the image", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0", PullPolicy: new(corev1.PullAlways)}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
+		{name: "pull policy kept out of the image", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: new(corev1.PullAlways)}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
 
 		// Variant suffixes and JMXEnabled in the override are ignored.
-		{name: "jmx suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "jmx flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "jmx suffix and flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "full suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-full"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "fips suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "fips-jmx suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "fips-full suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-full"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "fips suffix and jmx flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
-		{name: "servercore suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-servercore"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0"},
+		{name: "jmx suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "jmx flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "jmx suffix and flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "full suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-full"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "fips suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "fips-jmx suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "fips-full suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-full"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "fips suffix and jmx flag", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips", JMXEnabled: true}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "servercore suffix", current: ebpf, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-servercore"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
 
 		// The current image keeps its own variants (e.g. FIPS set by global.useFIPSAgent).
-		{name: "current fips kept on plain tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0-fips"},
-		{name: "current fips kept on fips tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0-fips"},
-		{name: "current fips kept on jmx tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.80.0-fips"},
-		{name: "current fips kept on name override", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "7.80.0"}, want: ebpfFIPS},
+		{name: "current fips kept on plain tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0-fips"},
+		{name: "current fips kept on fips tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0-fips"},
+		{name: "current fips kept on jmx tag", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0-fips"},
+		{name: "current fips kept on name override", current: ebpfFIPS, override: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "7.87.0"}, want: ebpfFIPS},
 
 		// Registry and name of the current image are kept.
-		{name: "custom registry", current: "custom.registry.io/ddot-ebpf:7.86.0", override: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, want: "custom.registry.io/ddot-ebpf:7.80.0"},
-		{name: "registry with port", current: "registry.local:5000/ddot-ebpf:7.86.0", override: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, want: "registry.local:5000/ddot-ebpf:7.80.0"},
-		{name: "nested registry path", current: "registry.local/team/mirror/ddot-ebpf:7.86.0", override: &v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}, want: "registry.local/team/mirror/ddot-ebpf:7.80.0"},
-		{name: "custom image name", current: "gcr.io/datadoghq/host-profiler:v1", override: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}, want: "gcr.io/datadoghq/host-profiler:7.80.0"},
+		{name: "custom registry", current: "custom.registry.io/ddot-ebpf:7.86.0", override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, want: "custom.registry.io/ddot-ebpf:7.87.0"},
+		{name: "registry with port", current: "registry.local:5000/ddot-ebpf:7.86.0", override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, want: "registry.local:5000/ddot-ebpf:7.87.0"},
+		{name: "nested registry path", current: "registry.local/team/mirror/ddot-ebpf:7.86.0", override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}, want: "registry.local/team/mirror/ddot-ebpf:7.87.0"},
+		{name: "custom image name", current: "gcr.io/datadoghq/host-profiler:v1", override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, want: "gcr.io/datadoghq/host-profiler:7.87.0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -943,7 +943,7 @@ func TestOverrideImageVersion(t *testing.T) {
 }
 
 func TestOverrideImageVersionDoesNotMutateOverride(t *testing.T) {
-	override := &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx", JMXEnabled: true}
+	override := &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx", JMXEnabled: true}
 	_ = OverrideImageVersion("gcr.io/datadoghq/ddot-ebpf:7.86.0", override)
-	assert.Equal(t, &v2alpha1.AgentImageConfig{Tag: "7.80.0-fips-jmx", JMXEnabled: true}, override)
+	assert.Equal(t, &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx", JMXEnabled: true}, override)
 }
