@@ -30,7 +30,7 @@ const (
 	// Add "-0" so that pre-release versions are considered sufficient. https://github.com/Masterminds/semver#working-with-prerelease-versions
 	DDOTFIPSMinimumVersion = "7.78.0-0"
 	// CSILatestImageVersion corresponds to the latest stable Datadog CSIDriver release
-	CSILatestImageVersion = "1.4.0"
+	CSILatestImageVersion = "1.6.6"
 	// DefaultRegistrarImageVersion corresponds to the default CSI registrar image used
 	// renovate: datasource=github-releases depName=kubernetes-csi/node-driver-registrar
 	DefaultRegistrarImageVersion = "v2.18.1"
