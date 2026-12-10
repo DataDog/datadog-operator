@@ -194,7 +194,7 @@ func (opts *options) Parse() {
 	flag.DurationVar(&opts.secretRefreshInterval, "secretRefreshInterval", 0, "Interval for refreshing secrets from secret backend")
 	flag.BoolVar(&opts.resourceSecretReferencesEnabled, "resourceSecretReferencesEnabled", false, "Resolve ENC[] secret references in resources such as DatadogGenericResource with the secret backend")
 	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets any resource can reference, in addition to its own namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
-	flag.DurationVar(&opts.secretCacheTTL, "secretCacheTTL", defaultSecretCacheTTL, "How long resolved secret references are kept in memory, for example 5m (0 disables the cache)")
+	flag.DurationVar(&opts.secretCacheTTL, "secretCacheTTL", defaultSecretCacheTTL, "How long resolved secret references are reused from memory, for example 5m (0 or less disables the cache)")
 	flag.BoolVar(&opts.supportCilium, "supportCilium", false, "Support usage of Cilium network policies.")
 	flag.BoolVar(&opts.datadogAgentEnabled, "datadogAgentEnabled", true, "Enable the DatadogAgent controller")
 	flag.BoolVar(&opts.datadogMonitorEnabled, "datadogMonitorEnabled", false, "Enable the DatadogMonitor controller")

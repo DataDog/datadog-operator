@@ -17,7 +17,7 @@ type cachedDecryptor struct {
 	ttl   time.Duration
 	now   func() time.Time
 
-	// fetchMu serializes backend runs so concurrent misses for a handle run it once.
+	// fetchMu allows one backend run at a time, so concurrent misses for the same handle reuse its result.
 	fetchMu sync.Mutex
 
 	mu      sync.Mutex
