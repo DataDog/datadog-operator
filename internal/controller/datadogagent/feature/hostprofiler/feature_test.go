@@ -88,6 +88,24 @@ func Test_hostProfilerFeature_Configure(t *testing.T) {
 			Agent: testExpectedAgentWithSeccompImage(apicommon.HostProfiler, defaultVolumeMounts, wantIpcSocketEnvVars, "gcr.io/datadoghq/ddot-ebpf:7.87.0"),
 		},
 		{
+			Name: "host profiler enabled with a node agent tag below the ddot-ebpf minimum version",
+			DDA: withNodeAgentVersion(testutils.NewDatadogAgentBuilder().
+				WithHostProfilerEnabled(true).
+				Build(), "7.85.0"),
+			WantConfigure: false,
+		},
+		{
+			Name: "host profiler enabled with a node agent name override and an old tag",
+			DDA: func() *v2alpha1.DatadogAgent {
+				dda := testutils.NewDatadogAgentBuilder().WithHostProfilerEnabled(true).Build()
+				dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.NodeAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"}},
+				}
+				return dda
+			}(),
+			WantConfigure: true,
+		},
+		{
 			Name: "host profiler enabled via spec",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithHostProfilerEnabled(true).
@@ -930,6 +948,162 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 			assert.Contains(t, command, common.SeccompRootVolumePath+"/"+wantProfile)
 		})
 	}
+}
+
+func TestHostProfilerMinimumVersion(t *testing.T) {
+	tagOverride := func(imageConfig v2alpha1.AgentImageConfig) map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride {
+		return map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+			v2alpha1.NodeAgentComponentName: {Image: &imageConfig},
+		}
+	}
+	experimentalOverride := func(config string) map[string]string {
+		return map[string]string{experimentalImageOverrideAnnotation: config}
+	}
+
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		override    map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride
+		wantVersion string
+		wantOK      bool
+	}{
+		// Bundled image.
+		{name: "no override", wantVersion: images.AgentLatestVersion, wantOK: true},
+
+		// Tag-only Node Agent overrides at or above the minimum.
+		{name: "minimum version", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.86.0"}), wantVersion: "7.86.0", wantOK: true},
+		{name: "minimum version rc", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.86.0-rc.1"}), wantVersion: "7.86.0-rc.1", wantOK: true},
+		{name: "patch above minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.86.1"}), wantVersion: "7.86.1", wantOK: true},
+		{name: "minor above minimum with jmx suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}), wantVersion: "7.87.0", wantOK: true},
+		{name: "minor above minimum with fips suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}), wantVersion: "7.87.0", wantOK: true},
+		{name: "major above minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "8.0.0"}), wantVersion: "8.0.0", wantOK: true},
+
+		// Tag-only Node Agent overrides below the minimum.
+		{name: "patch below minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.85.9"}), wantVersion: "7.85.9", wantOK: false},
+		{name: "rc below minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.85.0-rc.1"}), wantVersion: "7.85.0-rc.1", wantOK: false},
+		{name: "older minor", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with jmx suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with jmx flag", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with full suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0-full"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with fips suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older major", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "6.53.0"}), wantVersion: "6.53.0", wantOK: false},
+
+		// Non-semver tags are accepted.
+		{name: "nightly tag", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "nightly-main-abc123"}), wantVersion: "nightly-main-abc123", wantOK: true},
+		{name: "latest tag", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "latest"}), wantVersion: "latest", wantOK: true},
+
+		// Name overrides do not apply to the host-profiler image, so they are not rejected whatever their tag.
+		{name: "name only", override: tagOverride(v2alpha1.AgentImageConfig{Name: "testagent"}), wantVersion: images.AgentLatestVersion, wantOK: true},
+		{name: "name and old tag", override: tagOverride(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"}), wantVersion: "7.80.0", wantOK: true},
+		{name: "name with old tag", override: tagOverride(v2alpha1.AgentImageConfig{Name: "gcr.io/x/agent:7.80.0"}), wantVersion: "7.80.0", wantOK: true},
+
+		// Other components' overrides are ignored.
+		{
+			name: "old cluster agent tag",
+			override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}},
+			},
+			wantVersion: images.AgentLatestVersion,
+			wantOK:      true,
+		},
+
+		// The experimental image override is not considered: only the Node Agent image override is checked.
+		{
+			name:        "experimental host-profiler tag does not bypass old node agent tag",
+			annotations: experimentalOverride(`{"host-profiler":{"tag":"7.86.0"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental host-profiler old tag is not rejected",
+			annotations: experimentalOverride(`{"host-profiler":{"tag":"7.80.0"}}`),
+			wantVersion: images.AgentLatestVersion,
+			wantOK:      true,
+		},
+		{
+			name:        "experimental host-profiler full ref does not bypass old node agent tag",
+			annotations: experimentalOverride(`{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental host-profiler name only with old node agent tag",
+			annotations: experimentalOverride(`{"host-profiler":{"name":"host-profiler"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental agent tag does not change the checked version",
+			annotations: experimentalOverride(`{"agent":{"tag":"7.90.0"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental malformed json with old node agent tag",
+			annotations: experimentalOverride(`not-json`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := testutils.NewDatadogAgentBuilder().
+				WithName("datadog-agent").
+				WithAnnotations(tt.annotations).
+				WithHostProfilerEnabled(true).
+				Build()
+			dda.Spec.Override = tt.override
+
+			imageOverride := common.AgentImageConfigForComponentSpec(&dda.Spec, v2alpha1.NodeAgentComponentName)
+			agentVersion := common.GetComponentVersionFromSpec(&dda.Spec, v2alpha1.NodeAgentComponentName)
+			assert.Equal(t, tt.wantVersion, agentVersion)
+			assert.Equal(t, !tt.wantOK, hostProfilerRequiresNewerAgent(imageOverride, agentVersion))
+
+			hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
+			reqComp := hostProfilerFeat.Configure(dda, &dda.Spec, nil)
+			assert.Equal(t, tt.wantOK, reqComp.IsConfigured(), "Configure should drop the feature when the Agent version is unsupported")
+			assert.Equal(t, !tt.wantOK, hostProfilerFeat.incompatibleImage)
+
+			manager := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{
+						{Name: string(apicommon.CoreAgentContainerName), Image: images.GetLatestAgentImage()},
+						{Name: string(apicommon.HostProfiler), Image: images.GetLatestHostProfilerImage()},
+					},
+				},
+			})
+			manageErr := hostProfilerFeat.ManageNodeAgent(manager)
+			depsErr := hostProfilerFeat.ManageDependencies(nil)
+			if tt.wantOK {
+				assert.NoError(t, manageErr)
+				assert.True(t, manager.PodTemplateSpec().Spec.HostPID)
+			} else {
+				assert.ErrorIs(t, manageErr, errIncompatibleImage)
+				assert.ErrorIs(t, depsErr, errIncompatibleImage)
+				assert.False(t, manager.PodTemplateSpec().Spec.HostPID, "ManageNodeAgent must not mutate the pod when the image is incompatible")
+				assert.Empty(t, manager.PodTemplateSpec().Spec.InitContainers)
+			}
+		})
+	}
+}
+
+func TestHostProfilerMinimumVersionIgnoredWhenDisabled(t *testing.T) {
+	dda := testutils.NewDatadogAgentBuilder().WithHostProfilerEnabled(false).Build()
+	dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+		v2alpha1.NodeAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}},
+	}
+
+	hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
+	reqComp := hostProfilerFeat.Configure(dda, &dda.Spec, nil)
+	assert.False(t, reqComp.IsConfigured())
+	assert.False(t, hostProfilerFeat.incompatibleImage)
+	assert.NoError(t, hostProfilerFeat.ManageDependencies(nil))
 }
 
 func TestDefaultCapabilities(t *testing.T) {

@@ -1570,10 +1570,66 @@ func Test_hostProfilerImageTags(t *testing.T) {
 			builder().WithOTelCollectorEnabled(true).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"})).Build(),
 			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF, otel: reg("ddot-collector:" + images.DdotCollectorLatestVersion)}),
+		// ddot-ebpf is only published from 7.86.0: older tag-only overrides drop the host-profiler.
+		{
+			name: "tag below minimum version drops host-profiler",
+			dda:  builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.85.0"})).Build(),
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertNoHostProfiler(t, c, resourcesNamespace, dsName, reg("agent:7.85.0"))
+			},
+		},
+		{
+			name: "tag with suffix below minimum version drops host-profiler",
+			dda:  builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"})).Build(),
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertNoHostProfiler(t, c, resourcesNamespace, dsName, reg("agent:7.80.0-jmx"))
+			},
+		},
+		hostProfilerCase("rc tag at minimum version",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.86.0-rc.1"})).Build(),
+			want{agent: reg("agent:7.86.0-rc.1"), hostProfiler: reg("ddot-ebpf:7.86.0-rc.1")}),
+		hostProfilerCase("non-semver tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "nightly-main-abc123"})).Build(),
+			want{agent: reg("agent:nightly-main-abc123"), hostProfiler: reg("ddot-ebpf:nightly-main-abc123")}),
+		hostProfilerCase("name and tag below minimum version keep host-profiler",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"})).Build(),
+			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF}),
+		{
+			name: "experimental host-profiler tag does not bypass the minimum version",
+			dda: builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"tag":"7.86.0"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.85.0"})).Build(),
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertNoHostProfiler(t, c, resourcesNamespace, dsName, reg("agent:7.85.0"))
+			},
+		},
 	}
 
 	runTestCases(t, tests, runDDAReconcilerTest)
 	runTestCases(t, tests, runFullReconcilerTest)
+}
+
+// assertNoHostProfiler checks that the node Agent DaemonSet was reconciled without the host-profiler.
+func assertNoHostProfiler(t *testing.T, c client.Client, namespace, dsName, wantAgent string) {
+	t.Helper()
+
+	ds := &appsv1.DaemonSet{}
+	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: namespace, Name: dsName}, ds))
+	podSpec := ds.Spec.Template.Spec
+
+	for _, container := range podSpec.Containers {
+		assert.NotEqual(t, string(apicommon.HostProfiler), container.Name, "host-profiler container should not be present")
+		if container.Name == string(apicommon.CoreAgentContainerName) {
+			assert.Equal(t, wantAgent, container.Image, "agent image")
+		}
+	}
+	for _, container := range podSpec.InitContainers {
+		assert.NotEqual(t, string(apicommon.HostProfilerSeccompSetupContainerName), container.Name, "seccomp setup init container should not be present")
+	}
+	assert.False(t, podSpec.HostPID, "host PID should not be enabled without the host-profiler")
 }
 
 // assertHostProfilerImages checks the host-profiler container image and that the seccomp setup init

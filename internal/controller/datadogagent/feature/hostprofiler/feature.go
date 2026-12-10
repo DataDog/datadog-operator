@@ -16,9 +16,19 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/pkg/images"
+	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
-var errHostPIDDisabledManually = errors.New("host PID is required for host profiler")
+const (
+	// hostProfilerMinVersion is the first version at which the ddot-ebpf image is published.
+	hostProfilerMinVersion           = "7.86.0-0"
+	hostProfilerMinVersionForDisplay = "7.86.0"
+)
+
+var (
+	errHostPIDDisabledManually = errors.New("host PID is required for host profiler")
+	errIncompatibleImage       = errors.New("incompatible Host Profiler image")
+)
 
 // SELinux type applied to the host-profiler container unless overridden.
 const defaultSELinuxType = "spc_t"
@@ -56,6 +66,7 @@ type hostProfilerFeature struct {
 	loggingSeccomp          bool
 	selinuxType             string
 	hostProfilerRoot        bool
+	incompatibleImage       bool
 
 	logger logr.Logger
 }
@@ -111,6 +122,17 @@ func (o *hostProfilerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 		return feature.RequiredComponents{}
 	}
 
+	imageOverride := common.AgentImageConfigForComponentSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
+	agentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
+	if hostProfilerRequiresNewerAgent(imageOverride, agentVersion) {
+		o.incompatibleImage = true
+		o.logger.Error(errIncompatibleImage,
+			fmt.Sprintf("Host Profiler requires Agent version %s or higher: the ddot-ebpf image is not published for older versions. Update spec.override.nodeAgent.image.tag to %s+",
+				hostProfilerMinVersionForDisplay, hostProfilerMinVersionForDisplay),
+			"current_version", agentVersion)
+		return feature.RequiredComponents{}
+	}
+
 	// Seccomp profile is enabled by default.
 	o.seccompEnabled = true
 	if seccompConfig != nil && seccompConfig.Enabled != nil {
@@ -160,6 +182,9 @@ func (o *hostProfilerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 }
 
 func (o *hostProfilerFeature) ManageDependencies(managers feature.ResourceManagers) error {
+	if o.incompatibleImage {
+		return errIncompatibleImage
+	}
 	if o.hostPIDDisabledManually {
 		return errHostPIDDisabledManually
 	}
@@ -171,6 +196,9 @@ func (o *hostProfilerFeature) ManageClusterAgent(managers feature.PodTemplateMan
 }
 
 func (o *hostProfilerFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
+	if o.incompatibleImage {
+		return errIncompatibleImage
+	}
 	if o.hostPIDDisabledManually {
 		return errHostPIDDisabledManually
 	}
@@ -310,4 +338,13 @@ func resolveHostProfilerImage(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentS
 		return image
 	}
 	return hostProfilerImage
+}
+
+// hostProfilerRequiresNewerAgent reports whether the Node Agent image selects an Agent version below
+// hostProfilerMinVersion without a Name override. The host-profiler image follows the version of a
+// tag-only Node Agent image override, and ddot-ebpf is not published below hostProfilerMinVersion.
+// Name overrides (which don't apply to the host-profiler) and non-semver versions are not rejected.
+func hostProfilerRequiresNewerAgent(imageOverride *v2alpha1.AgentImageConfig, agentVersion string) bool {
+	return (imageOverride == nil || imageOverride.Name == "") &&
+		!utils.IsAboveMinVersion(agentVersion, hostProfilerMinVersion, new(true))
 }
