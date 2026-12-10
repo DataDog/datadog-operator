@@ -422,3 +422,50 @@ func TestSecretsForceSyncResolutionFailure(t *testing.T) {
 	assert.True(t, env.get(t).Status.LastForceSyncTime.After(stale.Time))
 	env.assertNoSecretValue(t)
 }
+
+// rotatingDecryptor returns value for every reference and counts backend runs.
+type rotatingDecryptor struct {
+	value string
+	runs  int
+}
+
+func (d *rotatingDecryptor) Decrypt(refs []string) (map[string]string, error) {
+	d.runs++
+	out := make(map[string]string, len(refs))
+	for _, ref := range refs {
+		out[ref] = d.value
+	}
+	return out, nil
+}
+
+func TestSecretsRotationWithCache(t *testing.T) {
+	const ttl = time.Second
+	env := newSecretsTestEnv(t, specWithRef)
+	backend := &rotatingDecryptor{value: "DUMMYSECRETV1"}
+	env.r.secretResolver = resolver.New(secrets.NewCachedDecryptor(backend, ttl), nil, resolver.Access{})
+
+	forceSync := func() {
+		t.Helper()
+		obj := env.get(t)
+		stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod).Truncate(time.Second))
+		obj.Status.LastForceSyncTime = &stale
+		require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+		env.reconcile(t)
+	}
+
+	env.reconcile(t)
+	assert.Equal(t, 1, mockCreateCalls)
+	assert.JSONEq(t, `{"key": "DUMMYSECRETV1"}`, mockLastJSONSpec)
+
+	backend.value = "DUMMYSECRETV2"
+	forceSync()
+	assert.Equal(t, 1, mockUpdateCalls)
+	assert.JSONEq(t, `{"key": "DUMMYSECRETV1"}`, mockLastJSONSpec, "a force sync within the TTL sends the cached value")
+	assert.Equal(t, 1, backend.runs)
+
+	time.Sleep(ttl + 200*time.Millisecond)
+	forceSync()
+	assert.Equal(t, 2, mockUpdateCalls)
+	assert.JSONEq(t, `{"key": "DUMMYSECRETV2"}`, mockLastJSONSpec, "the first force sync after the TTL sends the new value")
+	assert.Equal(t, 2, backend.runs)
+}

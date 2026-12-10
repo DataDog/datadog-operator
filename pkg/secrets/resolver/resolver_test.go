@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -358,4 +359,22 @@ func TestResolveJSONInvalidConfigWithoutBackend(t *testing.T) {
 	_, err := r.ResolveJSON("ns", `{"v":"ENC[prod/password]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
 	assert.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
+}
+
+func TestResolveJSONCachedHandleStillChecksAccess(t *testing.T) {
+	b := &fakeBackend{}
+	r := New(secrets.NewCachedDecryptor(b, time.Minute), nil, Access{Namespaced: true})
+	spec := `{"key": "ENC[ns/client;tls.key]"}`
+
+	res, err := r.ResolveJSON("ns", spec)
+	require.NoError(t, err)
+	assert.Equal(t, []string{dummyKey}, res.Values)
+
+	_, err = r.ResolveJSON("other", spec)
+	require.ErrorIs(t, err, ErrDenied, "a cached value is not served to a namespace without access")
+
+	res, err = r.ResolveJSON("ns", spec)
+	require.NoError(t, err)
+	assert.Equal(t, []string{dummyKey}, res.Values)
+	assert.Len(t, b.runs, 1, "the second allowed resolution reads the cache")
 }
