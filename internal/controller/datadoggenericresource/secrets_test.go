@@ -438,34 +438,24 @@ func (d *rotatingDecryptor) Decrypt(refs []string) (map[string]string, error) {
 	return out, nil
 }
 
-func TestSecretsRotationWithCache(t *testing.T) {
-	const ttl = time.Second
+// Expiry is covered with a fake clock in pkg/secrets.
+func TestSecretsForceSyncWithinCacheTTL(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
 	backend := &rotatingDecryptor{value: "DUMMYSECRETV1"}
-	env.r.secretResolver = resolver.New(secrets.NewCachedDecryptor(backend, ttl), nil, resolver.Access{})
-
-	forceSync := func() {
-		t.Helper()
-		obj := env.get(t)
-		stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod).Truncate(time.Second))
-		obj.Status.LastForceSyncTime = &stale
-		require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
-		env.reconcile(t)
-	}
+	env.r.secretResolver = resolver.New(secrets.NewCachedDecryptor(backend, time.Hour), nil, resolver.Access{})
 
 	env.reconcile(t)
 	assert.Equal(t, 1, mockCreateCalls)
 	assert.JSONEq(t, `{"key": "DUMMYSECRETV1"}`, mockLastJSONSpec)
 
 	backend.value = "DUMMYSECRETV2"
-	forceSync()
+	obj := env.get(t)
+	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod).Truncate(time.Second))
+	obj.Status.LastForceSyncTime = &stale
+	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	env.reconcile(t)
+
 	assert.Equal(t, 1, mockUpdateCalls)
 	assert.JSONEq(t, `{"key": "DUMMYSECRETV1"}`, mockLastJSONSpec, "a force sync within the TTL sends the cached value")
 	assert.Equal(t, 1, backend.runs)
-
-	time.Sleep(ttl + 200*time.Millisecond)
-	forceSync()
-	assert.Equal(t, 2, mockUpdateCalls)
-	assert.JSONEq(t, `{"key": "DUMMYSECRETV2"}`, mockLastJSONSpec, "the first force sync after the TTL sends the new value")
-	assert.Equal(t, 2, backend.runs)
 }

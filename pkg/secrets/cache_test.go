@@ -16,16 +16,19 @@ import (
 )
 
 // countingDecryptor returns values[k] for each key and records every call.
+// With block set, each call signals entered and waits until block is closed.
 type countingDecryptor struct {
-	mu     sync.Mutex
-	values map[string]string
-	err    error
-	calls  [][]string
-	block  chan struct{}
+	mu      sync.Mutex
+	values  map[string]string
+	err     error
+	calls   [][]string
+	entered chan struct{}
+	block   chan struct{}
 }
 
 func (d *countingDecryptor) Decrypt(encrypted []string) (map[string]string, error) {
 	if d.block != nil {
+		d.entered <- struct{}{}
 		<-d.block
 	}
 	d.mu.Lock()
@@ -54,9 +57,9 @@ type fakeClock struct{ t time.Time }
 func (c *fakeClock) now() time.Time          { return c.t }
 func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
-func newTestCache(inner Decryptor, ttl time.Duration) (*CachedDecryptor, *fakeClock) {
+func newTestCache(inner Decryptor, ttl time.Duration) (*cachedDecryptor, *fakeClock) {
 	clock := &fakeClock{t: time.Unix(0, 0)}
-	c := NewCachedDecryptor(inner, ttl).(*CachedDecryptor)
+	c := NewCachedDecryptor(inner, ttl).(*cachedDecryptor)
 	c.now = clock.now
 	return c, clock
 }
@@ -152,19 +155,28 @@ func TestCachedDecryptorDoesNotCacheMissingOrEmptyValues(t *testing.T) {
 }
 
 func TestCachedDecryptorCoalescesConcurrentMisses(t *testing.T) {
-	inner := &countingDecryptor{values: map[string]string{"ENC[a]": "1"}, block: make(chan struct{})}
+	inner := &countingDecryptor{
+		values:  map[string]string{"ENC[a]": "1"},
+		entered: make(chan struct{}, 10),
+		block:   make(chan struct{}),
+	}
 	c, _ := newTestCache(inner, time.Minute)
 
 	const callers = 10
 	var wg sync.WaitGroup
 	results := make([]map[string]string, callers)
-	for i := range callers {
-		wg.Go(func() {
-			out, err := c.Decrypt([]string{"ENC[a]"})
-			assert.NoError(t, err)
-			results[i] = out
-		})
+	call := func(i int) {
+		out, err := c.Decrypt([]string{"ENC[a]"})
+		assert.NoError(t, err)
+		results[i] = out
 	}
+	wg.Go(func() { call(0) })
+	<-inner.entered
+	for i := 1; i < callers; i++ {
+		wg.Go(func() { call(i) })
+	}
+	// Give the other callers time to miss and wait for the backend run in progress.
+	time.Sleep(50 * time.Millisecond)
 	close(inner.block)
 	wg.Wait()
 
@@ -175,8 +187,8 @@ func TestCachedDecryptorCoalescesConcurrentMisses(t *testing.T) {
 }
 
 func TestCachedDecryptorIsConfigured(t *testing.T) {
-	c := NewCachedDecryptor(&SecretBackend{}, time.Minute).(*CachedDecryptor)
+	c := NewCachedDecryptor(&SecretBackend{}, time.Minute).(*cachedDecryptor)
 	assert.False(t, c.IsConfigured())
-	c = NewCachedDecryptor(&SecretBackend{cmd: "/bin/true"}, time.Minute).(*CachedDecryptor)
+	c = NewCachedDecryptor(&SecretBackend{cmd: "/bin/true"}, time.Minute).(*cachedDecryptor)
 	assert.True(t, c.IsConfigured())
 }

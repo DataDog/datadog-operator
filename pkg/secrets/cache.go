@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// CachedDecryptor keeps values returned by a Decryptor in memory for a fixed TTL.
-// Failures and empty values aren't cached, and errors from the inner Decryptor are returned unchanged.
-type CachedDecryptor struct {
+// cachedDecryptor reuses values returned by a Decryptor for a fixed TTL.
+type cachedDecryptor struct {
 	inner Decryptor
 	ttl   time.Duration
 	now   func() time.Time
@@ -21,9 +20,8 @@ type CachedDecryptor struct {
 	// fetchMu serializes backend runs so concurrent misses for a handle run it once.
 	fetchMu sync.Mutex
 
-	mu        sync.Mutex
-	entries   map[string]cacheEntry
-	lastSweep time.Time
+	mu      sync.Mutex
+	entries map[string]cacheEntry
 }
 
 type cacheEntry struct {
@@ -31,16 +29,16 @@ type cacheEntry struct {
 	expires time.Time
 }
 
-// NewCachedDecryptor wraps inner with a cache. A ttl of 0 or less returns inner unchanged.
+// NewCachedDecryptor wraps inner with an in-memory cache. Failures and empty values aren't cached, and a ttl of 0 or less returns inner unchanged.
 func NewCachedDecryptor(inner Decryptor, ttl time.Duration) Decryptor {
 	if ttl <= 0 {
 		return inner
 	}
-	return &CachedDecryptor{inner: inner, ttl: ttl, now: time.Now, entries: map[string]cacheEntry{}}
+	return &cachedDecryptor{inner: inner, ttl: ttl, now: time.Now, entries: map[string]cacheEntry{}}
 }
 
 // IsConfigured reports whether the inner Decryptor is configured.
-func (c *CachedDecryptor) IsConfigured() bool {
+func (c *cachedDecryptor) IsConfigured() bool {
 	if b, ok := c.inner.(interface{ IsConfigured() bool }); ok {
 		return b.IsConfigured()
 	}
@@ -48,7 +46,7 @@ func (c *CachedDecryptor) IsConfigured() bool {
 }
 
 // Decrypt returns cached values and fetches the rest in one call to the inner Decryptor.
-func (c *CachedDecryptor) Decrypt(encrypted []string) (map[string]string, error) {
+func (c *cachedDecryptor) Decrypt(encrypted []string) (map[string]string, error) {
 	out, missing := c.lookup(encrypted)
 	if len(missing) == 0 {
 		return out, nil
@@ -79,18 +77,18 @@ func (c *CachedDecryptor) Decrypt(encrypted []string) (map[string]string, error)
 }
 
 // lookup returns unexpired values for keys and the keys that need a fetch.
-func (c *CachedDecryptor) lookup(keys []string) (map[string]string, []string) {
+func (c *cachedDecryptor) lookup(keys []string) (map[string]string, []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
-	c.sweep(now)
+	c.evictExpired(now)
 	out := make(map[string]string, len(keys))
 	var missing []string
 	for _, k := range keys {
 		if _, seen := out[k]; seen {
 			continue
 		}
-		if e, ok := c.entries[k]; ok && now.Before(e.expires) {
+		if e, ok := c.entries[k]; ok {
 			out[k] = e.value
 			continue
 		}
@@ -101,7 +99,7 @@ func (c *CachedDecryptor) lookup(keys []string) (map[string]string, []string) {
 	return out, missing
 }
 
-func (c *CachedDecryptor) store(keys []string, values map[string]string) {
+func (c *cachedDecryptor) store(keys []string, values map[string]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	expires := c.now().Add(c.ttl)
@@ -112,12 +110,8 @@ func (c *CachedDecryptor) store(keys []string, values map[string]string) {
 	}
 }
 
-// sweep evicts expired entries at most once per TTL. Callers hold mu.
-func (c *CachedDecryptor) sweep(now time.Time) {
-	if now.Sub(c.lastSweep) < c.ttl {
-		return
-	}
-	c.lastSweep = now
+// evictExpired removes expired entries. Callers hold mu.
+func (c *cachedDecryptor) evictExpired(now time.Time) {
 	for k, e := range c.entries {
 		if !now.Before(e.expires) {
 			delete(c.entries, k)

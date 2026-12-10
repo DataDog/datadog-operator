@@ -216,7 +216,7 @@ The Operator sends resolved values to Datadog and keeps only the references in K
 > [!WARNING]
 > Users who can view the resulting configuration in Datadog, such as a Synthetics test or a monitor, can see resolved values. See [Secret access for resources](#secret-access-for-resources) for which secrets a resource can reference and how to limit who can use them.
 
-Secrets are retrieved at each create, update, and force sync. The Operator keeps retrieved values in memory for 5 minutes, so resources that reference the same secret don't each retrieve it again. Failed retrievals aren't kept. A changed secret reaches Datadog at the next force sync after the kept value expires, and editing a resource before then still sends the kept value. To change how long values are kept, set `DD_SECRET_CACHE_TTL` (or `-secretCacheTTL`), for example to `1m`. Set it to `0` to retrieve secrets every time. `-secretRefreshInterval` only applies to the Operator's own API and application keys.
+Secrets are retrieved at each create, update, and force sync. The Operator caches retrieved values in memory and uses them for 5 minutes, so resources that reference the same secret don't each retrieve it again. Failed retrievals aren't cached. A changed secret reaches Datadog at the next force sync after the cached value expires, and editing a resource before then still sends the cached value. To change how long cached values are used, set `DD_SECRET_CACHE_TTL` (or `-secretCacheTTL`), for example to `1m`. Set it to `0` to turn off the cache. `-secretRefreshInterval` only applies to the Operator's own API and application keys.
 
 ### Secret access for resources
 

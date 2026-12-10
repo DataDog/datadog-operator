@@ -179,7 +179,7 @@ Further example manifests are provided [in the supported resources table](#suppo
 
 ## Secret references
 
-Use `ENC[<handle>]` as an entire string value in `spec.jsonSpec` to reference a secret, as in this [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml). References must be enabled on the Operator. Secret changes reach Datadog at the next [force sync](#controller-tuning) after the Operator's in-memory copy expires (5 minutes by default). See [Secret references in resources](../secret_management.md#secret-references-in-resources) for setup, access rules, and behavior.
+Use `ENC[<handle>]` as an entire string value in `spec.jsonSpec` to reference a secret, as in this [client certificate example](../../examples/datadoggenericresource/api-test-secret-refs.yaml). References must be enabled on the Operator. Secret changes reach Datadog at the next [force sync](#controller-tuning) after the Operator's cached value expires (5 minutes by default). See [Secret references in resources](../secret_management.md#secret-references-in-resources) for setup, access rules, and behavior.
 
 ## Controller tuning
 
