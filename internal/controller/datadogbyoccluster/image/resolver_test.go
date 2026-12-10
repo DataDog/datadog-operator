@@ -26,12 +26,12 @@ func TestResolve(t *testing.T) {
 			want: &ResolvedImages{
 				Pomsky: ResolvedImage{
 					Repository:      "public.ecr.aws/datadog/cloudprem",
-					Tag:             "v0.1.36",
+					Tag:             "v0.1.37",
 					ImagePullPolicy: corev1.PullIfNotPresent,
 				},
 				ObservabilityPipelinesWorker: ResolvedImage{
 					Repository:      "public.ecr.aws/datadog/observability-pipelines-worker",
-					Tag:             "2.25.1",
+					Tag:             "2.26.2",
 					ImagePullPolicy: corev1.PullIfNotPresent,
 				},
 			},
@@ -50,13 +50,13 @@ func TestResolve(t *testing.T) {
 			want: &ResolvedImages{
 				Pomsky: ResolvedImage{
 					Repository:       "private.example.com/cloudprem",
-					Tag:              "v0.1.36",
+					Tag:              "v0.1.37",
 					ImagePullPolicy:  corev1.PullIfNotPresent,
 					ImagePullSecrets: []corev1.LocalObjectReference{{Name: "registry-credentials"}},
 				},
 				ObservabilityPipelinesWorker: ResolvedImage{
 					Repository:      "private.example.com/worker",
-					Tag:             "2.25.1",
+					Tag:             "2.26.2",
 					ImagePullPolicy: corev1.PullIfNotPresent,
 				},
 			},

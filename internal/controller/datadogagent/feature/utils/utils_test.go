@@ -13,15 +13,25 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	pkgutils "github.com/DataDog/datadog-operator/pkg/utils"
 )
+
+func newDatadogAgentSpecWithNodeAgentVersion(tag string) *v2alpha1.DatadogAgentSpec {
+	return &v2alpha1.DatadogAgentSpec{
+		Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+			v2alpha1.NodeAgentComponentName: {
+				Image: &v2alpha1.AgentImageConfig{Tag: tag},
+			},
+		},
+	}
+}
 
 func TestShouldRunProcessChecksInCoreAgent(t *testing.T) {
 	withNodeAgentImage := func(tag string) *v2alpha1.DatadogAgentSpec {
@@ -90,6 +100,16 @@ func TestIsDataPlaneEnabled(t *testing.T) {
 	}{
 		{name: "runtime default disabled", spec: &v2alpha1.DatadogAgentSpec{}},
 		{name: "runtime default enables current default Agent image at or above minimum version", spec: &v2alpha1.DatadogAgentSpec{}, defaultEnabled: true, want: true},
+		{
+			name: "pull policy override inherits the compatible bundled Agent version",
+			spec: &v2alpha1.DatadogAgentSpec{
+				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.NodeAgentComponentName: {Image: &v2alpha1.AgentImageConfig{PullPolicy: new(corev1.PullAlways)}},
+				},
+			},
+			defaultEnabled: true,
+			want:           true,
+		},
 		{name: "runtime default does not enable older pinned Agent image", spec: withNodeAgentImage("7.83.0"), defaultEnabled: true},
 		{name: "runtime default enables compatible pinned Agent image", spec: withNodeAgentImage("7.84.0"), defaultEnabled: true, want: true},
 		{name: "runtime default enables compatible pinned Agent RC image", spec: withNodeAgentImage("7.84.0-rc.1"), defaultEnabled: true, want: true},
@@ -116,10 +136,48 @@ func TestEnableConfigSyncForDirectSend(t *testing.T) {
 		apicommon.SystemProbeContainerName,
 	}
 
+	// defaultAgentIPCEnvVars returns the expected transport env var for a DDA
+	// without an image override, so the expectation follows the default agent
+	// version instead of breaking when it crosses the socket gate.
+	defaultAgentIPCEnvVars := func() *corev1.EnvVar {
+		if pkgutils.IsAboveMinVersion(images.AgentLatestVersion, AgentIPCUnixSocketMinVersion, nil) {
+			return &corev1.EnvVar{Name: common.DDAgentIpcUseSocket, Value: "true"}
+		}
+		return &corev1.EnvVar{Name: common.DDAgentIpcPort, Value: DefaultAgentIpcPort}
+	}
+
 	t.Run("sets both env vars on every container", func(t *testing.T) {
 		managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 
-		EnableConfigSyncForDirectSend(managers, containers)
+		EnableConfigSyncForDirectSend(managers, &v2alpha1.DatadogAgentSpec{}, containers)
+
+		want := []*corev1.EnvVar{
+			defaultAgentIPCEnvVars(),
+			{Name: common.DDAgentIpcConfigRefreshInterval, Value: DefaultAgentIpcConfigRefreshInterval},
+		}
+		for _, container := range containers {
+			assert.Equal(t, want, managers.EnvVarMgr.EnvVarsByC[container], "container %s", container)
+		}
+	})
+
+	t.Run("uses the unix socket on agents that support it", func(t *testing.T) {
+		managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
+
+		EnableConfigSyncForDirectSend(managers, newDatadogAgentSpecWithNodeAgentVersion("7.87.0"), containers)
+
+		want := []*corev1.EnvVar{
+			{Name: common.DDAgentIpcUseSocket, Value: "true"},
+			{Name: common.DDAgentIpcConfigRefreshInterval, Value: DefaultAgentIpcConfigRefreshInterval},
+		}
+		for _, container := range containers {
+			assert.Equal(t, want, managers.EnvVarMgr.EnvVarsByC[container], "container %s", container)
+		}
+	})
+
+	t.Run("falls back to the port on agents without unix socket support", func(t *testing.T) {
+		managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
+
+		EnableConfigSyncForDirectSend(managers, newDatadogAgentSpecWithNodeAgentVersion("7.86.0"), containers)
 
 		want := []*corev1.EnvVar{
 			{Name: common.DDAgentIpcPort, Value: DefaultAgentIpcPort},
@@ -132,13 +190,13 @@ func TestEnableConfigSyncForDirectSend(t *testing.T) {
 
 	t.Run("keeps a user-provided value", func(t *testing.T) {
 		managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
-		userPort := &corev1.EnvVar{Name: common.DDAgentIpcPort, Value: "1234"}
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, userPort)
+		userSocket := &corev1.EnvVar{Name: common.DDAgentIpcUseSocket, Value: "false"}
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, userSocket)
 
-		EnableConfigSyncForDirectSend(managers, containers)
+		EnableConfigSyncForDirectSend(managers, newDatadogAgentSpecWithNodeAgentVersion("7.87.0"), containers)
 
 		want := []*corev1.EnvVar{
-			userPort,
+			userSocket,
 			{Name: common.DDAgentIpcConfigRefreshInterval, Value: DefaultAgentIpcConfigRefreshInterval},
 		}
 		assert.Equal(t, want, managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName])
@@ -160,12 +218,6 @@ func kubernetesActionsSpec(enabled bool, communication *v2alpha1.KubernetesActio
 		}
 	}
 	return spec
-}
-
-func TestClusterAgentVersion(t *testing.T) {
-	assert.Equal(t, images.AgentLatestVersion, ClusterAgentVersion(nil))
-	assert.Equal(t, images.AgentLatestVersion, ClusterAgentVersion(&v2alpha1.DatadogAgentSpec{}))
-	assert.Equal(t, "7.82.0", ClusterAgentVersion(kubernetesActionsSpec(true, nil, "7.82.0")))
 }
 
 func TestIsKubernetesActionsRCEnabled(t *testing.T) {
@@ -211,6 +263,33 @@ func TestIsKubernetesActionsPAREnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.wantRequested, IsKubernetesActionsPARRequested(tt.spec))
 			assert.Equal(t, tt.wantEnabled, IsKubernetesActionsPAREnabled(tt.spec))
+		})
+	}
+}
+
+func TestDecodeStrictJSON(t *testing.T) {
+	type config struct {
+		Enabled *bool `json:"enabled,omitempty"`
+	}
+	for _, tc := range []struct {
+		name    string
+		raw     string
+		wantErr bool
+	}{
+		{name: "valid", raw: `{"enabled":true}`},
+		{name: "empty object", raw: `{}`},
+		{name: "unknown field", raw: `{"enable":true}`, wantErr: true},
+		{name: "wrong type", raw: `{"enabled":"yes"}`, wantErr: true},
+		{name: "second JSON value", raw: `{} {}`, wantErr: true},
+		{name: "trailing garbage", raw: `{} x`, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := DecodeStrictJSON(tc.raw, &config{})
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
 		})
 	}
 }

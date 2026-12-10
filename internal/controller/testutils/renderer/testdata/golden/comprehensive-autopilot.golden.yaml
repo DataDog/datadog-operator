@@ -1436,7 +1436,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: be3c49641d977567b6250ac166dfe9c1
+    agent.datadoghq.com/agentspechash: da24700cba44d631ad9ed07ca44666b3
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1632,6 +1632,9 @@ spec:
           readOnly: true
         - mountPath: /host/sys/fs/cgroup
           name: cgroups
+          readOnly: true
+        - mountPath: /host/etc/os-release
+          name: os-release-file
           readOnly: true
         - mountPath: /opt/datadog-agent/run
           name: datadogrun
@@ -1953,6 +1956,9 @@ spec:
           path: /sys/fs/cgroup
         name: cgroups
       - hostPath:
+          path: /etc/os-release
+        name: os-release-file
+      - hostPath:
           path: /var/autopilot/addon/datadog/logs
         name: datadogrun
       - emptyDir: {}
@@ -1992,7 +1998,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 54fbecbcee7b1dc436e28f8c447b179e
+    agent.datadoghq.com/agentspechash: dcddff9a5d192445b6c2416c6a254b6f
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -2216,6 +2222,8 @@ spec:
         - mountPath: /etc/datadog-agent/conf.d/orchestrator.d
           name: orchestrator-explorer-config
           readOnly: true
+      nodeSelector:
+        kubernetes.io/os: linux
       serviceAccountName: datadog-agent-cluster-agent
       volumes:
       - configMap:
@@ -2244,7 +2252,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 9f2274d1bb6586d4b13b221d33ddb79d
+    agent.datadoghq.com/agentspechash: b151edc1854d366dd35a1a4f4d260cb2
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2370,7 +2378,7 @@ spec:
           value: "true"
         - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
           value: "true"
-        image: gcr.io/datadoghq/agent:7.85.2
+        image: gcr.io/datadoghq/agent:7.86.1
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -2425,7 +2433,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.85.2
+        image: gcr.io/datadoghq/agent:7.86.1
         name: init-config
         resources: {}
         volumeMounts:
@@ -2454,7 +2462,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.85.2
+        image: gcr.io/datadoghq/agent:7.86.1
         name: init-copy-check-assets
         resources: {}
         securityContext:

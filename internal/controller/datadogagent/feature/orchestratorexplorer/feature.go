@@ -17,6 +17,7 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
@@ -39,7 +40,8 @@ func init() {
 
 func buildOrchestratorExplorerFeature(options *feature.Options) feature.Feature {
 	orchestratorExplorerFeat := &orchestratorExplorerFeature{
-		rbacSuffix: common.ClusterAgentSuffix,
+		rbacSuffix:    common.ClusterAgentSuffix,
+		rbacComponent: v2alpha1.ClusterAgentComponentName,
 	}
 
 	if options != nil {
@@ -57,6 +59,7 @@ type orchestratorExplorerFeature struct {
 	extraTags                         []string
 	ddURL                             string
 	rbacSuffix                        string
+	rbacComponent                     v2alpha1.ComponentName
 	serviceAccountName                string
 	owner                             metav1.Object
 	customConfig                      *v2alpha1.CustomConfig
@@ -123,24 +126,21 @@ func (f *orchestratorExplorerFeature) Configure(dda metav1.Object, ddaSpec *v2al
 		slices.Sort(f.customResources)
 		f.customResources = slices.Compact(f.customResources)
 
-		if constants.IsClusterChecksEnabled(ddaSpec) {
-			if constants.IsCCREnabled(ddaSpec) {
-				f.runInClusterChecksRunner = true
-				f.rbacSuffix = common.ChecksRunnerSuffix
-				f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
-				reqComp.ClusterChecksRunner.IsRequired = new(true)
-			}
+		if componentccr.RunsOnRunners(dda, ddaSpec, constants.OrchestratorCheckName) {
+			f.runInClusterChecksRunner = true
+			f.rbacSuffix = common.ChecksRunnerSuffix
+			f.rbacComponent = v2alpha1.ClusterChecksRunnerComponentName
+			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
+			reqComp.ClusterChecksRunner.IsRequired = new(true)
 		}
 	}
 
 	reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
 	reqContainers := []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
 	// Process Agent is not required as of agent version 7.51.0
-	if nodeAgent, ok := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; ok {
-		if nodeAgent.Image != nil && !utils.IsAboveMinVersion(common.GetAgentVersionFromImage(*nodeAgent.Image), NoProcessAgentMinVersion, nil) {
-			f.processAgentRequired = true
-			reqContainers = append(reqContainers, apicommon.ProcessAgentContainerName)
-		}
+	if !utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), NoProcessAgentMinVersion, nil) {
+		f.processAgentRequired = true
+		reqContainers = append(reqContainers, apicommon.ProcessAgentContainerName)
 	}
 	reqComp.Agent.Containers = reqContainers
 
@@ -188,7 +188,7 @@ func (f *orchestratorExplorerFeature) ManageDependencies(managers feature.Resour
 	// Manage RBAC permission
 	rbacName := GetOrchestratorExplorerRBACResourceName(f.owner, f.rbacSuffix)
 
-	return managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources))
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.rbacComponent, f.owner.GetNamespace(), rbacName, f.serviceAccountName, getRBACPolicyRules(f.logger, f.customResources, f.collectKubernetesNetworkResources))
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

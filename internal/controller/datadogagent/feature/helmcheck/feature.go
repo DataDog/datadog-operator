@@ -16,6 +16,7 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/pkg/constants"
@@ -31,7 +32,8 @@ func init() {
 
 func buildHelmCheckFeature(options *feature.Options) feature.Feature {
 	helmCheckFeat := &helmCheckFeature{
-		rbacSuffix: common.ClusterAgentSuffix,
+		rbacSuffix:    common.ClusterAgentSuffix,
+		rbacComponent: v2alpha1.ClusterAgentComponentName,
 	}
 
 	if options != nil {
@@ -47,6 +49,7 @@ type helmCheckFeature struct {
 
 	serviceAccountName string
 	rbacSuffix         string
+	rbacComponent      v2alpha1.ComponentName
 
 	owner         metav1.Object
 	config        *corev1.ConfigMap
@@ -76,9 +79,10 @@ func (f *helmCheckFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 		f.valuesAsTags = helmCheck.ValuesAsTags
 		f.serviceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
-		if constants.IsClusterChecksEnabled(ddaSpec) && constants.IsCCREnabled(ddaSpec) {
+		if componentccr.RunsOnRunners(dda, ddaSpec, constants.HelmCheckName) {
 			f.runInClusterChecksRunner = true
 			f.rbacSuffix = common.ChecksRunnerSuffix
+			f.rbacComponent = v2alpha1.ClusterChecksRunnerComponentName
 			f.serviceAccountName = constants.GetClusterChecksRunnerServiceAccount(dda.GetName(), ddaSpec)
 			reqComp.ClusterChecksRunner.IsRequired = new(true)
 			reqComp.ClusterChecksRunner.Containers = []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
@@ -107,7 +111,7 @@ func (f *helmCheckFeature) ManageDependencies(managers feature.ResourceManagers)
 	// Manage RBAC permission
 	rbacName := getHelmCheckRBACResourceName(f.owner, f.rbacSuffix)
 
-	return managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, helmCheckRBACPolicyRules)
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(f.rbacComponent, f.owner.GetNamespace(), rbacName, f.serviceAccountName, helmCheckRBACPolicyRules)
 }
 
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec

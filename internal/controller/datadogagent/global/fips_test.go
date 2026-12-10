@@ -254,7 +254,8 @@ defaults
 			store := store.NewStore(tt.dda, storeOptions)
 			resourcesManager := feature.NewResourceManagers(store)
 
-			applyFIPSConfig(logger, podTemplateManager, tt.dda.GetObjectMeta(), &tt.dda.Spec, resourcesManager)
+			assert.Empty(t, ApplyGlobalDependencies(logger, tt.dda.GetObjectMeta(), &tt.dda.Spec, resourcesManager, true))
+			applyFIPSConfig(podTemplateManager, tt.dda.GetObjectMeta(), &tt.dda.Spec)
 
 			tt.want(t, podTemplateManager, store)
 		})

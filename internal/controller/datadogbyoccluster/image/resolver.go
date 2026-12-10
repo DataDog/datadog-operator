@@ -15,9 +15,9 @@ import (
 
 const (
 	defaultBYOCRepository                         = "public.ecr.aws/datadog/cloudprem"
-	defaultBYOCTag                                = "v0.1.36"
+	defaultBYOCTag                                = "v0.1.37"
 	defaultObservabilityPipelinesWorkerRepository = "public.ecr.aws/datadog/observability-pipelines-worker"
-	defaultObservabilityPipelinesWorkerTag        = "2.25.1"
+	defaultObservabilityPipelinesWorkerTag        = "2.26.2"
 )
 
 // ResolvedImages contains the effective workload images after applying overrides.
