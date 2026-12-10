@@ -209,20 +209,20 @@ Configure the [Operator secret backend](#use-the-secret-backend) and set `DD_RES
 
 The Operator sends resolved values to Datadog and keeps only the references in Kubernetes. These values are kept out of status, events, and logs. If a secret can't be retrieved, references are not enabled, or no backend is configured, the Operator doesn't change the resource in Datadog, reports an error on the Kubernetes resource, and retries. Deleting a resource doesn't require access to secrets.
 
-The Operator retrieves secrets with its own backend permissions, not those of the user who created the resource.
-
 > [!WARNING]
-> The Operator sends each resolved value to Datadog, where users who can view the resulting configuration, such as a Synthetics test or a monitor, can see it. See [Secret access](#secret-access) for which secrets a resource can reference and how to limit who can use them.
+> Users who can view the resulting configuration in Datadog, such as a Synthetics test or a monitor, can see resolved values. See [Secret access for resources](#secret-access-for-resources) for which secrets a resource can reference and how to limit who can use them.
 
 Secrets are retrieved at each create, update, and force sync, so a changed secret reaches Datadog at the next force sync. `-secretRefreshInterval` only applies to the Operator's own API and application keys.
 
-### Secret access
+### Secret access for resources
 
-With the `k8s.secrets` backend, a resource can only reference Secrets in its own namespace, using the `<namespace>/<secret-name>;<key>` format. To also allow Secrets from other namespaces, such as a shared secrets namespace, set `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces.
+The Operator retrieves secrets with its own backend permissions, not those of the user who created the resource. The rules in this section don't apply to the Operator's own API and application keys.
 
-Other backends, and custom commands such as `/readsecret.sh`, have no namespace rules. A resource can reference any secret the Operator's backend can read, so give the backend access only to the secrets that resources need. For example, mount only those files for `/readsecret.sh`.
+With the `k8s.secrets` backend, a resource can by default only reference Secrets in its own namespace, using the `ENC[<namespace>/<secret-name>;<key>]` format. The namespace is required even for Secrets in the resource's own namespace. To also allow Secrets from other namespaces, such as a shared secrets namespace, set the Operator flag `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces. Denied references are reported on the resource, and no secret is retrieved.
 
-Denied references are reported on the resource, and no secret is retrieved. If `-secretAllowedNamespaces` is invalid, or set with another backend or a custom command, the Operator logs an error and refuses all secret references. These rules don't apply to the Operator's own API and application keys.
+Other backends, and custom commands such as `/readsecret.sh`, have no namespace rules. A resource can reference any secret the Operator's backend can read, so give the backend access only to the secrets that the Operator and its resources need. For example, with `/readsecret.sh`, any resource can read every file in the mounted directory, so mount only the Secrets that are needed.
+
+`-secretAllowedNamespaces` only works with the `k8s.secrets` backend and no custom command. If it's set in any other setup, or contains an invalid namespace name, the Operator logs an error at startup and every secret reference fails.
 
 Anyone who can create a supported resource in a namespace can use every secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources.
 
