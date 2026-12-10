@@ -222,11 +222,11 @@ Secrets are retrieved at each create, update, and force sync, so a changed secre
 
 The Operator retrieves secrets with its own backend permissions, not those of the user who created the resource. The rules in this section don't apply to the Operator's own API and application keys.
 
-With the `k8s.secrets` backend, a resource can by default only reference Secrets in its own namespace, using the `ENC[<namespace>/<secret-name>;<key>]` format. The namespace is required even for Secrets in the resource's own namespace. To also allow Secrets from other namespaces, such as a shared secrets namespace, set the Operator flag `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces. Denied references are reported on the resource, and no secret is retrieved.
+With the `k8s.secrets` backend, a resource can by default only reference Secrets in its own namespace, using the `ENC[<namespace>/<secret-name>;<key>]` format. The namespace is required even for Secrets in the resource's own namespace. To also allow Secrets from other namespaces, set the Operator flag `-secretAllowedNamespaces=<ns1>,<ns2>`. Every resource can then reference Secrets in those namespaces. Denied references are reported on the resource, and no secret is retrieved.
 
 Other backends, and custom commands such as `/readsecret.sh`, have no namespace rules. A resource can reference any secret the Operator's backend can read, so give the backend access only to the secrets that the Operator and its resources need. For example, with `/readsecret.sh`, any resource can read every file in the mounted directory, so mount only the Secrets that are needed.
 
-`-secretAllowedNamespaces` only works with the `k8s.secrets` backend and no custom command. If it's set in any other setup, or contains an invalid namespace name, the Operator logs an error at startup and every secret reference fails.
+`-secretAllowedNamespaces` only works with the `k8s.secrets` backend and no custom command. If it's set in any other setup, or contains an invalid namespace name, the Operator logs an error and doesn't retrieve secrets for any resource. Resources without secret references aren't affected.
 
 Anyone who can create a supported resource in a namespace can use every secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources.
 
