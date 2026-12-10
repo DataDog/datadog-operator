@@ -84,8 +84,8 @@ func Test_hostProfilerFeature_Configure(t *testing.T) {
 				WithAnnotations(map[string]string{"agent.datadoghq.com/host-profiler-enabled": "true"}).
 				Build(), "7.87.0"),
 			WantConfigure: true,
-			// The Node Agent tag override version is mirrored onto the host-profiler image; its variants are kept.
-			Agent: testExpectedAgentWithSeccompImage(apicommon.HostProfiler, defaultVolumeMounts, wantIpcSocketEnvVars, "gcr.io/datadoghq/agent:7.87.0-fips"),
+			// The Node Agent tag override version is mirrored onto the host-profiler image.
+			Agent: testExpectedAgentWithSeccompImage(apicommon.HostProfiler, defaultVolumeMounts, wantIpcSocketEnvVars, "gcr.io/datadoghq/ddot-ebpf:7.87.0"),
 		},
 		{
 			Name: "host profiler enabled via spec",
@@ -291,7 +291,7 @@ func Test_hostProfilerFeature_NonRootAnnotation(t *testing.T) {
 }
 
 func Test_hostProfilerFeature_SeccompDisabled(t *testing.T) {
-	hostProfilerImage := "gcr.io/datadoghq/agent:7.99.0-fips"
+	hostProfilerImage := "gcr.io/datadoghq/ddot-ebpf:7.99.0"
 	dda := testutils.NewDatadogAgentBuilder().
 		WithName("datadog-agent").
 		WithAnnotations(map[string]string{
@@ -354,7 +354,7 @@ func Test_hostProfilerFeature_SeccompDisabled(t *testing.T) {
 }
 
 func Test_hostProfilerFeature_SELinuxTypeAnnotation(t *testing.T) {
-	hostProfilerImage := "gcr.io/datadoghq/agent:7.99.0-fips"
+	hostProfilerImage := "gcr.io/datadoghq/ddot-ebpf:7.99.0"
 	dda := testutils.NewDatadogAgentBuilder().
 		WithName("datadog-agent").
 		WithAnnotations(map[string]string{
@@ -406,7 +406,7 @@ func Test_hostProfilerFeature_SELinuxTypeAnnotation(t *testing.T) {
 }
 
 // testHostProfilerImage is the host-profiler image pre-populated by testExpectedAgent.
-const testHostProfilerImage = "gcr.io/datadoghq/agent:7.99.0-fips"
+const testHostProfilerImage = "gcr.io/datadoghq/ddot-ebpf:7.99.0"
 
 func testExpectedAgent(agentContainerName apicommon.AgentContainerName, expectedVolumeMount []corev1.VolumeMount, wantIpcEnvVars []*corev1.EnvVar) *test.ComponentTest {
 	return testExpectedAgentWithSeccompImage(agentContainerName, expectedVolumeMount, wantIpcEnvVars, testHostProfilerImage)
@@ -543,7 +543,7 @@ func TestHostProfilerLoggingSeccompAnnotation(t *testing.T) {
 						{Name: string(apicommon.CoreAgentContainerName), Image: images.GetLatestAgentImage()},
 						{
 							Name:            string(apicommon.HostProfiler),
-							Image:           "gcr.io/datadoghq/agent:7.99.0",
+							Image:           "gcr.io/datadoghq/ddot-ebpf:7.99.0",
 							SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(true)},
 						},
 					},
@@ -960,7 +960,7 @@ func Test_ManageNodeAgent_LinuxNodeSelectorPreservesExistingKeys(t *testing.T) {
 			NodeSelector: map[string]string{"disk": "ssd"},
 			Containers: []corev1.Container{
 				{Name: string(apicommon.CoreAgentContainerName), Image: images.GetLatestAgentImage()},
-				{Name: string(apicommon.HostProfiler), Image: "gcr.io/datadoghq/agent:7.99.0"},
+				{Name: string(apicommon.HostProfiler), Image: "gcr.io/datadoghq/ddot-ebpf:7.99.0"},
 			},
 		},
 	})
