@@ -1,6 +1,6 @@
 module github.com/DataDog/datadog-operator/test/e2e
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20260827152032-20b70a0059ad
