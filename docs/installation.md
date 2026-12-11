@@ -193,6 +193,7 @@ Other operator startup options can also be configured via environment variable:
 | DDGR max concurrent reconciles | `--datadogGenericResourceMaxConcurrentReconciles` | `DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES` | `1` |
 | DDGR requeue period        | `--datadogGenericResourceRequeuePeriod` | `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` | `60s`   |
 | Secret references in resources | `--resourceSecretReferencesEnabled` | `DD_RESOURCE_SECRET_REFERENCES_ENABLED` | `false` |
+| Secret cache TTL           | `--secretCacheTTL`                   | `DD_SECRET_CACHE_TTL`                 | `5m`    |
 | Controller revisions       | `--createControllerRevisions`        | `DD_CREATE_CONTROLLER_REVISIONS`      | `false` |
 | Linux Data Plane default   | `--defaultDataPlaneLinuxEnabled`     | `DD_DEFAULT_DATA_PLANE_LINUX_ENABLED` | `false` |
 
