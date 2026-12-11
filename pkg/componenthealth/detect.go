@@ -14,8 +14,11 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -29,20 +32,34 @@ const (
 )
 
 const (
+	// Pod-status-derived issues (detected from a component pod's status; see
+	// DetectPodIssues).
 	IssueOOMKilled        = "component_oomkilled"
 	IssueCrashLooping     = "component_crash_looping"
 	IssueUnschedulable    = "component_unschedulable"
 	IssueImagePullFailure = "image_pull_failure"
+
+	// Status-derived issues (detected from the component's rollout state and
+	// reconcile condition on the DatadogAgentInternal status; see
+	// DetectComponentStatusIssues).
+	IssueUnavailable     = "component_unavailable"
+	IssueReconcileFailed = "component_reconcile_failed"
 )
 
-// AllIssueTypes is the catalog of issue types this package detects. It is used by
-// the controller's startup resolve sweep to enumerate the issue space that may
-// need an explicit RESOLVED signal after an operator restart.
-var AllIssueTypes = []string{
+// PodIssueTypes is the catalog of pod-status-derived issue types
+// (DetectPodIssues), enumerated by the pod-watch startup resolve sweep.
+var PodIssueTypes = []string{
 	IssueOOMKilled,
 	IssueCrashLooping,
 	IssueUnschedulable,
 	IssueImagePullFailure,
+}
+
+// StatusIssueTypes is the catalog of status-derived issue types
+// (DetectComponentStatusIssues), enumerated by the DDAI-watch startup resolve sweep.
+var StatusIssueTypes = []string{
+	IssueUnavailable,
+	IssueReconcileFailed,
 }
 
 // We should be able to drop issue severity of each issue type
@@ -56,6 +73,8 @@ var issueSeverity = map[string]Severity{
 	IssueCrashLooping:     SeverityHigh,
 	IssueUnschedulable:    SeverityHigh,
 	IssueImagePullFailure: SeverityMedium,
+	IssueUnavailable:      SeverityHigh,
+	IssueReconcileFailed:  SeverityHigh,
 }
 
 // SeverityForIssueType returns the catalog severity for a known issue type, or
@@ -239,4 +258,48 @@ func hasIssueForContainer(issues []DetectedIssue, issueType, container string) b
 		}
 	}
 	return false
+}
+
+// DetectComponentStatusIssues returns the status-derived health issues for a
+// managed cluster-level component from its DeploymentStatus and reconcile
+// condition. Inputs may be nil (component not yet observed), yielding no issue of
+// that kind. PodName/Container are left empty: these are component-level issues
+// not attributable to a single pod.
+//
+//   - IssueUnavailable is raised on the computed rollout State Failed. Gating on
+//     State rather than AvailableReplicas != Replicas excludes in-progress
+//     rollouts (Updating/Progressing), so only genuine replica failures report.
+//   - IssueReconcileFailed is raised when the reconcile condition is present and
+//     False.
+func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.DeploymentStatus, reconcileCond *metav1.Condition) []DetectedIssue {
+	var issues []DetectedIssue
+	add := func(issueType, reason, msg string) {
+		issues = append(issues, DetectedIssue{
+			Component: component,
+			IssueType: issueType,
+			Severity:  issueSeverity[issueType],
+			Namespace: namespace,
+			Reason:    reason,
+			Message:   msg,
+		})
+	}
+
+	reconcileFailed := reconcileCond != nil && reconcileCond.Status == metav1.ConditionFalse
+
+	// Only an observed replica failure is a rollout issue. The operator also sets
+	// State == Failed synthetically when it can't create/update the Deployment (a
+	// reconcile error passes a nil Deployment to UpdateDeploymentStatus), which is
+	// reported as a reconcile failure instead, so skip the rollout issue then.
+	if !reconcileFailed && deploy != nil && deploy.State == string(condition.DatadogAgentStateFailed) {
+		add(IssueUnavailable, string(condition.DatadogAgentStateFailed),
+			fmt.Sprintf("%s deployment rollout is failing: %s (available %d/%d)",
+				component, deploy.Status, deploy.AvailableReplicas, deploy.Replicas))
+	}
+
+	if reconcileFailed {
+		add(IssueReconcileFailed, reconcileCond.Reason,
+			fmt.Sprintf("%s reconciliation failed: %s", component, reconcileCond.Message))
+	}
+
+	return issues
 }

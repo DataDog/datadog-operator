@@ -78,6 +78,8 @@ var issueTitles = map[string]string{
 	componenthealth.IssueCrashLooping:     "Component Crash Looping",
 	componenthealth.IssueUnschedulable:    "Component Unschedulable",
 	componenthealth.IssueImagePullFailure: "Image Pull Failure",
+	componenthealth.IssueUnavailable:      "Component Rollout Failing",
+	componenthealth.IssueReconcileFailed:  "Component Reconcile Failed",
 }
 
 // issueRemediations maps each issue type to its step-1 diagnostic remediation.
@@ -90,6 +92,8 @@ var issueRemediations = map[string]string{
 	componenthealth.IssueCrashLooping:     "Run `kubectl logs --previous` on the affected pods to inspect the crash cause.",
 	componenthealth.IssueUnschedulable:    "Run `kubectl describe pod` on the affected pods and check resource requests, taints, and affinity.",
 	componenthealth.IssueImagePullFailure: "Verify the image tag, registry credentials, and cluster egress to the registry.",
+	componenthealth.IssueUnavailable:      "Run `kubectl describe deployment` on the component and `kubectl get pods` to see why replicas are not becoming available.",
+	componenthealth.IssueReconcileFailed:  "Check the operator logs and the DatadogAgent/DatadogAgentInternal status conditions for the reconcile error.",
 }
 
 // ddaGetter resolves the DatadogAgent used as the credential fallback source.
