@@ -203,6 +203,10 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 			if opts.DatadogAgentProfileEnabled || opts.UntaintControllerEnabled {
 				components[constants.DefaultAgentResourceSuffix] = struct{}{}
 			}
+			if opts.DatadogAgentProfileEnabled {
+				// Profile pod cleanup also evicts the experimental system-probe DaemonSet pods.
+				components[constants.DefaultSystemProbeResourceSuffix] = struct{}{}
+			}
 			if opts.ComponentHealthEnabled {
 				components[constants.DefaultClusterAgentResourceSuffix] = struct{}{}
 				components[constants.DefaultClusterChecksRunnerResourceSuffix] = struct{}{}

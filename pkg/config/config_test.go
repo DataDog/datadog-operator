@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -544,4 +545,27 @@ func TestCacheConfigPodTransformComponentHealthGating(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, csi.(*corev1.Pod).Status.ContainerStatuses, "non-managed-component pod should not keep container statuses")
 	assert.Empty(t, csi.(*corev1.Pod).Status.Phase, "non-managed-component pod should not keep phase")
+}
+
+// The experimental system-probe DaemonSet pods are cached when profiles are on, so profile pod
+// cleanup can evict them; untaint alone keys on node Agent pods only.
+func TestCacheConfigPodSelectorSystemProbe(t *testing.T) {
+	os.Clearenv()
+	os.Setenv(AgentWatchNamespaceEnvVar, "agentNs")
+	spPod := labels.Set{common.AgentDeploymentComponentLabelKey: constants.DefaultSystemProbeResourceSuffix}
+	for name, tt := range map[string]struct {
+		opts WatchOptions
+		want bool
+	}{
+		"profiles": {WatchOptions{DatadogAgentProfileEnabled: true}, true},
+		"untaint":  {WatchOptions{UntaintControllerEnabled: true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			byObject, ok := CacheOptions(logf.Log.WithName(t.Name()), tt.opts).ByObject[podObj]
+			if !assert.True(t, ok) || !assert.NotNil(t, byObject.Label) {
+				return
+			}
+			assert.Equal(t, tt.want, byObject.Label.Matches(spPod))
+		})
+	}
 }
