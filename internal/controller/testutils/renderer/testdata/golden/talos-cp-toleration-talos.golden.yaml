@@ -1187,7 +1187,7 @@ kind: DatadogAgentInternal
 metadata:
   annotations:
     agent.datadoghq.com/cluster-provider: talos
-    agent.datadoghq.com/ddaispechash: 8cbe8f09764655d218b83d87c44f4bc7
+    agent.datadoghq.com/ddaispechash: 6b3390c1a314237e73e8153ff0477f1d
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
   labels:
@@ -1270,6 +1270,7 @@ spec:
       enabled: false
     kubeStateMetricsCore:
       enabled: true
+      shardingEnabled: true
     liveContainerCollection:
       enabled: true
     liveProcessCollection:

@@ -1172,7 +1172,7 @@ kind: DatadogAgentInternal
 metadata:
   annotations:
     agent.datadoghq.com/cluster-provider: openshift-rhcos
-    agent.datadoghq.com/ddaispechash: 0da030547ef44a2b885d0abe28fcf868
+    agent.datadoghq.com/ddaispechash: ed7dc3369ea1ad9a8f6e72332e78c3a8
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
   labels:
@@ -1255,6 +1255,7 @@ spec:
       enabled: false
     kubeStateMetricsCore:
       enabled: true
+      shardingEnabled: true
     liveContainerCollection:
       enabled: true
     liveProcessCollection:
