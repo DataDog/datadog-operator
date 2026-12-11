@@ -10,9 +10,13 @@ package constants
 // pkg/fleet's integration tests import the controllers, so the controllers must
 // not import pkg/fleet back.
 const (
-	// FleetManagedByLabel marks a DatadogAgent as a Fleet Automation
-	// managed-install.
-	FleetManagedByLabel = "fleet.datadoghq.com/managed-by"
-	// FleetManagedByValue is the managed-by label value Fleet Automation stamps.
-	FleetManagedByValue = "fleet-automation"
+	// FleetManagedAgentInstallationStateLabel reports the lifecycle state of a
+	// Fleet Automation managed install on a DatadogAgent.
+	FleetManagedAgentInstallationStateLabel = "fleet.datadoghq.com/managed-agent-installation-state"
+	// FleetManagedAgentInstallationStatePartial is stamped while Fleet is still
+	// rolling the install out.
+	FleetManagedAgentInstallationStatePartial = "partial"
+	// FleetManagedAgentInstallationStateReady is stamped once the install is
+	// fully materialized.
+	FleetManagedAgentInstallationStateReady = "ready"
 )

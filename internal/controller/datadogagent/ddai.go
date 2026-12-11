@@ -125,7 +125,15 @@ func applyFleetManagedInstallNodeAgentToleration(
 }
 
 func isFleetManagedDatadogAgent(dda *v2alpha1.DatadogAgent) bool {
-	return dda != nil && dda.Labels[constants.FleetManagedByLabel] == constants.FleetManagedByValue
+	if dda == nil {
+		return false
+	}
+	switch dda.Labels[constants.FleetManagedAgentInstallationStateLabel] {
+	case constants.FleetManagedAgentInstallationStatePartial,
+		constants.FleetManagedAgentInstallationStateReady:
+		return true
+	}
+	return false
 }
 
 func fleetManagedInstallNoScheduleToleration() corev1.Toleration {

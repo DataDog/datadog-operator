@@ -36,20 +36,20 @@ import (
 )
 
 const (
-	// The managed-by label and value are shared with the controllers (which
-	// must not import this package): their canonical definition lives in
-	// pkg/constants.
-	fleetManagedByLabel                        = constants.FleetManagedByLabel
+	fleetManagedByLabel                        = "fleet.datadoghq.com/managed-by"
 	fleetConfigIDLabel                         = "fleet.datadoghq.com/config-id"
-	fleetManagedAgentInstallationStateLabel    = "fleet.datadoghq.com/managed-agent-installation-state"
+	// The installation-state label and its values are shared with the
+	// controllers (which must not import this package): their canonical
+	// definition lives in pkg/constants.
+	fleetManagedAgentInstallationStateLabel    = constants.FleetManagedAgentInstallationStateLabel
 	fleetManagedAgentInstallationProviderLabel = "fleet.datadoghq.com/managed-agent-installation-provider"
 	fleetInstallationIDLabel                   = "fleet.datadoghq.com/installation-id"
 	fleetTargetIDLabel                         = "fleet.datadoghq.com/target-id"
 	fleetConfigHashAnnotation                  = "fleet.datadoghq.com/config-hash"
 	fleetCreateTaskIDAnnotation                = "fleet.datadoghq.com/create-task-id"
-	fleetManagedByValue                        = constants.FleetManagedByValue
-	fleetManagedAgentInstallationStatePartial  = "partial"
-	fleetManagedAgentInstallationStateReady    = "ready"
+	fleetManagedByValue                        = "fleet-automation"
+	fleetManagedAgentInstallationStatePartial  = constants.FleetManagedAgentInstallationStatePartial
+	fleetManagedAgentInstallationStateReady    = constants.FleetManagedAgentInstallationStateReady
 	fleetPartialConfigVersionPrefix            = "partial:"
 
 	fleetDatadogAgentName     = "datadog-agent"

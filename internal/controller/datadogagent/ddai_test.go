@@ -319,7 +319,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "foo",
 					Labels: map[string]string{
-						"fleet.datadoghq.com/managed-by": "fleet-automation",
+						"fleet.datadoghq.com/managed-agent-installation-state": "ready",
 					},
 				},
 				Spec: v2alpha1.DatadogAgentSpec{
@@ -360,7 +360,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "foo",
 					Labels: map[string]string{
-						"fleet.datadoghq.com/managed-by": "fleet-automation",
+						"fleet.datadoghq.com/managed-agent-installation-state": "partial",
 					},
 				},
 				Spec: v2alpha1.DatadogAgentSpec{
@@ -411,7 +411,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "foo",
 					Labels: map[string]string{
-						"fleet.datadoghq.com/managed-by": "fleet-automation",
+						"fleet.datadoghq.com/managed-agent-installation-state": "ready",
 					},
 				},
 				Spec: v2alpha1.DatadogAgentSpec{
@@ -729,7 +729,7 @@ func Test_applyFleetManagedInstallNodeAgentToleration(t *testing.T) {
 		return &v2alpha1.DatadogAgent{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:   "foo",
-				Labels: map[string]string{constants.FleetManagedByLabel: constants.FleetManagedByValue},
+				Labels: map[string]string{constants.FleetManagedAgentInstallationStateLabel: constants.FleetManagedAgentInstallationStateReady},
 			},
 		}
 	}
@@ -780,9 +780,12 @@ func Test_isFleetManagedDatadogAgent(t *testing.T) {
 	dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "foo"}}
 	assert.False(t, isFleetManagedDatadogAgent(dda))
 
-	dda.Labels = map[string]string{constants.FleetManagedByLabel: "something-else"}
+	dda.Labels = map[string]string{constants.FleetManagedAgentInstallationStateLabel: "something-else"}
 	assert.False(t, isFleetManagedDatadogAgent(dda))
 
-	dda.Labels = map[string]string{constants.FleetManagedByLabel: constants.FleetManagedByValue}
+	dda.Labels = map[string]string{constants.FleetManagedAgentInstallationStateLabel: constants.FleetManagedAgentInstallationStatePartial}
+	assert.True(t, isFleetManagedDatadogAgent(dda))
+
+	dda.Labels = map[string]string{constants.FleetManagedAgentInstallationStateLabel: constants.FleetManagedAgentInstallationStateReady}
 	assert.True(t, isFleetManagedDatadogAgent(dda))
 }
