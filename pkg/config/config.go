@@ -318,6 +318,10 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 				newNode.Status.NodeInfo.OSImage = node.Status.NodeInfo.OSImage
 				// Same reason for Spec.ProviderID: Nebius is identified from it alone.
 				newNode.Spec.ProviderID = node.Spec.ProviderID
+				// Ordered shutdown of the node Agent pod checks that every kubelet
+				// supports native sidecar containers; without it every node reads
+				// as an unknown, unsupported version.
+				newNode.Status.NodeInfo.KubeletVersion = node.Status.NodeInfo.KubeletVersion
 
 				return newNode, nil
 			},
