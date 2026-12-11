@@ -27,7 +27,7 @@ func TestMonitorClientSendsIfNoneMatch(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	client := InitMonitorClient()
+	client := InitMonitorClient(nil)
 	client.Client.GetConfig().Servers = datadogapi.ServerConfigurations{{URL: server.URL}}
 	baseCtx := context.Background()
 

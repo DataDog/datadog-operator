@@ -82,7 +82,7 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 		client:          client,
 		apiReader:       options.APIReader,
 		credsManager:    credsManager,
-		handlers:        buildHandlers(datadogclient.InitGenericClients()),
+		handlers:        buildHandlers(datadogclient.InitGenericClients(credsManager)),
 		requeuePeriod:   requeuePeriod(log, options.RequeuePeriod),
 		forceSyncPeriod: forceSyncPeriodFromEnv(log),
 		// Shared with DatadogMonitor so one setting gates both controllers.
