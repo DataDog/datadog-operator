@@ -31,21 +31,25 @@ import (
 	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
 const (
 	fleetManagedByLabel                        = "fleet.datadoghq.com/managed-by"
 	fleetConfigIDLabel                         = "fleet.datadoghq.com/config-id"
-	fleetManagedAgentInstallationStateLabel    = "fleet.datadoghq.com/managed-agent-installation-state"
+	// The installation-state label and its values are shared with the
+	// controllers (which must not import this package): their canonical
+	// definition lives in pkg/constants.
+	fleetManagedAgentInstallationStateLabel    = constants.FleetManagedAgentInstallationStateLabel
 	fleetManagedAgentInstallationProviderLabel = "fleet.datadoghq.com/managed-agent-installation-provider"
 	fleetInstallationIDLabel                   = "fleet.datadoghq.com/installation-id"
 	fleetTargetIDLabel                         = "fleet.datadoghq.com/target-id"
 	fleetConfigHashAnnotation                  = "fleet.datadoghq.com/config-hash"
 	fleetCreateTaskIDAnnotation                = "fleet.datadoghq.com/create-task-id"
 	fleetManagedByValue                        = "fleet-automation"
-	fleetManagedAgentInstallationStatePartial  = "partial"
-	fleetManagedAgentInstallationStateReady    = "ready"
+	fleetManagedAgentInstallationStatePartial  = constants.FleetManagedAgentInstallationStatePartial
+	fleetManagedAgentInstallationStateReady    = constants.FleetManagedAgentInstallationStateReady
 	fleetPartialConfigVersionPrefix            = "partial:"
 
 	fleetDatadogAgentName     = "datadog-agent"
