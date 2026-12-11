@@ -13,8 +13,8 @@ import (
 )
 
 func TestAccessAllows(t *testing.T) {
-	sameNS := Access{Namespaced: true}
-	allowList := Access{Namespaced: true, AllowedNamespaces: []string{"shared"}}
+	sameNS := Access{namespaced: true}
+	allowList := Access{namespaced: true, allowedNamespaces: []string{"shared"}}
 
 	for name, tc := range map[string]struct {
 		access Access
@@ -28,7 +28,7 @@ func TestAccessAllows(t *testing.T) {
 		"allow list adds namespace":           {allowList, "shared/s;k", true},
 		"allow list keeps own namespace":      {allowList, "ns/s;k", true},
 		"allow list denies other":             {allowList, "other/s;k", false},
-		"allow list ignored when unscoped":    {Access{AllowedNamespaces: []string{"shared"}}, "other/s;k", true},
+		"allow list ignored when unscoped":    {Access{allowedNamespaces: []string{"shared"}}, "other/s;k", true},
 		"non-k8s handle denied":               {sameNS, "prod/password", false},
 		"empty key denied":                    {sameNS, "ns/s;", false},
 		"empty name denied":                   {sameNS, "ns/;k", false},
@@ -42,16 +42,42 @@ func TestAccessAllows(t *testing.T) {
 	}
 }
 
-func TestAccessValidate(t *testing.T) {
-	require.NoError(t, Access{}.Validate())
-	require.NoError(t, Access{AllowedNamespaces: []string{"a", "team-b"}}.Validate())
-	require.ErrorContains(t, Access{AllowedNamespaces: []string{"Team_B"}}.Validate(), `invalid allowed namespace "Team_B"`)
-	require.ErrorContains(t, Access{AllowedNamespaces: []string{""}}.Validate(), `invalid allowed namespace ""`)
+func TestNewAccess(t *testing.T) {
+	k8s := "k8s.secrets"
+	for name, tc := range map[string]struct {
+		backendType, command string
+		allowed              []string
+		want                 Access
+		wantErr              string
+	}{
+		"no backend":                 {want: Access{}},
+		"non-k8s backend":            {backendType: "aws.secrets", want: Access{}},
+		"k8s backend command":        {backendType: k8s, command: "/readsecret.sh", want: Access{}},
+		"k8s backend same namespace": {backendType: k8s, want: Access{namespaced: true}},
+		"allowed namespaces": {
+			backendType: k8s, allowed: []string{"team-a", "shared"},
+			want: Access{namespaced: true, allowedNamespaces: []string{"team-a", "shared"}},
+		},
+		"invalid namespace":    {backendType: k8s, allowed: []string{"Team_B"}, wantErr: `invalid allowed namespace "Team_B"`},
+		"empty namespace":      {backendType: k8s, allowed: []string{""}, wantErr: `invalid allowed namespace ""`},
+		"allowed with non-k8s": {backendType: "aws.secrets", allowed: []string{"a"}, wantErr: "allowed namespaces require the k8s.secrets backend"},
+		"allowed with command": {backendType: k8s, command: "/readsecret.sh", allowed: []string{"a"}, wantErr: "allowed namespaces require the k8s.secrets backend"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := NewAccess(tc.backendType, tc.command, tc.allowed)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestResolveJSONAccessDenied(t *testing.T) {
 	b := &fakeBackend{}
-	r := New(b, nil, Access{Namespaced: true})
+	r := New(b, Access{namespaced: true})
 
 	res, err := r.ResolveJSON("ns", `{"a": "ENC[ns/client;tls.key]", "b": "ENC[ns/other;y]"}`)
 	require.NoError(t, err)

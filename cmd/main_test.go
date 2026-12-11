@@ -184,13 +184,14 @@ func TestParseSecretBackendConfig(t *testing.T) {
 	require.Error(t, err)
 }
 
+func resetSecretBackend() {
+	secrets.SetSecretBackendCommand("")
+	secrets.SetSecretBackendArgs(nil)
+	secrets.SetSecretBackendType("")
+	secrets.SetSecretBackendConfig(map[string]any{})
+}
+
 func TestConfigureSecretBackend(t *testing.T) {
-	resetSecretBackend := func() {
-		secrets.SetSecretBackendCommand("")
-		secrets.SetSecretBackendArgs(nil)
-		secrets.SetSecretBackendType("")
-		secrets.SetSecretBackendConfig(map[string]any{})
-	}
 	resetSecretBackend()
 	t.Cleanup(resetSecretBackend)
 
@@ -213,50 +214,34 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(false, true, nil, resolver.Access{}), "nil when the controller is disabled")
+	resetSecretBackend()
+	t.Cleanup(resetSecretBackend)
+	enabled := &options{datadogGenericResourceEnabled: true, resourceSecretReferencesEnabled: true}
+	ref := `{"v": "ENC[ns/s;k]"}`
 
-	_, err := newGenericResourceSecretResolver(true, false, nil, resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	require.Nil(t, newGenericResourceSecretResolver(&options{resourceSecretReferencesEnabled: true}, nil, resolver.Access{}), "nil when the controller is disabled")
+
+	_, err := newGenericResourceSecretResolver(&options{datadogGenericResourceEnabled: true}, nil, resolver.Access{}).ResolveJSON("ns", ref)
 	require.EqualError(t, err, "unable to resolve secret references: secret references in resources are not enabled on the Operator")
 
-	_, err = newGenericResourceSecretResolver(true, true, errors.New("invalid config"), resolver.Access{}).ResolveJSON("ns", `{"v": "ENC[a]"}`)
+	_, err = newGenericResourceSecretResolver(enabled, errors.New("SENSITIVE config"), resolver.Access{}).ResolveJSON("ns", ref)
 	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
+	require.EqualError(t, resolver.Cause(err), "SENSITIVE config")
 
-	secrets.SetSecretBackendType("k8s.secrets")
-	t.Cleanup(func() { secrets.SetSecretBackendType("") })
-	_, err = newGenericResourceSecretResolver(true, true, nil, resolver.Access{Namespaced: true}).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
+	_, err = newGenericResourceSecretResolver(enabled, nil, resolver.Access{}).ResolveJSON("ns", ref)
+	require.EqualError(t, err, "unable to resolve secret references: no secret backend is configured")
+
+	require.NoError(t, configureSecretBackend(&options{secretBackendType: "k8s.secrets"}))
+	access, err := resolver.NewAccess("k8s.secrets", "", nil)
+	require.NoError(t, err)
+	_, err = newGenericResourceSecretResolver(enabled, nil, access).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
 	require.ErrorIs(t, err, resolver.ErrDenied)
 }
 
-func TestParseSecretAccess(t *testing.T) {
-	k8s := "k8s.secrets"
-	for name, tc := range map[string]struct {
-		opts    options
-		want    resolver.Access
-		wantErr string
-	}{
-		"no backend":                 {opts: options{}, want: resolver.Access{}},
-		"non-k8s backend":            {opts: options{secretBackendType: "aws.secrets"}, want: resolver.Access{}},
-		"k8s backend command":        {opts: options{secretBackendType: k8s, secretBackendCommand: "/readsecret.sh"}, want: resolver.Access{}},
-		"k8s backend same namespace": {opts: options{secretBackendType: k8s}, want: resolver.Access{Namespaced: true}},
-		"allowed namespaces": {
-			opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team-a, shared"},
-			want: resolver.Access{Namespaced: true, AllowedNamespaces: []string{"team-a", "shared"}},
-		},
-		"invalid namespace":    {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "team_a"}, wantErr: `invalid allowed namespace "team_a"`},
-		"empty entry":          {opts: options{secretBackendType: k8s, secretAllowedNamespaces: "a,,b"}, wantErr: `invalid allowed namespace ""`},
-		"allowed with non-k8s": {opts: options{secretBackendType: "aws.secrets", secretAllowedNamespaces: "a"}, wantErr: "requires -secretBackendType=k8s.secrets"},
-		"allowed with command": {opts: options{secretBackendType: k8s, secretBackendCommand: "/readsecret.sh", secretAllowedNamespaces: "a"}, wantErr: "requires -secretBackendType=k8s.secrets"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, err := parseSecretAccess(&tc.opts)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
-	}
+func TestSplitNamespaces(t *testing.T) {
+	assert.Nil(t, splitNamespaces(""))
+	assert.Equal(t, []string{"team-a", "shared"}, splitNamespaces("team-a, shared"))
+	assert.Equal(t, []string{"a", "", "b"}, splitNamespaces("a,,b"), "empty entries are kept so NewAccess reports them")
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {

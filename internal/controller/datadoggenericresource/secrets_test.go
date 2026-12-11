@@ -208,7 +208,7 @@ func (failingDecryptor) Decrypt([]string) (map[string]string, error) {
 
 func TestSecretsResolutionFailureLogsCause(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
-	env.r.secretResolver = resolver.New(failingDecryptor{}, nil, resolver.Access{})
+	env.r.secretResolver = resolver.New(failingDecryptor{}, resolver.Access{})
 
 	env.reconcile(t)
 	obj := env.get(t)

@@ -20,33 +20,42 @@ var ErrDenied = errors.New("secret access denied")
 // Access limits which Kubernetes Secrets a resource can reference, based on the resource's namespace.
 // The zero value allows every handle.
 type Access struct {
-	// Namespaced allows only Secrets in the resource's own namespace or in AllowedNamespaces.
-	Namespaced bool
-	// AllowedNamespaces are namespaces whose Secrets any resource can reference when Namespaced is set.
-	AllowedNamespaces []string
+	// namespaced allows only Secrets in the resource's own namespace or in allowedNamespaces.
+	namespaced bool
+	// allowedNamespaces are namespaces whose Secrets any resource can reference when namespaced is set.
+	allowedNamespaces []string
 }
 
-// Validate reports invalid namespaces in AllowedNamespaces.
-func (a Access) Validate() error {
-	for _, ns := range a.AllowedNamespaces {
+// NewAccess returns the access rules for the Operator's secret backend settings. With k8s.secrets
+// (and no custom command, which takes precedence), resources can only reference Secrets in their
+// own namespace or in allowedNamespaces. Other backends' handles have no namespace to check.
+func NewAccess(backendType, backendCommand string, allowedNamespaces []string) (Access, error) {
+	a := Access{
+		namespaced:        backendType == "k8s.secrets" && backendCommand == "",
+		allowedNamespaces: allowedNamespaces,
+	}
+	for _, ns := range allowedNamespaces {
 		if errs := validation.IsDNS1123Label(ns); len(errs) > 0 {
-			return fmt.Errorf("invalid allowed namespace %q: %s", ns, strings.Join(errs, "; "))
+			return Access{}, fmt.Errorf("invalid allowed namespace %q: %s", ns, strings.Join(errs, "; "))
 		}
 	}
-	return nil
+	if len(allowedNamespaces) > 0 && !a.namespaced {
+		return Access{}, errors.New("allowed namespaces require the k8s.secrets backend without a custom backend command")
+	}
+	return a, nil
 }
 
-// allows reports whether a resource in namespace may use handle. When Namespaced, handles must use
+// allows reports whether a resource in namespace may use handle. When namespaced, handles must use
 // the k8s.secrets format "namespace/name;key"; any other handle is denied.
 func (a Access) allows(namespace, handle string) bool {
-	if !a.Namespaced {
+	if !a.namespaced {
 		return true
 	}
 	secretNS, ok := handleNamespace(handle)
 	if !ok {
 		return false
 	}
-	return secretNS == namespace || slices.Contains(a.AllowedNamespaces, secretNS)
+	return secretNS == namespace || slices.Contains(a.allowedNamespaces, secretNS)
 }
 
 // handleNamespace returns the namespace of a k8s.secrets handle. The namespace and name must be

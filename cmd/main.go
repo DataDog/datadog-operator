@@ -407,7 +407,7 @@ func run(opts *options) error {
 		}
 		setupLog.Error(secretBackendErr, msg)
 	}
-	secretAccess, secretAccessErr := parseSecretAccess(opts)
+	secretAccess, secretAccessErr := resolver.NewAccess(opts.secretBackendType, opts.secretBackendCommand, splitNamespaces(opts.secretAllowedNamespaces))
 	if secretAccessErr != nil {
 		msg := "Invalid -secretAllowedNamespaces"
 		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
@@ -583,7 +583,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
-		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts.datadogGenericResourceEnabled, opts.resourceSecretReferencesEnabled, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -666,34 +666,34 @@ func configureSecretBackend(opts *options) error {
 }
 
 // newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
-// With references disabled, specs with references are refused rather than sent as text.
-func newGenericResourceSecretResolver(enabled, referencesEnabled bool, configErr error, access resolver.Access) ddgr.SecretResolver {
-	if !enabled {
+// When references are off or the secret setup can't be used, specs with references are refused rather than sent as text.
+func newGenericResourceSecretResolver(opts *options, configErr error, access resolver.Access) ddgr.SecretResolver {
+	if !opts.datadogGenericResourceEnabled {
 		return nil
 	}
-	if !referencesEnabled {
-		return resolver.Disabled()
+	if !opts.resourceSecretReferencesEnabled {
+		return resolver.Disabled("secret references in resources are not enabled on the Operator")
 	}
-	return resolver.New(secrets.NewSecretBackend(), configErr, access)
+	if configErr != nil {
+		return resolver.Invalid(configErr)
+	}
+	backend := secrets.NewSecretBackend()
+	if !backend.IsConfigured() {
+		return resolver.Disabled("no secret backend is configured")
+	}
+	return resolver.New(backend, access)
 }
 
-// parseSecretAccess returns the secret reference access rules. With k8s.secrets (and no custom
-// command, which takes precedence), resources can only reference Secrets in their own namespace
-// or allowed namespaces. Other backends' handles have no namespace to check.
-func parseSecretAccess(opts *options) (resolver.Access, error) {
-	access := resolver.Access{Namespaced: opts.secretBackendType == "k8s.secrets" && opts.secretBackendCommand == ""}
-	if opts.secretAllowedNamespaces != "" {
-		for ns := range strings.SplitSeq(opts.secretAllowedNamespaces, ",") {
-			access.AllowedNamespaces = append(access.AllowedNamespaces, strings.TrimSpace(ns))
-		}
+// splitNamespaces splits a comma-separated -secretAllowedNamespaces value.
+func splitNamespaces(raw string) []string {
+	if raw == "" {
+		return nil
 	}
-	if err := access.Validate(); err != nil {
-		return resolver.Access{}, err
+	var namespaces []string
+	for ns := range strings.SplitSeq(raw, ",") {
+		namespaces = append(namespaces, strings.TrimSpace(ns))
 	}
-	if len(access.AllowedNamespaces) > 0 && !access.Namespaced {
-		return resolver.Access{}, errors.New("-secretAllowedNamespaces requires -secretBackendType=k8s.secrets without -secretBackendCommand")
-	}
-	return access, nil
+	return namespaces
 }
 
 func getVersionAndPlatformInfo(configCopy *rest.Config) (*apimversion.Info, kubernetes.PlatformInfo, error) {
