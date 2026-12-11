@@ -19,6 +19,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/remoteoverride"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogobservabilitypipelinesworker"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
@@ -40,21 +41,23 @@ const (
 
 // SetupOptions defines options for setting up controllers to ease testing
 type SetupOptions struct {
-	SupportCilium                     bool
-	CredsManager                      *config.CredentialManager
-	DatadogAgentEnabled               bool
-	DatadogMonitorEnabled             bool
-	DatadogMonitorMaxWorkers          int
-	DatadogMonitorRequeue             time.Duration
-	DatadogSLOEnabled                 bool
-	OperatorMetricsEnabled            bool
-	V2APIEnabled                      bool
-	IntrospectionEnabled              bool
-	DatadogAgentProfileEnabled        bool
-	OtelAgentEnabled                  bool
-	DatadogDashboardEnabled           bool
-	DatadogGenericResourceEnabled     bool
-	DatadogBYOCClusterEnabled         bool
+	SupportCilium                 bool
+	CredsManager                  *config.CredentialManager
+	DatadogAgentEnabled           bool
+	DatadogMonitorEnabled         bool
+	DatadogMonitorMaxWorkers      int
+	DatadogMonitorRequeue         time.Duration
+	DatadogSLOEnabled             bool
+	OperatorMetricsEnabled        bool
+	V2APIEnabled                  bool
+	IntrospectionEnabled          bool
+	DatadogAgentProfileEnabled    bool
+	OtelAgentEnabled              bool
+	DatadogDashboardEnabled       bool
+	DatadogGenericResourceEnabled bool
+	DatadogBYOCClusterEnabled     bool
+	// BYOCRemoteOverrides holds DatadogBYOCCluster overrides from Remote Config. Nil disables them.
+	BYOCRemoteOverrides               *remoteoverride.Store
 	DatadogGenericResourceMaxWorkers  int
 	DatadogGenericResourceRequeue     time.Duration
 	CreateControllerRevisions         bool
@@ -223,9 +226,10 @@ func startDatadogBYOCCluster(logger logr.Logger, mgr manager.Manager, _ kubernet
 	}
 
 	return (&datadogbyoccluster.Reconciler{
-		Client:    mgr.GetClient(),
-		APIReader: mgr.GetAPIReader(),
-		Scheme:    mgr.GetScheme(),
+		Client:          mgr.GetClient(),
+		APIReader:       mgr.GetAPIReader(),
+		Scheme:          mgr.GetScheme(),
+		RemoteOverrides: options.BYOCRemoteOverrides,
 	}).SetupWithManager(mgr)
 }
 
