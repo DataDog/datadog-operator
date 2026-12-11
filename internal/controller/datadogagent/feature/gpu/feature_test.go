@@ -111,6 +111,11 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 				MountPath: podResourcesSocketPath,
 				ReadOnly:  false,
 			},
+			{
+				Name:      devicePluginsVolumeName,
+				MountPath: devicePluginsPath,
+				ReadOnly:  false,
+			},
 		}
 
 		wantSystemProbeVolMounts := []*corev1.VolumeMount{
@@ -200,6 +205,12 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 				Name: common.KubeletPodResourcesVolumeName,
 				VolumeSource: corev1.VolumeSource{
 					HostPath: &corev1.HostPathVolumeSource{Path: podResourcesSocketPath},
+				},
+			},
+			{
+				Name: devicePluginsVolumeName,
+				VolumeSource: corev1.VolumeSource{
+					HostPath: &corev1.HostPathVolumeSource{Path: devicePluginsPath},
 				},
 			},
 		}
@@ -299,6 +310,11 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 				MountPath: podResourcesSocketPath,
 				ReadOnly:  false,
 			},
+			{
+				Name:      devicePluginsVolumeName,
+				MountPath: devicePluginsPath,
+				ReadOnly:  false,
+			},
 		}
 
 		coreAgentVolumeMounts := mgr.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
@@ -331,6 +347,12 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 				Name: common.KubeletPodResourcesVolumeName,
 				VolumeSource: corev1.VolumeSource{
 					HostPath: &corev1.HostPathVolumeSource{Path: podResourcesSocketPath},
+				},
+			},
+			{
+				Name: devicePluginsVolumeName,
+				VolumeSource: corev1.VolumeSource{
+					HostPath: &corev1.HostPathVolumeSource{Path: devicePluginsPath},
 				},
 			},
 		}
@@ -552,13 +574,16 @@ func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		assert.Contains(t, getContainer(tmpl, apicommon.CoreAgentContainerName).VolumeMounts, wantMount)
 	})
 
-	t.Run("gke-autopilot removes the CDI volume and mount", func(t *testing.T) {
+	t.Run("gke-autopilot removes the CDI and device plugins volumes and mounts", func(t *testing.T) {
 		f := &gpuFeature{}
 		tmpl := newPodTemplate()
 		mgr := feature.NewPodTemplateManagers(tmpl)
 		cdiVol, cdiMount := volume.GetVolumes(cdiVolumeName, cdiHostPath, cdiMountPath, true)
 		mgr.Volume().AddVolume(&cdiVol)
 		mgr.VolumeMount().AddVolumeMountToContainer(&cdiMount, apicommon.CoreAgentContainerName)
+		devicePluginsVol, devicePluginsMount := volume.GetVolumes(devicePluginsVolumeName, devicePluginsPath, devicePluginsPath, false)
+		mgr.Volume().AddVolume(&devicePluginsVol)
+		mgr.VolumeMount().AddVolumeMountToContainer(&devicePluginsMount, apicommon.CoreAgentContainerName)
 
 		providercaps.ApplyProviderCapabilities(mgr, kubernetes.GKEAutopilotProvider, f.NodeAgentProviderCapabilities())
 
