@@ -310,6 +310,12 @@ spec:
 `features.gpu.requiredRuntimeClassName`
 : PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature. If the value is an empty string, the runtime class is not set. Default: nvidia, or unset when vendor is amd
 
+`features.gpu.tracing.ddTraceVersions`
+: TracerVersions is a map of tracer name to the version to inject into GPU workloads. Default: the latest major version 0 of the C tracer
+
+`features.gpu.tracing.enabled`
+: Injects tracers into pods labeled `admission.datadoghq.com/gpu.enabled: "true"`. Default: false
+
 `features.gpu.vendor`
 : Selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings, sets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.
 
