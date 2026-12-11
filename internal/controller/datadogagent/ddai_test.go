@@ -355,7 +355,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 			},
 		},
 		{
-			name: "fleet managed install preserves existing node agent tolerations",
+			name: "fleet managed install does not override user-supplied node agent tolerations",
 			dda: &v2alpha1.DatadogAgent{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "foo",
@@ -398,7 +398,6 @@ func Test_generateSpecFromDDA(t *testing.T) {
 							NodeSelector: map[string]string{"kubernetes.io/os": "linux"},
 							Tolerations: []corev1.Toleration{
 								{Key: "dedicated", Operator: corev1.TolerationOpEqual, Value: "gpu", Effect: corev1.TaintEffectNoSchedule},
-								{Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule},
 							},
 						},
 					},
@@ -406,7 +405,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 			},
 		},
 		{
-			name: "fleet managed install does not duplicate the toleration",
+			name: "fleet managed install populates an empty tolerations list on an existing node agent override",
 			dda: &v2alpha1.DatadogAgent{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "foo",
@@ -422,9 +421,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.NodeAgentComponentName: {
-							Tolerations: []corev1.Toleration{
-								{Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule},
-							},
+							NodeSelector: map[string]string{"kubernetes.io/os": "linux"},
 						},
 					},
 				},
@@ -445,6 +442,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.NodeAgentComponentName: {
+							NodeSelector: map[string]string{"kubernetes.io/os": "linux"},
 							Tolerations: []corev1.Toleration{
 								{Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule},
 							},
@@ -770,6 +768,23 @@ func Test_applyFleetManagedInstallNodeAgentToleration(t *testing.T) {
 		wantTolerations := []corev1.Toleration{wantToleration}
 		if !reflect.DeepEqual(got.Tolerations, wantTolerations) {
 			t.Errorf("got tolerations %v, want %v", got.Tolerations, wantTolerations)
+		}
+	})
+
+	t.Run("user-supplied tolerations are left untouched", func(t *testing.T) {
+		userTolerations := []corev1.Toleration{
+			{Key: "dedicated", Operator: corev1.TolerationOpEqual, Value: "gpu", Effect: corev1.TaintEffectNoSchedule},
+		}
+		spec := &v2alpha1.DatadogAgentSpec{
+			Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {Tolerations: userTolerations},
+			},
+		}
+		applyFleetManagedInstallNodeAgentToleration(fleetManagedDDA(), spec)
+
+		got := spec.Override[v2alpha1.NodeAgentComponentName].Tolerations
+		if !reflect.DeepEqual(got, userTolerations) {
+			t.Errorf("got tolerations %v, want %v", got, userTolerations)
 		}
 	})
 }

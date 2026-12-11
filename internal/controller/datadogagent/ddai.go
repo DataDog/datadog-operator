@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"slices"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -101,8 +100,10 @@ func generateSpecFromDDA(dda *v2alpha1.DatadogAgent, ddai *v1alpha1.DatadogAgent
 	return nil
 }
 
-// applyFleetManagedInstallNodeAgentToleration gives Fleet managed-install
-// node Agents a default NoSchedule toleration.
+// applyFleetManagedInstallNodeAgentToleration gives managed-agent-installation
+// node Agents a default NoSchedule toleration, but only when the user has not
+// configured any node Agent tolerations — a user-supplied toleration list is
+// an explicit scheduling choice and must be honored as-is.
 func applyFleetManagedInstallNodeAgentToleration(
 	dda *v2alpha1.DatadogAgent,
 	spec *v2alpha1.DatadogAgentSpec,
@@ -110,18 +111,18 @@ func applyFleetManagedInstallNodeAgentToleration(
 	if !isFleetManagedDatadogAgent(dda) {
 		return
 	}
-	toleration := fleetManagedInstallNoScheduleToleration()
+	nodeAgentOverride, ok := spec.Override[v2alpha1.NodeAgentComponentName]
+	if ok && len(nodeAgentOverride.Tolerations) > 0 {
+		return
+	}
 	if spec.Override == nil {
 		spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{}
 	}
-	nodeAgentOverride, ok := spec.Override[v2alpha1.NodeAgentComponentName]
-	if !ok {
+	if nodeAgentOverride == nil {
 		nodeAgentOverride = &v2alpha1.DatadogAgentComponentOverride{}
 		spec.Override[v2alpha1.NodeAgentComponentName] = nodeAgentOverride
 	}
-	if !slices.Contains(nodeAgentOverride.Tolerations, toleration) {
-		nodeAgentOverride.Tolerations = append(nodeAgentOverride.Tolerations, toleration)
-	}
+	nodeAgentOverride.Tolerations = []corev1.Toleration{fleetManagedInstallNoScheduleToleration()}
 }
 
 func isFleetManagedDatadogAgent(dda *v2alpha1.DatadogAgent) bool {
