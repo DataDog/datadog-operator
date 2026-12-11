@@ -208,7 +208,7 @@ func (failingDecryptor) Decrypt([]string) (map[string]string, error) {
 
 func TestSecretsResolutionFailureLogsCause(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
-	env.r.secretResolver = resolver.New(failingDecryptor{}, nil, resolver.Access{})
+	env.r.secretResolver = resolver.New(failingDecryptor{}, resolver.Access{})
 
 	env.reconcile(t)
 	obj := env.get(t)
@@ -442,7 +442,7 @@ func (d *rotatingDecryptor) Decrypt(refs []string) (map[string]string, error) {
 func TestSecretsForceSyncWithinCacheTTL(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
 	backend := &rotatingDecryptor{value: "DUMMYSECRETV1"}
-	env.r.secretResolver = resolver.New(secrets.NewCachedDecryptor(backend, time.Hour), nil, resolver.Access{})
+	env.r.secretResolver = resolver.New(secrets.NewCachedDecryptor(backend, time.Hour), resolver.Access{})
 
 	env.reconcile(t)
 	assert.Equal(t, 1, mockCreateCalls)

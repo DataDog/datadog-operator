@@ -45,10 +45,10 @@ func Cause(err error) error {
 
 // Resolver resolves whole-string ENC[] references in JSON values.
 type Resolver struct {
-	backend   secrets.Decryptor
-	configErr error
-	access    Access
-	disabled  bool
+	backend secrets.Decryptor
+	access  Access
+	// refusal, when set, is returned for every payload with references.
+	refusal error
 }
 
 // Result is the outcome of ResolveJSON.
@@ -59,14 +59,20 @@ type Result struct {
 	Values []string
 }
 
-// New returns a Resolver using backend and access rules. References fail if no backend is configured or configErr is set.
-func New(backend secrets.Decryptor, configErr error, access Access) *Resolver {
-	return &Resolver{backend: backend, configErr: configErr, access: access}
+// New returns a Resolver using a configured backend and access rules.
+func New(backend secrets.Decryptor, access Access) *Resolver {
+	return &Resolver{backend: backend, access: access}
 }
 
-// Disabled returns a Resolver that refuses every reference, for when secret references are turned off.
-func Disabled() *Resolver {
-	return &Resolver{disabled: true}
+// Disabled returns a Resolver that refuses every reference with reason, such as when secret references are turned off.
+func Disabled(reason string) *Resolver {
+	return &Resolver{refusal: fmt.Errorf("%w: %s", ErrUnresolved, reason)}
+}
+
+// Invalid returns a Resolver that refuses every reference because the secret configuration is invalid.
+// err is kept for logs (see Cause) and left out of the message.
+func Invalid(err error) *Resolver {
+	return &Resolver{refusal: unresolved(err, "invalid secret configuration")}
 }
 
 // HasReferences reports whether jsonSpec contains whole-string secret references.
@@ -88,18 +94,9 @@ func (r *Resolver) ResolveJSON(namespace, jsonSpec string) (Result, error) {
 	if len(handles) == 0 {
 		return unchanged, nil
 	}
-	if r.disabled {
-		return Result{}, fmt.Errorf("%w: secret references in resources are not enabled on the Operator", ErrUnresolved)
-	}
-	if r.configErr != nil {
-		return Result{}, unresolved(r.configErr, "invalid secret configuration")
-	}
 	// Sending references as literal text would overwrite working values in Datadog.
-	if r.backend == nil {
-		return Result{}, fmt.Errorf("%w: no secret backend is configured", ErrUnresolved)
-	}
-	if b, ok := r.backend.(interface{ IsConfigured() bool }); ok && !b.IsConfigured() {
-		return Result{}, fmt.Errorf("%w: no secret backend is configured", ErrUnresolved)
+	if r.refusal != nil {
+		return Result{}, r.refusal
 	}
 	if slices.Contains(handles, "") {
 		return Result{}, fmt.Errorf("%w: empty ENC[] reference", ErrUnresolved)
