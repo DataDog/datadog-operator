@@ -246,6 +246,22 @@ func OverrideAgentImage(currentImage string, overrideImageSpec *v2alpha1.AgentIm
 	return image.ToString()
 }
 
+// OverrideImageVersion applies only the version of a component-level Agent image override to an image
+// that is not the Agent image (e.g. ddot-ebpf), keeping it in sync with the Agent version.
+// The override is ignored when it sets a Name, since that targets the Agent image itself. Only the version
+// is taken from the override tag: its variant suffixes (-jmx, -fips, -full) and JMXEnabled are ignored, and
+// the current image keeps its own registry, name and variants.
+//
+// TODO: once ddot-ebpf publishes -fips variants, let FIPS follow the override tag (as in OverrideAgentImage)
+// and use this helper for both ddot-ebpf and ddot-collector (OtelAgent).
+func OverrideImageVersion(currentImage string, overrideImageSpec *v2alpha1.AgentImageConfig) string {
+	if overrideImageSpec == nil || overrideImageSpec.Name != "" || overrideImageSpec.Tag == "" {
+		return currentImage
+	}
+	// fromImageConfig strips the variant suffixes from the tag; only the version is kept.
+	return FromString(currentImage).WithTag(fromImageConfig(overrideImageSpec).Version()).ToString()
+}
+
 // Version returns the Agent tag without image variant suffixes.
 func (i *Image) Version() string {
 	return strings.TrimSuffix(i.tag, WindowsServerCoreTagSuffix)
