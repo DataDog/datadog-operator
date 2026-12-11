@@ -5402,7 +5402,8 @@ spec:
                             healthPort:
                               description: |-
                                 HealthPort of the container for the internal liveness probe.
-                                Must be the same as the Liveness/Readiness probes.
+                                The liveness, readiness and startup probes that use the default health port, or that set
+                                no handler, are moved to this port. A probe that sets its own handler keeps its port.
                               format: int32
                               type: integer
                             livenessProbe:

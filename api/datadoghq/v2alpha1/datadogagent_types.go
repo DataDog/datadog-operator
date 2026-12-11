@@ -2834,7 +2834,8 @@ type DatadogAgentGenericContainer struct {
 	Args []string `json:"args,omitempty"`
 
 	// HealthPort of the container for the internal liveness probe.
-	// Must be the same as the Liveness/Readiness probes.
+	// The liveness, readiness and startup probes that use the default health port, or that set
+	// no handler, are moved to this port. A probe that sets its own handler keeps its port.
 	// +optional
 	HealthPort *int32 `json:"healthPort,omitempty"`
 

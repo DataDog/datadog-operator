@@ -820,7 +820,7 @@ Use an integer value for `limits.cpu` so the runtime can read it directly. If yo
 <br /> Specify additional environment variables in the container. See also: https://docs.datadoghq.com/agent/kubernetes/?tab=helm#environment-variables
 
 `[component].containers.[container].healthPort`
-: HealthPort of the container for the internal liveness probe. Must be the same as the Liveness/Readiness probes.
+: HealthPort of the container for the internal liveness probe. The liveness, readiness and startup probes that use the default health port, or that set no handler, are moved to this port. A probe that sets its own handler keeps its port.
 
 `[component].containers.[container].livenessProbe`
 : Configure the Liveness Probe of the container See [link](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) for more information.

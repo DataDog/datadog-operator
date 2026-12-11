@@ -139,16 +139,28 @@ func overrideContainer(container *corev1.Container, override *v2alpha1.DatadogAg
 		container.Args = override.Args
 	}
 
+	// DD_HEALTH_PORT and the probes must agree, or the probes never succeed. When the health
+	// port is overridden, move the probes that target the default health port to it, as the
+	// Helm chart does. Probes on another port (Agent Data Plane, trace-agent) are left as is.
+	healthPort := constants.DefaultAgentHealthPort
+	if override.HealthPort != nil {
+		healthPort = *override.HealthPort
+		container.ReadinessProbe = withHealthPort(container.ReadinessProbe, healthPort)
+		container.LivenessProbe = withHealthPort(container.LivenessProbe, healthPort)
+		container.StartupProbe = withHealthPort(container.StartupProbe, healthPort)
+	}
+
+	// A probe override with its own handler is kept as is, explicit port included.
 	if override.ReadinessProbe != nil {
-		container.ReadinessProbe = overrideReadinessProbe(override.ReadinessProbe)
+		container.ReadinessProbe = overrideReadinessProbe(override.ReadinessProbe, healthPort)
 	}
 
 	if override.LivenessProbe != nil {
-		container.LivenessProbe = overrideLivenessProbe(override.LivenessProbe)
+		container.LivenessProbe = overrideLivenessProbe(override.LivenessProbe, healthPort)
 	}
 
 	if override.StartupProbe != nil {
-		container.StartupProbe = overrideStartupProbe(override.StartupProbe)
+		container.StartupProbe = overrideStartupProbe(override.StartupProbe, healthPort)
 	}
 
 	if override.SecurityContext != nil {
@@ -242,32 +254,44 @@ func overrideAppArmorProfile(containerName apicommon.AgentContainerName, manager
 	}
 }
 
-func overrideReadinessProbe(readinessProbeOverride *corev1.Probe) *corev1.Probe {
+// withHealthPort returns a copy of probe that targets healthPort, if probe is an HTTP probe on the
+// default Agent health port. Any other probe is returned unchanged.
+func withHealthPort(probe *corev1.Probe, healthPort int32) *corev1.Probe {
+	if probe == nil || probe.HTTPGet == nil || probe.HTTPGet.Port.Type != intstr.Int ||
+		probe.HTTPGet.Port.IntVal != constants.DefaultAgentHealthPort {
+		return probe
+	}
+	probe = probe.DeepCopy()
+	probe.HTTPGet.Port = intstr.FromInt32(healthPort)
+	return probe
+}
+
+func overrideReadinessProbe(readinessProbeOverride *corev1.Probe, healthPort int32) *corev1.Probe {
 	// Add default httpGet probeHandler if probeHandler is not configured in readinessProbe override
 	if !hasProbeHandler(readinessProbeOverride) {
 		readinessProbeOverride.HTTPGet = &corev1.HTTPGetAction{
 			Path: constants.DefaultReadinessProbeHTTPPath,
-			Port: intstr.IntOrString{IntVal: constants.DefaultAgentHealthPort}}
+			Port: intstr.IntOrString{IntVal: healthPort}}
 	}
 	return readinessProbeOverride
 }
 
-func overrideLivenessProbe(livenessProbeOverride *corev1.Probe) *corev1.Probe {
+func overrideLivenessProbe(livenessProbeOverride *corev1.Probe, healthPort int32) *corev1.Probe {
 	// Add default httpGet probeHandler if probeHandler is not configured in livenessProbe override
 	if !hasProbeHandler(livenessProbeOverride) {
 		livenessProbeOverride.HTTPGet = &corev1.HTTPGetAction{
 			Path: constants.DefaultLivenessProbeHTTPPath,
-			Port: intstr.IntOrString{IntVal: constants.DefaultAgentHealthPort}}
+			Port: intstr.IntOrString{IntVal: healthPort}}
 	}
 	return livenessProbeOverride
 }
 
-func overrideStartupProbe(startupProbeOverride *corev1.Probe) *corev1.Probe {
+func overrideStartupProbe(startupProbeOverride *corev1.Probe, healthPort int32) *corev1.Probe {
 	// Add default httpGet probeHandler if probeHandler is not configured in startupProbe override
 	if !hasProbeHandler(startupProbeOverride) {
 		startupProbeOverride.HTTPGet = &corev1.HTTPGetAction{
 			Path: constants.DefaultStartupProbeHTTPPath,
-			Port: intstr.IntOrString{IntVal: constants.DefaultAgentHealthPort}}
+			Port: intstr.IntOrString{IntVal: healthPort}}
 	}
 	return startupProbeOverride
 }

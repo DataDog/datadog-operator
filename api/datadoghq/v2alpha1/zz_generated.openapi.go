@@ -639,7 +639,7 @@ func schema_datadog_operator_api_datadoghq_v2alpha1_DatadogAgentGenericContainer
 					},
 					"healthPort": {
 						SchemaProps: spec.SchemaProps{
-							Description: "HealthPort of the container for the internal liveness probe. Must be the same as the Liveness/Readiness probes.",
+							Description: "HealthPort of the container for the internal liveness probe. The liveness, readiness and startup probes that use the default health port, or that set no handler, are moved to this port. A probe that sets its own handler keeps its port.",
 							Type:        []string{"integer"},
 							Format:      "int32",
 						},
