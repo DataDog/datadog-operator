@@ -37,14 +37,6 @@ func NewCachedDecryptor(inner Decryptor, ttl time.Duration) Decryptor {
 	return &cachedDecryptor{inner: inner, ttl: ttl, now: time.Now, entries: map[string]cacheEntry{}}
 }
 
-// IsConfigured reports whether the inner Decryptor is configured.
-func (c *cachedDecryptor) IsConfigured() bool {
-	if b, ok := c.inner.(interface{ IsConfigured() bool }); ok {
-		return b.IsConfigured()
-	}
-	return true
-}
-
 // Decrypt returns cached values and fetches the rest in one call to the inner Decryptor.
 func (c *cachedDecryptor) Decrypt(encrypted []string) (map[string]string, error) {
 	out, missing := c.lookup(encrypted)

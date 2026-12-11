@@ -185,10 +185,3 @@ func TestCachedDecryptorCoalescesConcurrentMisses(t *testing.T) {
 		assert.Equal(t, map[string]string{"ENC[a]": "1"}, out)
 	}
 }
-
-func TestCachedDecryptorIsConfigured(t *testing.T) {
-	c := NewCachedDecryptor(&SecretBackend{}, time.Minute).(*cachedDecryptor)
-	assert.False(t, c.IsConfigured())
-	c = NewCachedDecryptor(&SecretBackend{cmd: "/bin/true"}, time.Minute).(*cachedDecryptor)
-	assert.True(t, c.IsConfigured())
-}
