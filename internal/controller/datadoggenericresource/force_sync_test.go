@@ -142,6 +142,8 @@ func TestReconcileGenericResource_MonitorForceSyncSkipsUpdateWhileRemoteUnchange
 		name        string
 		jsonSpec    string
 		futureField bool
+		// secrets resolves secretRef with a fake resolver.
+		secrets bool
 		// wantSkip is whether an unchanged remote monitor skips the update.
 		wantSkip bool
 	}{
@@ -161,9 +163,18 @@ func TestReconcileGenericResource_MonitorForceSyncSkipsUpdateWhileRemoteUnchange
 			jsonSpec: `{"name":"m","type":"metric alert","query":"avg(last_5m):avg:system.load.1{*} > 1","message":"msg","restriction_policy":{"bindings":[]}}`,
 			wantSkip: false,
 		},
+		{
+			name:     "monitor with secret references always updates",
+			jsonSpec: `{"name":"m","type":"metric alert","query":"avg(last_5m):avg:system.load.1{*} > 1","message":"` + secretRef + `"}`,
+			secrets:  true,
+			wantSkip: false,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r, api := newMonitorTestReconciler(t)
+			if tt.secrets {
+				r.secretResolver = &fakeSecretResolver{}
+			}
 
 			obj := mockGenericResource()
 			obj.Spec.Type = datadoghqv1alpha1.Monitor
@@ -198,6 +209,12 @@ func TestReconcileGenericResource_MonitorForceSyncSkipsUpdateWhileRemoteUnchange
 				before := api.puts.Load()
 				forceSync()
 				assert.Equal(t, before+1, api.puts.Load())
+				if tt.secrets {
+					api.editRemote(func(m map[string]any) {
+						assert.Equal(t, secretValue, m["message"], "the resolved value is sent")
+					})
+					assert.Empty(t, get().Status.RemoteDefinitionHash, "no hash of resolved values is stored")
+				}
 				return
 			}
 			require.NotEmpty(t, createdHash)
