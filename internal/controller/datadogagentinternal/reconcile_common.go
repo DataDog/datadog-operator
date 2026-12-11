@@ -263,9 +263,9 @@ func (r *Reconciler) createOrUpdateDaemonset(ctx context.Context, ddai *v1alpha1
 		needUpdate := !comparison.IsSameSpecMD5Hash(hash, currentDaemonset.GetAnnotations()) || currentDaemonsetPodTemplateLabelHash != daemonsetPodTemplateLabelHash
 		if !needUpdate {
 			if r.options.AgentImagePrePullEnabled {
-				// Delete the ImageCache once every pod runs the pre-pulled images, or
-				// when the version went back to the running one mid pull.
-				r.reconcileKeptPrePull(ctx, currentDaemonset, podImages(&daemonset.Spec.Template.Spec), newStatus)
+				// Detach from the ImageCache once every pod runs the pre-pulled images,
+				// or when the version went back to the running one mid pull.
+				r.reconcileKeptPrePull(ctx, ddai, currentDaemonset, podImages(&daemonset.Spec.Template.Spec), newStatus)
 			}
 			// Even if the DaemonSet is still the same, its status might have
 			// changed (for example, the number of pods ready). This call is

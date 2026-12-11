@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/condition"
@@ -41,20 +42,32 @@ import (
 // to pull the new images on the targeted nodes, and only updates the DaemonSet
 // once kube-fledged reports the pull done.
 //
-// One ImageCache is created per (DaemonSet, new image set), targeting the nodes
-// selected by the DaemonSet's nodeSelector and required node affinity (see
-// prePullNodeSelectors), so a DatadogAgentProfile DaemonSet only pulls on its
-// profile's nodes. kube-fledged only processes an ImageCache once, on creation,
-// and does not support changing its nodeSelector, so a fresh object per image
-// set keeps its status unambiguous.
-// The ImageCache is kept until every DaemonSet pod runs the new template, then
-// deleted. kube-fledged deletes its pull jobs once done, so until a node's agent
-// pod starts, nothing uses the pre-pulled image and kubelet image garbage
-// collection may remove it under disk pressure. With maxUnavailable=1 the last
-// nodes of a large cluster can wait a long time; while the ImageCache exists,
-// kube-fledged's periodic refresh pulls an evicted image again. Deleting it
-// afterwards does not remove images from the nodes (only a purge does), and
-// stops kube-fledged from re-running pull jobs on every node at each refresh.
+// One ImageCache is shared per (DatadogAgent, new image set): the default and
+// DatadogAgentProfile DDAIs of a DatadogAgent run the same images, so the first
+// DDAI that needs them creates the ImageCache and the others attach to it, so
+// each node runs a single pull job. Attaching is an owner reference to the DDAI:
+//   - a DDAI only ever detaches itself, once every pod of its DaemonSet runs the
+//     new template, or when it no longer wants those images (the version changed
+//     again mid pull);
+//   - the ImageCache is deleted when its last owner detaches, conditionally on
+//     its resourceVersion so a DDAI attaching at the same time is not lost;
+//   - Kubernetes garbage collection drops the owner reference of a deleted DDAI,
+//     and deletes the ImageCache with its last owner.
+//
+// kube-fledged only processes an ImageCache once, on creation, and does not
+// support changing its nodeSelector, so a fresh object per image set keeps its
+// status unambiguous, and it cannot be extended to more nodes later. Its creator
+// targets the nodes of every DaemonSet of the DatadogAgent that currently runs
+// the same images (see prePullNodeSelectors for how scheduling rules translate).
+//
+// Owners stay attached until their rollout completes. kube-fledged deletes its
+// pull jobs once done, so until a node's agent pod starts, nothing uses the
+// pre-pulled image and kubelet image garbage collection may remove it under
+// disk pressure. With maxUnavailable=1 the last nodes of a large cluster can
+// wait a long time; while the ImageCache exists, kube-fledged's periodic refresh
+// pulls an evicted image again. Deleting it afterwards does not remove images
+// from the nodes (only a purge does), and stops kube-fledged from re-running
+// pull jobs on every node at each refresh.
 //
 // Pre-pulling is best effort: if kube-fledged is not installed, reports a
 // failure, or takes longer than the timeout, the rollout proceeds as it would
@@ -68,12 +81,12 @@ const (
 	prePullReasonNotInstalled = "KubeFledgedNotInstalled"
 	prePullReasonError        = "PrePullError"
 	// prePullReasonRolloutComplete replaces the released reasons (succeeded, failed, timed
-	// out) once the rollout has completed and the ImageCache was deleted. The condition
-	// status keeps telling whether the images were pre-pulled.
+	// out) once the rollout has completed and the DDAI detached from the ImageCache. The
+	// condition status keeps telling whether the images were pre-pulled.
 	prePullReasonRolloutComplete = "PrePullRolloutComplete"
 
 	// prePullForLabelKey is set on the ImageCaches the operator creates, to the
-	// name of the DaemonSet they pre-pull images for.
+	// name of the DatadogAgent whose DDAIs share them.
 	prePullForLabelKey = "agent.datadoghq.com/image-prepull-for"
 
 	// DefaultAgentImagePrePullTimeout is how long the rollout waits for kube-fledged
@@ -90,8 +103,8 @@ const (
 	imageCacheStatusNoImages = "NoImagesPulledOrDeleted"
 )
 
-// prePullKeptSuffix ends the condition message while the ImageCache is kept for the rollout.
-const prePullKeptSuffix = "; ImageCache kept until the DaemonSet rollout completes"
+// prePullKeptSuffix ends the condition message while the DDAI stays attached for the rollout.
+const prePullKeptSuffix = "; attached to the ImageCache until the DaemonSet rollout completes"
 
 var imageCacheGVK = schema.GroupVersionKind{Group: "kubefledged.io", Version: "v1alpha2", Kind: "ImageCache"}
 
@@ -104,44 +117,67 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 	images := newImages(&current.Spec.Template.Spec, &desired.Spec.Template.Spec)
 	if len(images) == 0 {
 		// Nothing to pre-pull: the update does not bring new images.
-		r.reconcileKeptPrePull(ctx, current, podImages(&desired.Spec.Template.Spec), newStatus)
+		r.reconcileKeptPrePull(ctx, ddai, current, podImages(&desired.Spec.Template.Spec), newStatus)
 		return true, nil
 	}
 
-	name := imageCacheName(desired.Name, images)
+	name := imageCacheName(prePullScope(ddai), images)
 	logger = logger.WithValues("imageCache", name, "images", images)
 
-	// Drop caches for image sets that are no longer wanted (the version changed again mid pull).
-	if _, err := r.deletePrePullImageCaches(ctx, desired, func(cacheName string, _ []string) bool { return cacheName == name }); err != nil {
+	// Detach from caches for image sets this DDAI no longer wants (the version changed again mid pull).
+	if _, err := r.detachPrePullImageCaches(ctx, ddai, func(cacheName string, _ []string) bool { return cacheName == name }); err != nil {
 		if meta.IsNoMatchError(err) {
 			return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonNotInstalled,
 				"kube-fledged ImageCache CRD (kubefledged.io/v1alpha2) is not installed; rolling out without pre-pulling the agent image"), nil
 		}
-		logger.Error(err, "Unable to delete stale agent image pre-pull ImageCaches")
+		logger.Error(err, "Unable to detach from stale agent image pre-pull ImageCaches")
 	}
 
-	imageCache := &unstructured.Unstructured{}
-	imageCache.SetGroupVersionKind(imageCacheGVK)
-	err := r.client.Get(ctx, client.ObjectKey{Namespace: desired.Namespace, Name: name}, imageCache)
+	imageCache := newImageCacheObject()
+	key := client.ObjectKey{Namespace: desired.Namespace, Name: name}
+	err := r.client.Get(ctx, key, imageCache)
+	if apierrors.IsNotFound(err) {
+		created, buildErr := r.buildImageCache(ctx, ddai, current, desired, name, images)
+		if buildErr != nil {
+			return false, buildErr
+		}
+		createErr := r.client.Create(ctx, created)
+		switch {
+		case createErr == nil:
+			logger.Info("Pre-pulling new agent images before updating the DaemonSet")
+			r.recorder.Eventf(ddai, corev1.EventTypeNormal, prePullReasonInProgress, "Pre-pulling %s on agent nodes (ImageCache %s) before updating DaemonSet %s", strings.Join(images, ", "), name, desired.Name)
+			setPrePullCondition(newStatus, now, metav1.ConditionUnknown, prePullReasonInProgress, fmt.Sprintf("Waiting for ImageCache %s to pull %s", name, strings.Join(images, ", ")))
+			return false, nil
+		case apierrors.IsAlreadyExists(createErr):
+			// Another DDAI of the DatadogAgent created it meanwhile: attach to it.
+			err = r.client.Get(ctx, key, imageCache)
+		default:
+			return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonError,
+				fmt.Sprintf("unable to create ImageCache %s: %v; rolling out without pre-pulling the agent image", name, createErr)), nil
+		}
+	}
 	switch {
 	case meta.IsNoMatchError(err):
 		return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonNotInstalled,
 			"kube-fledged ImageCache CRD (kubefledged.io/v1alpha2) is not installed; rolling out without pre-pulling the agent image"), nil
-	case apierrors.IsNotFound(err):
-		imageCache, err = r.buildImageCache(ddai, desired, name, images)
-		if err != nil {
-			return false, err
-		}
-		if err = r.client.Create(ctx, imageCache); err != nil && !apierrors.IsAlreadyExists(err) {
-			return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonError,
-				fmt.Sprintf("unable to create ImageCache %s: %v; rolling out without pre-pulling the agent image", name, err)), nil
-		}
-		logger.Info("Pre-pulling new agent images before updating the DaemonSet")
-		r.recorder.Eventf(ddai, corev1.EventTypeNormal, prePullReasonInProgress, "Pre-pulling %s on agent nodes (ImageCache %s) before updating DaemonSet %s", strings.Join(images, ", "), name, desired.Name)
-		setPrePullCondition(newStatus, now, metav1.ConditionUnknown, prePullReasonInProgress, fmt.Sprintf("Waiting for ImageCache %s to pull %s", name, strings.Join(images, ", ")))
-		return false, nil
 	case err != nil:
 		return false, err
+	}
+
+	if !isPrePullOwner(imageCache, ddai) {
+		if err = controllerutil.SetOwnerReference(ddai, imageCache, r.scheme); err != nil {
+			return false, err
+		}
+		if err = r.client.Update(ctx, imageCache); err != nil {
+			if apierrors.IsConflict(err) {
+				// Updated meanwhile (kube-fledged status, another DDAI attaching): retry at the next poll.
+				logger.V(1).Info("Conflict attaching to the agent image pre-pull ImageCache, retrying")
+				return false, nil
+			}
+			return false, err
+		}
+		logger.Info("Attached to the shared agent image pre-pull ImageCache")
+		r.recorder.Eventf(ddai, corev1.EventTypeNormal, prePullReasonInProgress, "Waiting for %s on agent nodes (shared ImageCache %s) before updating DaemonSet %s", strings.Join(images, ", "), name, desired.Name)
 	}
 
 	status, _, _ := unstructured.NestedString(imageCache.Object, "status", "status")
@@ -159,7 +195,8 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 			fmt.Sprintf("ImageCache %s finished with status %s (%s); rolling out without a complete pre-pull%s", name, status, message, prePullKeptSuffix)), nil
 	}
 
-	// Not processed yet, or Processing.
+	// Not processed yet, or Processing. The timeout counts from the ImageCache creation,
+	// so the DDAIs sharing it are released together.
 	if created, timeout := imageCache.GetCreationTimestamp(), r.prePullTimeout(); !created.IsZero() && now.Sub(created.Time) > timeout {
 		return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonTimedOut,
 			fmt.Sprintf("ImageCache %s did not finish within %s (status %q); rolling out without a complete pre-pull%s", name, timeout, status, prePullKeptSuffix)), nil
@@ -167,6 +204,33 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 	logger.V(1).Info("Waiting for agent image pre-pull", "status", status)
 	setPrePullCondition(newStatus, now, metav1.ConditionUnknown, prePullReasonInProgress, fmt.Sprintf("Waiting for ImageCache %s to pull %s", name, strings.Join(images, ", ")))
 	return false, nil
+}
+
+// prePullScope returns the name of the DatadogAgent the DDAI belongs to: its default
+// and DatadogAgentProfile DDAIs share ImageCaches.
+func prePullScope(ddai *v1alpha1.DatadogAgentInternal) string {
+	if dda := ddai.GetLabels()[apicommon.DatadogAgentNameLabelKey]; dda != "" {
+		return dda
+	}
+	return ddai.Name
+}
+
+func newImageCacheObject() *unstructured.Unstructured {
+	imageCache := &unstructured.Unstructured{}
+	imageCache.SetGroupVersionKind(imageCacheGVK)
+	return imageCache
+}
+
+// isPrePullOwner reports whether the DDAI is attached to the ImageCache.
+func isPrePullOwner(imageCache *unstructured.Unstructured, ddai *v1alpha1.DatadogAgentInternal) bool {
+	return slices.ContainsFunc(imageCache.GetOwnerReferences(), func(ref metav1.OwnerReference) bool {
+		return isOwnerRefTo(ref, ddai)
+	})
+}
+
+func isOwnerRefTo(ref metav1.OwnerReference, ddai *v1alpha1.DatadogAgentInternal) bool {
+	gv, err := schema.ParseGroupVersion(ref.APIVersion)
+	return err == nil && gv.Group == v1alpha1.GroupVersion.Group && ref.Kind == "DatadogAgentInternal" && ref.Name == ddai.Name
 }
 
 // prePullSkipped records why the rollout proceeds without a complete pre-pull and returns true.
@@ -190,9 +254,16 @@ func setPrePullCondition(newStatus *v1alpha1.DatadogAgentInternalStatus, now met
 	condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.AgentImagePrePullConditionType, status, reason, message, true)
 }
 
-// buildImageCache returns a kube-fledged ImageCache pulling images on the nodes the DaemonSet targets.
-func (r *Reconciler) buildImageCache(ddai *v1alpha1.DatadogAgentInternal, ds *appsv1.DaemonSet, name string, images []string) (*unstructured.Unstructured, error) {
-	selectors := prePullNodeSelectors(&ds.Spec.Template.Spec)
+// buildImageCache returns a kube-fledged ImageCache pulling images on the nodes of the
+// DaemonSet and of the other DaemonSets of the DatadogAgent that share it, owned by the DDAI.
+func (r *Reconciler) buildImageCache(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, current, desired *appsv1.DaemonSet, name string, images []string) (*unstructured.Unstructured, error) {
+	siblings := r.prePullSiblingPodSpecs(ctx, ddai, current)
+	selectorSets := make([][]map[string]string, 0, 1+len(siblings))
+	selectorSets = append(selectorSets, prePullNodeSelectors(&desired.Spec.Template.Spec))
+	for _, spec := range siblings {
+		selectorSets = append(selectorSets, prePullNodeSelectors(spec))
+	}
+	selectors := unionNodeSelectors(selectorSets...)
 	cacheSpec := make([]any, 0, len(selectors))
 	for _, selector := range selectors {
 		entry := map[string]any{"images": toAnySlice(images)}
@@ -206,8 +277,8 @@ func (r *Reconciler) buildImageCache(ddai *v1alpha1.DatadogAgentInternal, ds *ap
 		cacheSpec = append(cacheSpec, entry)
 	}
 	spec := map[string]any{"cacheSpec": cacheSpec}
-	// Pull jobs run in the ImageCache namespace, the same as the DaemonSet, so its pull secrets apply.
-	if secrets := ds.Spec.Template.Spec.ImagePullSecrets; len(secrets) > 0 {
+	// Pull jobs run in the ImageCache namespace, the same as the DaemonSets, so their pull secrets apply.
+	if secrets := desired.Spec.Template.Spec.ImagePullSecrets; len(secrets) > 0 {
 		pullSecrets := make([]any, 0, len(secrets))
 		for _, s := range secrets {
 			pullSecrets = append(pullSecrets, map[string]any{"name": s.Name})
@@ -215,16 +286,56 @@ func (r *Reconciler) buildImageCache(ddai *v1alpha1.DatadogAgentInternal, ds *ap
 		spec["imagePullSecrets"] = pullSecrets
 	}
 
-	imageCache := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-	imageCache.SetGroupVersionKind(imageCacheGVK)
-	imageCache.SetNamespace(ds.Namespace)
+	imageCache := newImageCacheObject()
+	imageCache.Object["spec"] = spec
+	imageCache.SetNamespace(desired.Namespace)
 	imageCache.SetName(name)
-	imageCache.SetLabels(prePullLabels(ds.Name))
-	// Owned by the DDAI so it is garbage collected with it.
-	if err := controllerutil.SetControllerReference(ddai, imageCache, r.scheme); err != nil {
+	imageCache.SetLabels(prePullLabels(prePullScope(ddai)))
+	// The other DDAIs sharing it attach with their own owner reference.
+	if err := controllerutil.SetOwnerReference(ddai, imageCache, r.scheme); err != nil {
 		return nil, err
 	}
 	return imageCache, nil
+}
+
+// prePullSiblingPodSpecs returns the pod templates of the other DaemonSets of the same
+// DatadogAgent that currently run the same images as current: they move to the new images
+// along with it and share its ImageCache, which kube-fledged cannot extend to more nodes
+// later. DaemonSets running other images (a Windows profile) get their own ImageCache.
+func (r *Reconciler) prePullSiblingPodSpecs(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, current *appsv1.DaemonSet) []*corev1.PodSpec {
+	logger := ctrl.LoggerFrom(ctx)
+	ddais := &v1alpha1.DatadogAgentInternalList{}
+	if err := r.client.List(ctx, ddais, client.InNamespace(ddai.Namespace), client.MatchingLabels{apicommon.DatadogAgentNameLabelKey: prePullScope(ddai)}); err != nil {
+		logger.Error(err, "Unable to list the DatadogAgentInternals sharing the agent image pre-pull")
+		return nil
+	}
+	siblings := map[string]bool{}
+	for _, item := range ddais.Items {
+		if item.Name != ddai.Name {
+			siblings[item.Name] = true
+		}
+	}
+	if len(siblings) == 0 {
+		return nil
+	}
+	daemonSets := &appsv1.DaemonSetList{}
+	if err := r.client.List(ctx, daemonSets, client.InNamespace(ddai.Namespace)); err != nil {
+		logger.Error(err, "Unable to list the DaemonSets sharing the agent image pre-pull")
+		return nil
+	}
+	currentImages := podImages(&current.Spec.Template.Spec)
+	var specs []*corev1.PodSpec
+	for i := range daemonSets.Items {
+		ds := &daemonSets.Items[i]
+		owner := metav1.GetControllerOf(ds)
+		if owner == nil || owner.Kind != "DatadogAgentInternal" || !siblings[owner.Name] {
+			continue
+		}
+		if slices.Equal(podImages(&ds.Spec.Template.Spec), currentImages) {
+			specs = append(specs, &ds.Spec.Template.Spec)
+		}
+	}
+	return specs
 }
 
 // maxPrePullCacheEntries bounds the ImageCache entries built from a DaemonSet's node
@@ -289,21 +400,42 @@ func prePullNodeSelectors(spec *corev1.PodSpec) []map[string]string {
 	if len(selectors) == 0 || len(selectors) > maxPrePullCacheEntries {
 		return []map[string]string{base}
 	}
-	// An empty selector (every node) covers all others; drop duplicates.
-	seen := map[string]bool{}
+	return unionNodeSelectors(selectors)
+}
+
+// unionNodeSelectors merges selector sets into the entries matching any of them: an
+// entry covered by a broader one (a subset of its labels, the empty selector covering
+// every node) is dropped, and the result is sorted. Past maxPrePullCacheEntries, it
+// falls back to every node.
+func unionNodeSelectors(sets ...[]map[string]string) []map[string]string {
+	var all []map[string]string
+	for _, set := range sets {
+		all = append(all, set...)
+	}
 	var out []map[string]string
-	for _, sel := range selectors {
-		if len(sel) == 0 {
-			return []map[string]string{sel}
-		}
-		key := selectorKey(sel)
-		if !seen[key] {
-			seen[key] = true
+	for i, sel := range all {
+		covered := slices.ContainsFunc(all, func(other map[string]string) bool {
+			return len(other) < len(sel) && isSubMap(other, sel)
+		}) || slices.ContainsFunc(all[:i], func(other map[string]string) bool { return maps.Equal(other, sel) })
+		if !covered {
 			out = append(out, sel)
 		}
 	}
+	if len(out) > maxPrePullCacheEntries {
+		return []map[string]string{{}}
+	}
 	slices.SortFunc(out, func(a, b map[string]string) int { return strings.Compare(selectorKey(a), selectorKey(b)) })
 	return out
+}
+
+// isSubMap reports whether every label of sub is in m with the same value.
+func isSubMap(sub, m map[string]string) bool {
+	for k, v := range sub {
+		if mv, ok := m[k]; !ok || mv != v {
+			return false
+		}
+	}
+	return true
 }
 
 func selectorKey(sel map[string]string) string {
@@ -315,18 +447,20 @@ func selectorKey(sel map[string]string) string {
 	return strings.Join(parts, ",")
 }
 
-// reconcileKeptPrePull handles the ImageCaches of a DaemonSet whose update needs no
-// pre-pull, desiredImages being the images of its desired pod template:
+// reconcileKeptPrePull handles the ImageCaches the DDAI is attached to when its
+// DaemonSet update needs no pre-pull, desiredImages being the images of its desired
+// pod template:
 //   - a cache for images the DaemonSet does not use anymore was abandoned (the
-//     version changed back before the pull finished): it is deleted;
-//   - a cache for images the DaemonSet uses is kept while its pods are being
-//     replaced, then deleted once every pod runs the current template.
+//     version changed back before the pull finished): the DDAI detaches from it;
+//   - a cache for images the DaemonSet uses stays attached while its pods are being
+//     replaced; the DDAI detaches once every pod runs the current template.
 //
-// Which caches to delete is decided from the caches and the DaemonSet, not from the
-// condition: the DDAI read from the cache can be older than the DaemonSet, and a stale
-// condition must not delete a cache the rollout still relies on. The condition only
-// avoids listing caches when no pre-pull happened.
-func (r *Reconciler) reconcileKeptPrePull(ctx context.Context, ds *appsv1.DaemonSet, desiredImages []string, newStatus *v1alpha1.DatadogAgentInternalStatus) {
+// The DDAI only detaches itself; the ImageCache is deleted with its last owner.
+// Which caches to detach from is decided from the caches and the DaemonSet, not from
+// the condition: the DDAI read from the cache can be older than the DaemonSet, and a
+// stale condition must not drop a cache the rollout still relies on. The condition
+// only avoids listing caches when no pre-pull happened.
+func (r *Reconciler) reconcileKeptPrePull(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, ds *appsv1.DaemonSet, desiredImages []string, newStatus *v1alpha1.DatadogAgentInternalStatus) {
 	c := condition.GetDDAICondition(newStatus, common.AgentImagePrePullConditionType)
 	if c == nil {
 		return
@@ -336,11 +470,11 @@ func (r *Reconciler) reconcileKeptPrePull(ctx context.Context, ds *appsv1.Daemon
 		return
 	}
 	rolledOut := daemonSetRolledOut(ds) && slices.Equal(podImages(&ds.Spec.Template.Spec), desiredImages)
-	kept, err := r.deletePrePullImageCaches(ctx, ds, func(_ string, cacheImages []string) bool {
+	kept, err := r.detachPrePullImageCaches(ctx, ddai, func(_ string, cacheImages []string) bool {
 		return !rolledOut && isSubset(cacheImages, desiredImages)
 	})
 	if err != nil && !meta.IsNoMatchError(err) {
-		ctrl.LoggerFrom(ctx).Error(err, "Unable to delete agent image pre-pull ImageCaches")
+		ctrl.LoggerFrom(ctx).Error(err, "Unable to detach from agent image pre-pull ImageCaches")
 		return
 	}
 	switch {
@@ -348,9 +482,9 @@ func (r *Reconciler) reconcileKeptPrePull(ctx context.Context, ds *appsv1.Daemon
 		// The desired images went back to the running ones before the pull finished.
 		condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.AgentImagePrePullConditionType)
 	case released && rolledOut:
-		ctrl.LoggerFrom(ctx).Info("Agent rollout complete, deleted the image pre-pull ImageCache")
+		ctrl.LoggerFrom(ctx).Info("Agent rollout complete, detached from the image pre-pull ImageCache")
 		setPrePullCondition(newStatus, metav1.Now(), c.Status, prePullReasonRolloutComplete,
-			strings.TrimSuffix(c.Message, prePullKeptSuffix)+"; DaemonSet rollout complete, ImageCache deleted")
+			strings.TrimSuffix(c.Message, prePullKeptSuffix)+"; DaemonSet rollout complete, detached from the ImageCache")
 	}
 }
 
@@ -360,27 +494,53 @@ func daemonSetRolledOut(ds *appsv1.DaemonSet) bool {
 		ds.Status.UpdatedNumberScheduled >= ds.Status.DesiredNumberScheduled
 }
 
-// deletePrePullImageCaches deletes the ImageCaches created for the DaemonSet, except those
-// keep returns true for, and returns how many were kept.
-func (r *Reconciler) deletePrePullImageCaches(ctx context.Context, ds *appsv1.DaemonSet, keep func(name string, images []string) bool) (int, error) {
+// detachPrePullImageCaches detaches the DDAI from the ImageCaches of its DatadogAgent it is
+// attached to, except those keep returns true for, and returns how many it stays attached to.
+func (r *Reconciler) detachPrePullImageCaches(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, keep func(name string, images []string) bool) (int, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(imageCacheGVK.GroupVersion().WithKind(imageCacheGVK.Kind + "List"))
-	if err := r.client.List(ctx, list, client.InNamespace(ds.Namespace), client.MatchingLabels(prePullLabels(ds.Name))); err != nil {
+	if err := r.client.List(ctx, list, client.InNamespace(ddai.Namespace), client.MatchingLabels(prePullLabels(prePullScope(ddai)))); err != nil {
 		return 0, err
 	}
 	kept := 0
 	for i := range list.Items {
 		item := &list.Items[i]
+		if !isPrePullOwner(item, ddai) {
+			continue
+		}
 		if keep(item.GetName(), imageCacheImages(item)) {
 			kept++
 			continue
 		}
-		if err := r.client.Delete(ctx, item); err != nil && !apierrors.IsNotFound(err) {
+		if err := r.detachImageCache(ctx, ddai, item); err != nil {
 			return kept, err
 		}
-		ctrl.LoggerFrom(ctx).V(1).Info("Deleted agent image pre-pull ImageCache", "imageCache", item.GetName())
 	}
 	return kept, nil
+}
+
+// detachImageCache removes the DDAI owner reference from the ImageCache, and deletes the
+// ImageCache if the DDAI was its last owner. The delete is conditional on the
+// resourceVersion read: a DDAI attaching meanwhile makes it fail, keeping the cache.
+func (r *Reconciler) detachImageCache(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, imageCache *unstructured.Unstructured) error {
+	logger := ctrl.LoggerFrom(ctx).WithValues("imageCache", imageCache.GetName())
+	owners := slices.DeleteFunc(slices.Clone(imageCache.GetOwnerReferences()), func(ref metav1.OwnerReference) bool {
+		return isOwnerRefTo(ref, ddai)
+	})
+	if len(owners) == 0 {
+		resourceVersion := imageCache.GetResourceVersion()
+		if err := r.client.Delete(ctx, imageCache, client.Preconditions{ResourceVersion: &resourceVersion}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		logger.Info("Deleted the agent image pre-pull ImageCache, no DatadogAgentInternal attached anymore")
+		return nil
+	}
+	imageCache.SetOwnerReferences(owners)
+	if err := r.client.Update(ctx, imageCache); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	logger.V(1).Info("Detached from the agent image pre-pull ImageCache", "remainingOwners", len(owners))
+	return nil
 }
 
 // imageCacheImages returns the images listed in the ImageCache spec.
@@ -407,10 +567,10 @@ func isSubset(subset, set []string) bool {
 	return true
 }
 
-func prePullLabels(dsName string) map[string]string {
-	value := dsName
+func prePullLabels(scope string) map[string]string {
+	value := scope
 	if len(validation.IsValidLabelValue(value)) > 0 {
-		value = shortHash(dsName)
+		value = shortHash(scope)
 	}
 	return map[string]string{
 		kubernetes.AppKubernetesManageByLabelKey: "datadog-operator",
@@ -418,11 +578,11 @@ func prePullLabels(dsName string) map[string]string {
 	}
 }
 
-// imageCacheName is stable for a DaemonSet and image set. It stays within 63
+// imageCacheName is stable for a DatadogAgent and image set. It stays within 63
 // characters because kube-fledged uses it as a label value on its pull jobs.
-func imageCacheName(dsName string, images []string) string {
+func imageCacheName(scope string, images []string) string {
 	suffix := "-prepull-" + shortHash(strings.Join(images, ","))
-	prefix := dsName
+	prefix := scope
 	if maxLen := validation.LabelValueMaxLength - len(suffix); len(prefix) > maxLen {
 		prefix = strings.TrimRight(prefix[:maxLen], "-.")
 	}

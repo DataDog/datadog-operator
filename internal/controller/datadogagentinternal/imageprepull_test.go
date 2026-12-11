@@ -7,6 +7,7 @@ package datadogagentinternal
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,10 +22,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/condition"
@@ -162,8 +165,8 @@ func TestPrePull_WaitsForImageCacheBeforeUpdatingDaemonSet(t *testing.T) {
 	caches := listImageCaches(t, r)
 	require.Len(t, caches, 1)
 	ic := caches[0]
-	assert.Equal(t, imageCacheName("dda-foo-agent", []string{prePullNewImage}), ic.GetName())
-	assert.Equal(t, "dda-foo-agent", ic.GetLabels()[prePullForLabelKey])
+	assert.Equal(t, imageCacheName("dda-foo", []string{prePullNewImage}), ic.GetName())
+	assert.Equal(t, "dda-foo", ic.GetLabels()[prePullForLabelKey], "labelled with the DatadogAgent sharing it")
 	require.Len(t, ic.GetOwnerReferences(), 1)
 	assert.Equal(t, ddai.Name, ic.GetOwnerReferences()[0].Name)
 	cacheSpec, _, _ := unstructured.NestedSlice(ic.Object, "spec", "cacheSpec")
@@ -248,8 +251,8 @@ func TestPrePull_ProceedsAfterTimeout(t *testing.T) {
 	stale := &unstructured.Unstructured{}
 	stale.SetGroupVersionKind(imageCacheGVK)
 	stale.SetNamespace("ns-1")
-	stale.SetName(imageCacheName("dda-foo-agent", []string{prePullNewImage}))
-	stale.SetLabels(prePullLabels("dda-foo-agent"))
+	stale.SetName(imageCacheName("dda-foo", []string{prePullNewImage}))
+	stale.SetLabels(prePullLabels("dda-foo"))
 	stale.SetCreationTimestamp(metav1.NewTime(time.Now().Add(-2 * time.Minute)))
 	require.NoError(t, unstructured.SetNestedField(stale.Object, "Processing", "status", "status"))
 	require.NoError(t, r.client.Create(context.Background(), stale))
@@ -274,7 +277,7 @@ func TestPrePull_NewVersionDuringRolloutReplacesKeptCache(t *testing.T) {
 
 	prePullReconcile(t, r, ddai, prePullOldImage, status)
 	prePullReconcile(t, r, ddai, prePullNewImage, status)
-	setImageCacheStatus(t, r, imageCacheName("dda-foo-agent", []string{prePullNewImage}), imageCacheStatusSucceeded)
+	setImageCacheStatus(t, r, imageCacheName("dda-foo", []string{prePullNewImage}), imageCacheStatusSucceeded)
 	prePullReconcile(t, r, ddai, prePullNewImage, status)
 	require.Equal(t, prePullNewImage, agentImage(t, r))
 	setDaemonSetRollout(t, r, 3, 10)
@@ -283,7 +286,7 @@ func TestPrePull_NewVersionDuringRolloutReplacesKeptCache(t *testing.T) {
 	assert.Equal(t, prePullPollPeriod, prePullReconcile(t, r, ddai, newerImage, status))
 	caches := listImageCaches(t, r)
 	require.Len(t, caches, 1)
-	assert.Equal(t, imageCacheName("dda-foo-agent", []string{newerImage}), caches[0].GetName())
+	assert.Equal(t, imageCacheName("dda-foo", []string{newerImage}), caches[0].GetName())
 	assert.Equal(t, prePullReasonInProgress, prePullCondition(status).Reason)
 }
 
@@ -299,7 +302,7 @@ func TestPrePull_VersionChangedMidPull(t *testing.T) {
 
 	caches := listImageCaches(t, r)
 	require.Len(t, caches, 1, "the cache for the abandoned image must be deleted")
-	assert.Equal(t, imageCacheName("dda-foo-agent", []string{newerImage}), caches[0].GetName())
+	assert.Equal(t, imageCacheName("dda-foo", []string{newerImage}), caches[0].GetName())
 	assert.Equal(t, prePullOldImage, agentImage(t, r))
 
 	// Reverting to the running image drops the pending pre-pull.
@@ -350,8 +353,8 @@ func TestPrePull_DisabledByDefault(t *testing.T) {
 
 func TestImageCacheName(t *testing.T) {
 	images := []string{prePullNewImage}
-	assert.Equal(t, imageCacheName("dda-foo-agent", images), imageCacheName("dda-foo-agent", images), "name must be stable")
-	assert.NotEqual(t, imageCacheName("dda-foo-agent", images), imageCacheName("dda-foo-agent", []string{prePullOldImage}))
+	assert.Equal(t, imageCacheName("dda-foo", images), imageCacheName("dda-foo", images), "name must be stable")
+	assert.NotEqual(t, imageCacheName("dda-foo", images), imageCacheName("dda-foo", []string{prePullOldImage}))
 
 	long := imageCacheName(strings.Repeat("a", 80)+"-agent", images)
 	assert.LessOrEqual(t, len(long), 63)
@@ -379,7 +382,7 @@ func TestPrePull_StaleStatusDoesNotDeleteCacheDuringRollout(t *testing.T) {
 	staleStatus := status.DeepCopy()
 	require.Equal(t, prePullReasonInProgress, prePullCondition(staleStatus).Reason)
 
-	setImageCacheStatus(t, r, imageCacheName("dda-foo-agent", []string{prePullNewImage}), imageCacheStatusSucceeded)
+	setImageCacheStatus(t, r, imageCacheName("dda-foo", []string{prePullNewImage}), imageCacheStatusSucceeded)
 	prePullReconcile(t, r, ddai, prePullNewImage, status)
 	require.Equal(t, prePullNewImage, agentImage(t, r))
 	setDaemonSetRollout(t, r, 1, 10)
@@ -524,4 +527,201 @@ func TestPrePull_ProfileDaemonSetTargetsItsNodes(t *testing.T) {
 		"images":       []any{prePullNewImage},
 		"nodeSelector": map[string]any{"pool": "special", profileLabel: "special"},
 	}}, cacheSpec)
+}
+
+// sharedPrePullFixture is a DatadogAgent "dda-foo" with a default DDAI and a profile DDAI,
+// each with its DaemonSet.
+type sharedPrePullFixture struct {
+	r                     *Reconciler
+	defaultDDAI, profDDAI *v1alpha1.DatadogAgentInternal
+	defaultSt, profSt     *v1alpha1.DatadogAgentInternalStatus
+}
+
+const sharedProfileLabel = "agent.datadoghq.com/datadogagentprofile-ns-1"
+
+func newSharedPrePullFixture(t *testing.T) *sharedPrePullFixture {
+	t.Helper()
+	r := newPrePullTestReconciler(true)
+	newDDAI := func(name string) *v1alpha1.DatadogAgentInternal {
+		ddai := &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: "ns-1",
+			Labels: map[string]string{apicommon.DatadogAgentNameLabelKey: "dda-foo"},
+		}}
+		require.NoError(t, r.client.Create(context.Background(), ddai))
+		return ddai
+	}
+	return &sharedPrePullFixture{
+		r:           r,
+		defaultDDAI: newDDAI("dda-foo"),
+		profDDAI:    newDDAI("dda-foo-special"),
+		defaultSt:   &v1alpha1.DatadogAgentInternalStatus{},
+		profSt:      &v1alpha1.DatadogAgentInternalStatus{},
+	}
+}
+
+func sharedDaemonSet(name, image string, profile bool) *appsv1.DaemonSet {
+	ds := newPrePullTestDaemonSet(image)
+	ds.Name = name
+	if profile {
+		ds.Spec.Template.Spec.Affinity = nodeAffinity([]corev1.NodeSelectorRequirement{
+			{Key: sharedProfileLabel, Operator: corev1.NodeSelectorOpIn, Values: []string{"special"}},
+		})
+	} else {
+		ds.Spec.Template.Spec.Affinity = nodeAffinity([]corev1.NodeSelectorRequirement{
+			{Key: sharedProfileLabel, Operator: corev1.NodeSelectorOpDoesNotExist},
+		})
+	}
+	return ds
+}
+
+func (f *sharedPrePullFixture) reconcileDefault(t *testing.T, image string) time.Duration {
+	t.Helper()
+	res, err := f.r.createOrUpdateDaemonset(context.Background(), f.defaultDDAI, sharedDaemonSet("dda-foo-agent", image, false), f.defaultSt, updateDSStatusV2WithAgent)
+	require.NoError(t, err)
+	return res.RequeueAfter
+}
+
+func (f *sharedPrePullFixture) reconcileProfile(t *testing.T, image string) time.Duration {
+	t.Helper()
+	res, err := f.r.createOrUpdateDaemonset(context.Background(), f.profDDAI, sharedDaemonSet("special-agent", image, true), f.profSt, updateDSStatusV2WithAgent)
+	require.NoError(t, err)
+	return res.RequeueAfter
+}
+
+func (f *sharedPrePullFixture) image(t *testing.T, dsName string) string {
+	t.Helper()
+	return getDaemonSet(t, f.r, sharedDaemonSet(dsName, "", false)).Spec.Template.Spec.Containers[0].Image
+}
+
+func (f *sharedPrePullFixture) setRollout(t *testing.T, dsName string, updated, desired int32) {
+	t.Helper()
+	ds := getDaemonSet(t, f.r, sharedDaemonSet(dsName, "", false))
+	ds.Status.ObservedGeneration = ds.Generation
+	ds.Status.DesiredNumberScheduled = desired
+	ds.Status.UpdatedNumberScheduled = updated
+	require.NoError(t, f.r.client.Status().Update(context.Background(), ds))
+}
+
+func ownerNames(ic unstructured.Unstructured) []string {
+	var names []string
+	for _, ref := range ic.GetOwnerReferences() {
+		names = append(names, ref.Name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func TestPrePull_SharedImageCacheAcrossDDAIs(t *testing.T) {
+	f := newSharedPrePullFixture(t)
+	f.reconcileDefault(t, prePullOldImage)
+	f.reconcileProfile(t, prePullOldImage)
+
+	// The profile DDAI gets the new version first and creates the ImageCache, targeting
+	// the nodes of both DaemonSets: the default one covers every Linux node.
+	assert.Equal(t, prePullPollPeriod, f.reconcileProfile(t, prePullNewImage))
+	caches := listImageCaches(t, f.r)
+	require.Len(t, caches, 1)
+	assert.Equal(t, imageCacheName("dda-foo", []string{prePullNewImage}), caches[0].GetName())
+	assert.Equal(t, "dda-foo", caches[0].GetLabels()[prePullForLabelKey])
+	cacheSpec, _, _ := unstructured.NestedSlice(caches[0].Object, "spec", "cacheSpec")
+	assert.Equal(t, []any{map[string]any{
+		"images":       []any{prePullNewImage},
+		"nodeSelector": map[string]any{"kubernetes.io/os": "linux"},
+	}}, cacheSpec)
+	assert.Equal(t, []string{"dda-foo-special"}, ownerNames(caches[0]))
+
+	// The default DDAI attaches to it instead of creating its own.
+	assert.Equal(t, prePullPollPeriod, f.reconcileDefault(t, prePullNewImage))
+	caches = listImageCaches(t, f.r)
+	require.Len(t, caches, 1, "one ImageCache shared by both DDAIs")
+	assert.Equal(t, []string{"dda-foo", "dda-foo-special"}, ownerNames(caches[0]))
+	for _, ref := range caches[0].GetOwnerReferences() {
+		assert.False(t, ptr.Deref(ref.Controller, false), "shared: no controller owner")
+	}
+
+	// Both are released by the same ImageCache.
+	setImageCacheStatus(t, f.r, caches[0].GetName(), imageCacheStatusSucceeded)
+	assert.Zero(t, f.reconcileDefault(t, prePullNewImage))
+	assert.Zero(t, f.reconcileProfile(t, prePullNewImage))
+	assert.Equal(t, prePullNewImage, f.image(t, "dda-foo-agent"))
+	assert.Equal(t, prePullNewImage, f.image(t, "special-agent"))
+
+	// The default rollout completes first: it detaches, the profile keeps the cache.
+	f.setRollout(t, "dda-foo-agent", 3, 3)
+	f.setRollout(t, "special-agent", 1, 2)
+	f.reconcileDefault(t, prePullNewImage)
+	f.reconcileProfile(t, prePullNewImage)
+	caches = listImageCaches(t, f.r)
+	require.Len(t, caches, 1)
+	assert.Equal(t, []string{"dda-foo-special"}, ownerNames(caches[0]))
+	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(f.defaultSt).Reason)
+	assert.Equal(t, prePullReasonSucceeded, prePullCondition(f.profSt).Reason)
+
+	// The last owner detaches: the ImageCache is deleted.
+	f.setRollout(t, "special-agent", 2, 2)
+	f.reconcileProfile(t, prePullNewImage)
+	assert.Empty(t, listImageCaches(t, f.r))
+	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(f.profSt).Reason)
+}
+
+func TestPrePull_SharedImageCacheSkipsDaemonSetsOnOtherImages(t *testing.T) {
+	f := newSharedPrePullFixture(t)
+	// A Windows profile of the same DatadogAgent runs another image on Windows nodes.
+	winDDAI := &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{
+		Name: "dda-foo-windows", Namespace: "ns-1",
+		Labels: map[string]string{apicommon.DatadogAgentNameLabelKey: "dda-foo"},
+	}}
+	require.NoError(t, f.r.client.Create(context.Background(), winDDAI))
+	winDS := newPrePullTestDaemonSet("registry.datadoghq.com/agent:7.70.0-servercore")
+	winDS.Name = "windows-agent"
+	winDS.Spec.Template.Spec.NodeSelector = map[string]string{"kubernetes.io/os": "windows"}
+	_, err := f.r.createOrUpdateDaemonset(context.Background(), winDDAI, winDS, &v1alpha1.DatadogAgentInternalStatus{}, updateDSStatusV2WithAgent)
+	require.NoError(t, err)
+
+	f.reconcileProfile(t, prePullOldImage)
+	f.reconcileProfile(t, prePullNewImage)
+	caches := listImageCaches(t, f.r)
+	require.Len(t, caches, 1)
+	cacheSpec, _, _ := unstructured.NestedSlice(caches[0].Object, "spec", "cacheSpec")
+	// No default DaemonSet yet and the Windows one runs other images: only the profile nodes.
+	assert.Equal(t, []any{map[string]any{
+		"images":       []any{prePullNewImage},
+		"nodeSelector": map[string]any{"kubernetes.io/os": "linux", sharedProfileLabel: "special"},
+	}}, cacheSpec)
+}
+
+func TestPrePull_SharedImageCacheOnlyDetachesItself(t *testing.T) {
+	f := newSharedPrePullFixture(t)
+	const newerImage = "registry.datadoghq.com/agent:7.72.0"
+	f.reconcileDefault(t, prePullOldImage)
+	f.reconcileProfile(t, prePullOldImage)
+	f.reconcileDefault(t, prePullNewImage)
+	f.reconcileProfile(t, prePullNewImage)
+	require.Len(t, listImageCaches(t, f.r), 1)
+
+	// The default DDAI moves on to a newer version mid pull: it detaches from the shared
+	// cache, which the profile DDAI still waits on, and creates the newer one.
+	assert.Equal(t, prePullPollPeriod, f.reconcileDefault(t, newerImage))
+	byName := map[string][]string{}
+	for _, ic := range listImageCaches(t, f.r) {
+		byName[ic.GetName()] = ownerNames(ic)
+	}
+	assert.Equal(t, map[string][]string{
+		imageCacheName("dda-foo", []string{prePullNewImage}): {"dda-foo-special"},
+		imageCacheName("dda-foo", []string{newerImage}):      {"dda-foo"},
+	}, byName)
+
+	// The profile DDAI goes back to the running version: it was the last owner.
+	assert.Zero(t, f.reconcileProfile(t, prePullOldImage))
+	caches := listImageCaches(t, f.r)
+	require.Len(t, caches, 1)
+	assert.Equal(t, imageCacheName("dda-foo", []string{newerImage}), caches[0].GetName())
+}
+
+func TestUnionNodeSelectors(t *testing.T) {
+	linux := map[string]string{"kubernetes.io/os": "linux"}
+	profile := map[string]string{"kubernetes.io/os": "linux", "p": "special"}
+	assert.Equal(t, []map[string]string{linux}, unionNodeSelectors([]map[string]string{profile}, []map[string]string{linux}), "a broader selector covers a narrower one")
+	assert.Equal(t, []map[string]string{{}}, unionNodeSelectors([]map[string]string{profile}, []map[string]string{{}}), "every node covers everything")
+	assert.Equal(t, []map[string]string{{"pool": "a"}, {"pool": "b"}}, unionNodeSelectors([]map[string]string{{"pool": "b"}}, []map[string]string{{"pool": "a"}, {"pool": "b"}}))
 }

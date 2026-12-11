@@ -44,7 +44,7 @@ type DatadogAgentInternalReconciler struct {
 // +kubebuilder:rbac:groups=datadoghq.com,resources=datadogagentinternals,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=datadoghq.com,resources=datadogagentinternals/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=datadoghq.com,resources=datadogagentinternals/finalizers,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=kubefledged.io,resources=imagecaches,verbs=get;list;create;delete
+// +kubebuilder:rbac:groups=kubefledged.io,resources=imagecaches,verbs=get;list;create;update;delete
 
 // Reconcile loop for DatadogAgent.
 func (r *DatadogAgentInternalReconciler) Reconcile(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) (ctrl.Result, error) {

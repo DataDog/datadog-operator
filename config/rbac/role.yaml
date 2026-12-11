@@ -482,6 +482,7 @@ rules:
   - delete
   - get
   - list
+  - update
 - apiGroups:
   - kueue.x-k8s.io
   resources:
