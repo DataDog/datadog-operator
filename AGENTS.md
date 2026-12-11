@@ -2,32 +2,45 @@
 
 Kubernetes Operator managing Datadog resources (Agent, Monitors, SLOs, Dashboards, etc.) via multiple controllers.
 
-## Build & Test
+## Commands (`Makefile`)
+
+Always check `Makefile` (or run `make help`) for important commands—building binaries and images, linting, testing, deploying, and workspace sync (`make sync`). Do not run raw `docker build` or reinvent CI commands; targets like `make docker-build-ci` pass required build args (`SGC_VERSION`, `LDFLAGS`, etc.).
+
+- `make test` is slow (builds, formats, verifies licenses, and runs all tests); prefer `go test ./...` or `make ci-test` for fast iteration, and run `make lint` before committing.
+
+## Go Toolchain
+
+Always use the exact Go toolchain specified in `go.work` (matching CI) to avoid build, lint, `go.mod`/`go.sum`, or codegen mismatches:
 
 ```bash
-make build                    # Build manager + kubectl plugin (includes generate + lint)
-make managergobuild           # Build only Go binary (skip lint/generate)
-go test ./...                 # Unit tests only
-make ci-test                  # Unit + integration tests (no build/fmt/licenses)
-make lint                     # golangci-lint + go vet — run before committing
-go test ./path/to/pkg/ -run TestName  # Single test
+export GOTOOLCHAIN=$(awk '/^toolchain /{print $2}' go.work)
 ```
 
-## Code Generation
+Do not use `GOTOOLCHAIN=local` or a different locally installed Go version.
 
-Run after changing API types or kubebuilder markers:
+## Local Dev & QA (`kind`)
+
+Test changes locally on a `kind` cluster using a custom build:
 
 ```bash
-make generate && make manifests
+IMG=test/operator:dev make docker-build-ci
+kind load docker-image test/operator:dev   # add --name <cluster> if needed
 ```
 
-## Gotchas
+Then deploy the image to the cluster (e.g. `IMG=test/operator:dev make deploy` without committing the resulting edit to `config/manager/kustomization.yaml` or via Helm with `imagePullPolicy: IfNotPresent` after pushing it to a repository).
 
-- Run `make sync` after dependency changes (Go workspace: root `.` + `api/`)
-- CRD types file (`api/datadoghq/v2alpha1/datadogagent_types.go`) is very large — read only the section you need
-- `make test` is slow (builds + formats + licenses + all tests). Use `go test ./...` or `make ci-test` for quick iteration
+## CRD Changes
 
-## Deep Dives
+Renaming or removing a CRD field once released is difficult and can break customers. For experimental features—or anything still under active development or whose naming/shape may change—use annotations on the CR first instead of adding CRD fields, and promote to `spec` once the API is stable (read via `featureutils.HasFeatureEnableAnnotation` / `GetFeatureConfigAnnotation`):
 
-- [DatadogAgent architecture & reconciliation flow](docs/agents/architecture.md)
-- [DatadogAgent feature development playbooks](docs/agents/feature-development.md)
+```yaml
+metadata:
+  annotations:
+    agent.datadoghq.com/my-feature-enabled: "true"
+    agent.datadoghq.com/my-feature-config: '{"option": "value"}'
+```
+
+## Pull Requests
+
+- Do **not** simply add `qa/skip-qa` to satisfy the PR linter. Always assign the upcoming release milestone instead; only use `qa/skip-qa` when the change truly needs no QA (e.g. docs, tooling, or test-only changes with no impact on shipped behavior).
+- Include clear QA instructions and how QA was performed locally so the change can be re-tested against the public image once the release candidate is released.
