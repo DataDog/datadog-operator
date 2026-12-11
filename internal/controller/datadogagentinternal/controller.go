@@ -77,6 +77,11 @@ type ReconcilerOptions struct {
 	RolloutOnConfigMapChangeEnabled bool
 	DefaultDataPlaneLinuxEnabled    bool
 	APIReader                       client.Reader
+	// AgentImagePrePullEnabled pre-pulls new node Agent images through kube-fledged
+	// before rolling them out to the node Agent DaemonSet.
+	AgentImagePrePullEnabled bool
+	// AgentImagePrePullTimeout bounds how long a rollout waits for the pre-pull.
+	AgentImagePrePullTimeout time.Duration
 }
 
 // Reconciler is the internal reconciler for Datadog Agent

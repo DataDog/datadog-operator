@@ -128,8 +128,10 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 
 	// 2.b. Node Agent. provider is read from the DDAI annotation above — the DDA
 	// controller stamps gke-autopilot there for both the OOTB and experimental opt-in paths.
+	// A non-zero result without error (waiting for the agent image pre-pull) does not stop the
+	// reconcile: it is carried to the end so the remaining steps still run.
 	result, err = r.reconcileV2Agent(ctx, requiredComponents, append(configuredFeatures, enabledFeatures...), instance, resourceManagers, newStatus, provider, conditionMessages)
-	if utils.ShouldReturn(result, err) {
+	if err != nil {
 		return r.updateStatusIfNeeded(ctx, instance, newStatus, result, err, now)
 	}
 	// All components, including the Node Agent, have now checked for conflicts.

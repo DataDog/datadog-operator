@@ -63,6 +63,8 @@ type SetupOptions struct {
 	UntaintControllerWaitForCSIDriver bool
 	RolloutOnConfigMapChangeEnabled   bool
 	DefaultDataPlaneLinuxEnabled      bool
+	AgentImagePrePullEnabled          bool
+	AgentImagePrePullTimeout          time.Duration
 	ComponentHealthEnabled            bool
 	ComponentHealthIntakeEnabled      bool
 	ComponentHealthIntakeURL          string
@@ -151,6 +153,8 @@ func startDatadogAgentInternal(logger logr.Logger, mgr manager.Manager, pInfo ku
 			RolloutOnConfigMapChangeEnabled: options.RolloutOnConfigMapChangeEnabled,
 			DefaultDataPlaneLinuxEnabled:    options.DefaultDataPlaneLinuxEnabled,
 			APIReader:                       mgr.GetAPIReader(),
+			AgentImagePrePullEnabled:        options.AgentImagePrePullEnabled,
+			AgentImagePrePullTimeout:        options.AgentImagePrePullTimeout,
 		},
 	}).SetupWithManager(mgr, metricForwardersMgr)
 }
