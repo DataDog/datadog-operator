@@ -20,6 +20,8 @@ Do not use `GOTOOLCHAIN=local` or a different locally installed Go version.
 
 ## Local Dev & QA (`kind`)
 
+Before **every** cluster command (`kubectl`, `helm`, `make deploy`, `make install`, etc.)—not just the first time, since the active kubeconfig context can change mid-session—verify that `kubectl config current-context` points to a local `kind` cluster (or pass `--context kind-<name>` explicitly) so you never target a remote cluster.
+
 Test changes locally on a `kind` cluster using a custom build:
 
 ```bash
