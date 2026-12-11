@@ -130,6 +130,17 @@ func setImageCacheStatus(t *testing.T, r *Reconciler, name, status string) {
 	require.NoError(t, r.client.Update(context.Background(), ic))
 }
 
+// setDaemonSetRollout sets the DaemonSet status as the DaemonSet controller would,
+// with updated of desired pods running the current template.
+func setDaemonSetRollout(t *testing.T, r *Reconciler, updated, desired int32) {
+	t.Helper()
+	ds := getDaemonSet(t, r, newPrePullTestDaemonSet(""))
+	ds.Status.ObservedGeneration = ds.Generation
+	ds.Status.DesiredNumberScheduled = desired
+	ds.Status.UpdatedNumberScheduled = updated
+	require.NoError(t, r.client.Status().Update(context.Background(), ds))
+}
+
 func prePullCondition(status *v1alpha1.DatadogAgentInternalStatus) *metav1.Condition {
 	return condition.GetDDAICondition(status, common.AgentImagePrePullConditionType)
 }
@@ -172,17 +183,33 @@ func TestPrePull_WaitsForImageCacheBeforeUpdatingDaemonSet(t *testing.T) {
 	assert.Equal(t, prePullPollPeriod, prePullReconcile(t, r, ddai, prePullNewImage, status))
 	assert.Equal(t, prePullOldImage, agentImage(t, r))
 
-	// Pulled: the DaemonSet is updated and the ImageCache removed.
+	// Pulled: the DaemonSet is updated; the ImageCache is kept for the rollout.
 	setImageCacheStatus(t, r, ic.GetName(), imageCacheStatusSucceeded)
 	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
 	assert.Equal(t, prePullNewImage, agentImage(t, r))
-	assert.Empty(t, listImageCaches(t, r))
+	assert.Len(t, listImageCaches(t, r), 1)
 	assert.Equal(t, metav1.ConditionTrue, prePullCondition(status).Status)
 	assert.Equal(t, prePullReasonSucceeded, prePullCondition(status).Reason)
+
+	// Rollout in progress: the ImageCache stays, so kube-fledged's refresh can pull
+	// again an image garbage collected before its node's turn.
+	setDaemonSetRollout(t, r, 4, 10)
+	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
+	assert.Len(t, listImageCaches(t, r), 1)
+	assert.Equal(t, prePullReasonSucceeded, prePullCondition(status).Reason)
+
+	// Rollout complete: the ImageCache is deleted.
+	setDaemonSetRollout(t, r, 10, 10)
+	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
+	assert.Empty(t, listImageCaches(t, r))
+	assert.Equal(t, metav1.ConditionTrue, prePullCondition(status).Status)
+	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(status).Reason)
+	assert.NotContains(t, prePullCondition(status).Message, prePullKeptSuffix)
 
 	// Steady state: nothing recreated.
 	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
 	assert.Empty(t, listImageCaches(t, r))
+	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(status).Reason)
 }
 
 func TestPrePull_ProceedsWhenImageCacheFails(t *testing.T) {
@@ -198,9 +225,16 @@ func TestPrePull_ProceedsWhenImageCacheFails(t *testing.T) {
 	setImageCacheStatus(t, r, caches[0].GetName(), imageCacheStatusFailed)
 	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
 	assert.Equal(t, prePullNewImage, agentImage(t, r))
-	assert.Empty(t, listImageCaches(t, r))
+	// Kept for the rollout: kube-fledged's refresh retries the nodes that failed.
+	assert.Len(t, listImageCaches(t, r), 1)
 	assert.Equal(t, metav1.ConditionFalse, prePullCondition(status).Status)
 	assert.Equal(t, prePullReasonFailed, prePullCondition(status).Reason)
+
+	setDaemonSetRollout(t, r, 2, 2)
+	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
+	assert.Empty(t, listImageCaches(t, r))
+	assert.Equal(t, metav1.ConditionFalse, prePullCondition(status).Status, "the status still tells the images were not pre-pulled")
+	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(status).Reason)
 }
 
 func TestPrePull_ProceedsAfterTimeout(t *testing.T) {
@@ -223,6 +257,34 @@ func TestPrePull_ProceedsAfterTimeout(t *testing.T) {
 	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
 	assert.Equal(t, prePullNewImage, agentImage(t, r))
 	assert.Equal(t, prePullReasonTimedOut, prePullCondition(status).Reason)
+	// Kept so the pull can still finish on the nodes the rollout has not reached yet.
+	assert.Len(t, listImageCaches(t, r), 1)
+
+	setDaemonSetRollout(t, r, 2, 2)
+	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, status))
+	assert.Empty(t, listImageCaches(t, r))
+	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(status).Reason)
+}
+
+func TestPrePull_NewVersionDuringRolloutReplacesKeptCache(t *testing.T) {
+	r := newPrePullTestReconciler(true)
+	ddai := newRolloutTestDDAI()
+	status := &v1alpha1.DatadogAgentInternalStatus{}
+	const newerImage = "registry.datadoghq.com/agent:7.72.0"
+
+	prePullReconcile(t, r, ddai, prePullOldImage, status)
+	prePullReconcile(t, r, ddai, prePullNewImage, status)
+	setImageCacheStatus(t, r, imageCacheName("dda-foo-agent", []string{prePullNewImage}), imageCacheStatusSucceeded)
+	prePullReconcile(t, r, ddai, prePullNewImage, status)
+	require.Equal(t, prePullNewImage, agentImage(t, r))
+	setDaemonSetRollout(t, r, 3, 10)
+
+	// A new version arrives before the rollout completes.
+	assert.Equal(t, prePullPollPeriod, prePullReconcile(t, r, ddai, newerImage, status))
+	caches := listImageCaches(t, r)
+	require.Len(t, caches, 1)
+	assert.Equal(t, imageCacheName("dda-foo-agent", []string{newerImage}), caches[0].GetName())
+	assert.Equal(t, prePullReasonInProgress, prePullCondition(status).Reason)
 }
 
 func TestPrePull_VersionChangedMidPull(t *testing.T) {
@@ -302,4 +364,27 @@ func TestNewImages(t *testing.T) {
 	desired.Containers = append(desired.Containers, corev1.Container{Name: "system-probe", Image: prePullOldImage})
 	assert.Equal(t, []string{prePullNewImage}, newImages(&current, &desired))
 	assert.Empty(t, newImages(&current, &current))
+}
+
+// A reconcile can read a DDAI older than the DaemonSet: the condition still says the
+// pull is in progress while the DaemonSet already runs the pre-pulled images. That
+// must not be taken for a cancelled pre-pull.
+func TestPrePull_StaleStatusDoesNotDeleteCacheDuringRollout(t *testing.T) {
+	r := newPrePullTestReconciler(true)
+	ddai := newRolloutTestDDAI()
+	status := &v1alpha1.DatadogAgentInternalStatus{}
+
+	prePullReconcile(t, r, ddai, prePullOldImage, status)
+	prePullReconcile(t, r, ddai, prePullNewImage, status)
+	staleStatus := status.DeepCopy()
+	require.Equal(t, prePullReasonInProgress, prePullCondition(staleStatus).Reason)
+
+	setImageCacheStatus(t, r, imageCacheName("dda-foo-agent", []string{prePullNewImage}), imageCacheStatusSucceeded)
+	prePullReconcile(t, r, ddai, prePullNewImage, status)
+	require.Equal(t, prePullNewImage, agentImage(t, r))
+	setDaemonSetRollout(t, r, 1, 10)
+
+	assert.Zero(t, prePullReconcile(t, r, ddai, prePullNewImage, staleStatus))
+	assert.Len(t, listImageCaches(t, r), 1, "the cache of the rollout in progress must be kept")
+	assert.NotNil(t, prePullCondition(staleStatus))
 }

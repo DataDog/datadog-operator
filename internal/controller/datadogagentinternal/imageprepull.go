@@ -43,10 +43,14 @@ import (
 // One ImageCache is created per (DaemonSet, new image set). kube-fledged only
 // processes an ImageCache once, on creation, and does not support changing its
 // nodeSelector, so a fresh object per image set keeps its status unambiguous.
-// The ImageCache is deleted when the DaemonSet update is released: deleting an
-// ImageCache does not remove images from the nodes (only a purge does), and
-// keeping it would make kube-fledged re-run pull jobs on every node at each
-// refresh.
+// The ImageCache is kept until every DaemonSet pod runs the new template, then
+// deleted. kube-fledged deletes its pull jobs once done, so until a node's agent
+// pod starts, nothing uses the pre-pulled image and kubelet image garbage
+// collection may remove it under disk pressure. With maxUnavailable=1 the last
+// nodes of a large cluster can wait a long time; while the ImageCache exists,
+// kube-fledged's periodic refresh pulls an evicted image again. Deleting it
+// afterwards does not remove images from the nodes (only a purge does), and
+// stops kube-fledged from re-running pull jobs on every node at each refresh.
 //
 // Pre-pulling is best effort: if kube-fledged is not installed, reports a
 // failure, or takes longer than the timeout, the rollout proceeds as it would
@@ -59,6 +63,10 @@ const (
 	prePullReasonTimedOut     = "PrePullTimedOut"
 	prePullReasonNotInstalled = "KubeFledgedNotInstalled"
 	prePullReasonError        = "PrePullError"
+	// prePullReasonRolloutComplete replaces the released reasons (succeeded, failed, timed
+	// out) once the rollout has completed and the ImageCache was deleted. The condition
+	// status keeps telling whether the images were pre-pulled.
+	prePullReasonRolloutComplete = "PrePullRolloutComplete"
 
 	// prePullForLabelKey is set on the ImageCaches the operator creates, to the
 	// name of the DaemonSet they pre-pull images for.
@@ -78,6 +86,9 @@ const (
 	imageCacheStatusNoImages = "NoImagesPulledOrDeleted"
 )
 
+// prePullKeptSuffix ends the condition message while the ImageCache is kept for the rollout.
+const prePullKeptSuffix = "; ImageCache kept until the DaemonSet rollout completes"
+
 var imageCacheGVK = schema.GroupVersionKind{Group: "kubefledged.io", Version: "v1alpha2", Kind: "ImageCache"}
 
 // prePullAgentImages reports whether the DaemonSet update from current to desired
@@ -89,7 +100,7 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 	images := newImages(&current.Spec.Template.Spec, &desired.Spec.Template.Spec)
 	if len(images) == 0 {
 		// Nothing to pre-pull: the update does not bring new images.
-		r.cancelPendingPrePull(ctx, desired, newStatus)
+		r.reconcileKeptPrePull(ctx, current, podImages(&desired.Spec.Template.Spec), newStatus)
 		return true, nil
 	}
 
@@ -97,7 +108,7 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 	logger = logger.WithValues("imageCache", name, "images", images)
 
 	// Drop caches for image sets that are no longer wanted (the version changed again mid pull).
-	if err := r.deletePrePullImageCaches(ctx, desired, name); err != nil {
+	if _, err := r.deletePrePullImageCaches(ctx, desired, func(cacheName string, _ []string) bool { return cacheName == name }); err != nil {
 		if meta.IsNoMatchError(err) {
 			return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonNotInstalled,
 				"kube-fledged ImageCache CRD (kubefledged.io/v1alpha2) is not installed; rolling out without pre-pulling the agent image"), nil
@@ -137,17 +148,17 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 			logger.Info("Agent images pre-pulled, updating the DaemonSet", "waited", now.Sub(imageCache.GetCreationTimestamp().Time).Round(time.Second).String())
 			r.recorder.Eventf(ddai, corev1.EventTypeNormal, prePullReasonSucceeded, "Pre-pulled %s on agent nodes, updating DaemonSet %s", strings.Join(images, ", "), desired.Name)
 		}
-		setPrePullCondition(newStatus, now, metav1.ConditionTrue, prePullReasonSucceeded, fmt.Sprintf("ImageCache %s pulled %s", name, strings.Join(images, ", ")))
+		setPrePullCondition(newStatus, now, metav1.ConditionTrue, prePullReasonSucceeded, fmt.Sprintf("ImageCache %s pulled %s%s", name, strings.Join(images, ", "), prePullKeptSuffix))
 		return true, nil
 	case imageCacheStatusFailed, imageCacheStatusAborted, imageCacheStatusUnknown, imageCacheStatusNoImages:
 		return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonFailed,
-			fmt.Sprintf("ImageCache %s finished with status %s (%s); rolling out without a complete pre-pull", name, status, message)), nil
+			fmt.Sprintf("ImageCache %s finished with status %s (%s); rolling out without a complete pre-pull%s", name, status, message, prePullKeptSuffix)), nil
 	}
 
 	// Not processed yet, or Processing.
 	if created, timeout := imageCache.GetCreationTimestamp(), r.prePullTimeout(); !created.IsZero() && now.Sub(created.Time) > timeout {
 		return r.prePullSkipped(ctx, ddai, newStatus, now, prePullReasonTimedOut,
-			fmt.Sprintf("ImageCache %s did not finish within %s (status %q); rolling out without a complete pre-pull", name, timeout, status)), nil
+			fmt.Sprintf("ImageCache %s did not finish within %s (status %q); rolling out without a complete pre-pull%s", name, timeout, status, prePullKeptSuffix)), nil
 	}
 	logger.V(1).Info("Waiting for agent image pre-pull", "status", status)
 	setPrePullCondition(newStatus, now, metav1.ConditionUnknown, prePullReasonInProgress, fmt.Sprintf("Waiting for ImageCache %s to pull %s", name, strings.Join(images, ", ")))
@@ -209,39 +220,96 @@ func (r *Reconciler) buildImageCache(ddai *v1alpha1.DatadogAgentInternal, ds *ap
 	return imageCache, nil
 }
 
-// cancelPendingPrePull drops a pre-pull that is no longer needed before it finished.
-func (r *Reconciler) cancelPendingPrePull(ctx context.Context, ds *appsv1.DaemonSet, newStatus *v1alpha1.DatadogAgentInternalStatus) {
-	if c := condition.GetDDAICondition(newStatus, common.AgentImagePrePullConditionType); c != nil && c.Reason == prePullReasonInProgress {
-		r.cleanupPrePull(ctx, ds)
-		condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.AgentImagePrePullConditionType)
+// reconcileKeptPrePull handles the ImageCaches of a DaemonSet whose update needs no
+// pre-pull, desiredImages being the images of its desired pod template:
+//   - a cache for images the DaemonSet does not use anymore was abandoned (the
+//     version changed back before the pull finished): it is deleted;
+//   - a cache for images the DaemonSet uses is kept while its pods are being
+//     replaced, then deleted once every pod runs the current template.
+//
+// Which caches to delete is decided from the caches and the DaemonSet, not from the
+// condition: the DDAI read from the cache can be older than the DaemonSet, and a stale
+// condition must not delete a cache the rollout still relies on. The condition only
+// avoids listing caches when no pre-pull happened.
+func (r *Reconciler) reconcileKeptPrePull(ctx context.Context, ds *appsv1.DaemonSet, desiredImages []string, newStatus *v1alpha1.DatadogAgentInternalStatus) {
+	c := condition.GetDDAICondition(newStatus, common.AgentImagePrePullConditionType)
+	if c == nil {
+		return
 	}
-}
-
-// cleanupPrePull deletes the ImageCaches created for the DaemonSet once its update is released.
-func (r *Reconciler) cleanupPrePull(ctx context.Context, ds *appsv1.DaemonSet) {
-	if err := r.deletePrePullImageCaches(ctx, ds, ""); err != nil && !meta.IsNoMatchError(err) {
+	released := c.Reason == prePullReasonSucceeded || c.Reason == prePullReasonFailed || c.Reason == prePullReasonTimedOut
+	if !released && c.Reason != prePullReasonInProgress {
+		return
+	}
+	rolledOut := daemonSetRolledOut(ds) && slices.Equal(podImages(&ds.Spec.Template.Spec), desiredImages)
+	kept, err := r.deletePrePullImageCaches(ctx, ds, func(_ string, cacheImages []string) bool {
+		return !rolledOut && isSubset(cacheImages, desiredImages)
+	})
+	if err != nil && !meta.IsNoMatchError(err) {
 		ctrl.LoggerFrom(ctx).Error(err, "Unable to delete agent image pre-pull ImageCaches")
+		return
+	}
+	switch {
+	case c.Reason == prePullReasonInProgress && kept == 0:
+		// The desired images went back to the running ones before the pull finished.
+		condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.AgentImagePrePullConditionType)
+	case released && rolledOut:
+		ctrl.LoggerFrom(ctx).Info("Agent rollout complete, deleted the image pre-pull ImageCache")
+		setPrePullCondition(newStatus, metav1.Now(), c.Status, prePullReasonRolloutComplete,
+			strings.TrimSuffix(c.Message, prePullKeptSuffix)+"; DaemonSet rollout complete, ImageCache deleted")
 	}
 }
 
-// deletePrePullImageCaches deletes the ImageCaches created for the DaemonSet, except keep.
-func (r *Reconciler) deletePrePullImageCaches(ctx context.Context, ds *appsv1.DaemonSet, keep string) error {
+// daemonSetRolledOut reports whether every scheduled pod of the DaemonSet runs its current template.
+func daemonSetRolledOut(ds *appsv1.DaemonSet) bool {
+	return ds.Status.ObservedGeneration >= ds.Generation &&
+		ds.Status.UpdatedNumberScheduled >= ds.Status.DesiredNumberScheduled
+}
+
+// deletePrePullImageCaches deletes the ImageCaches created for the DaemonSet, except those
+// keep returns true for, and returns how many were kept.
+func (r *Reconciler) deletePrePullImageCaches(ctx context.Context, ds *appsv1.DaemonSet, keep func(name string, images []string) bool) (int, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(imageCacheGVK.GroupVersion().WithKind(imageCacheGVK.Kind + "List"))
 	if err := r.client.List(ctx, list, client.InNamespace(ds.Namespace), client.MatchingLabels(prePullLabels(ds.Name))); err != nil {
-		return err
+		return 0, err
 	}
+	kept := 0
 	for i := range list.Items {
 		item := &list.Items[i]
-		if item.GetName() == keep {
+		if keep(item.GetName(), imageCacheImages(item)) {
+			kept++
 			continue
 		}
 		if err := r.client.Delete(ctx, item); err != nil && !apierrors.IsNotFound(err) {
-			return err
+			return kept, err
 		}
 		ctrl.LoggerFrom(ctx).V(1).Info("Deleted agent image pre-pull ImageCache", "imageCache", item.GetName())
 	}
-	return nil
+	return kept, nil
+}
+
+// imageCacheImages returns the images listed in the ImageCache spec.
+func imageCacheImages(imageCache *unstructured.Unstructured) []string {
+	cacheSpec, _, _ := unstructured.NestedSlice(imageCache.Object, "spec", "cacheSpec")
+	var images []string
+	for _, entry := range cacheSpec {
+		m, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		list, _, _ := unstructured.NestedStringSlice(m, "images")
+		images = append(images, list...)
+	}
+	return images
+}
+
+func isSubset(subset, set []string) bool {
+	for _, s := range subset {
+		if !slices.Contains(set, s) {
+			return false
+		}
+	}
+	return true
 }
 
 func prePullLabels(dsName string) map[string]string {
