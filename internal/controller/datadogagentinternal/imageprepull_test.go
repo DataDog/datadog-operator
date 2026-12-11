@@ -388,3 +388,140 @@ func TestPrePull_StaleStatusDoesNotDeleteCacheDuringRollout(t *testing.T) {
 	assert.Len(t, listImageCaches(t, r), 1, "the cache of the rollout in progress must be kept")
 	assert.NotNil(t, prePullCondition(staleStatus))
 }
+
+func nodeAffinity(terms ...[]corev1.NodeSelectorRequirement) *corev1.Affinity {
+	selectorTerms := make([]corev1.NodeSelectorTerm, 0, len(terms))
+	for _, reqs := range terms {
+		selectorTerms = append(selectorTerms, corev1.NodeSelectorTerm{MatchExpressions: reqs})
+	}
+	return &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: selectorTerms},
+	}}
+}
+
+func TestPrePullNodeSelectors(t *testing.T) {
+	const profileLabel = "agent.datadoghq.com/datadogagentprofile-datadog"
+	in := func(key string, values ...string) corev1.NodeSelectorRequirement {
+		return corev1.NodeSelectorRequirement{Key: key, Operator: corev1.NodeSelectorOpIn, Values: values}
+	}
+	tests := []struct {
+		name string
+		spec corev1.PodSpec
+		want []map[string]string
+	}{
+		{
+			name: "no constraint: every node",
+			want: []map[string]string{{}},
+		},
+		{
+			name: "nodeSelector only",
+			spec: corev1.PodSpec{NodeSelector: map[string]string{"kubernetes.io/os": "linux"}},
+			want: []map[string]string{{"kubernetes.io/os": "linux"}},
+		},
+		{
+			name: "profile DaemonSet: user requirement and profile node label",
+			spec: corev1.PodSpec{Affinity: nodeAffinity([]corev1.NodeSelectorRequirement{
+				in("pool", "special"),
+				in(profileLabel, "special"),
+			})},
+			want: []map[string]string{{"pool": "special", profileLabel: "special"}},
+		},
+		{
+			name: "default DaemonSet: DoesNotExist cannot be expressed, every node",
+			spec: corev1.PodSpec{Affinity: nodeAffinity([]corev1.NodeSelectorRequirement{
+				{Key: profileLabel, Operator: corev1.NodeSelectorOpDoesNotExist},
+			})},
+			want: []map[string]string{{}},
+		},
+		{
+			name: "default DaemonSet with a nodeSelector keeps it",
+			spec: corev1.PodSpec{
+				NodeSelector: map[string]string{"kubernetes.io/os": "linux"},
+				Affinity: nodeAffinity([]corev1.NodeSelectorRequirement{
+					{Key: profileLabel, Operator: corev1.NodeSelectorOpDoesNotExist},
+				}),
+			},
+			want: []map[string]string{{"kubernetes.io/os": "linux"}},
+		},
+		{
+			name: "In with several values: one entry per value",
+			spec: corev1.PodSpec{Affinity: nodeAffinity([]corev1.NodeSelectorRequirement{
+				in("zone", "b", "a"),
+				{Key: "spot", Operator: corev1.NodeSelectorOpNotIn, Values: []string{"true"}},
+			})},
+			want: []map[string]string{{"zone": "a"}, {"zone": "b"}},
+		},
+		{
+			name: "terms are ORed",
+			spec: corev1.PodSpec{Affinity: nodeAffinity(
+				[]corev1.NodeSelectorRequirement{in("pool", "a")},
+				[]corev1.NodeSelectorRequirement{in("pool", "b")},
+			)},
+			want: []map[string]string{{"pool": "a"}, {"pool": "b"}},
+		},
+		{
+			name: "a term without expressible requirement covers every node",
+			spec: corev1.PodSpec{Affinity: nodeAffinity(
+				[]corev1.NodeSelectorRequirement{in("pool", "a")},
+				[]corev1.NodeSelectorRequirement{{Key: "gpu", Operator: corev1.NodeSelectorOpExists}},
+			)},
+			want: []map[string]string{{}},
+		},
+		{
+			name: "In must agree with the nodeSelector",
+			spec: corev1.PodSpec{
+				NodeSelector: map[string]string{"pool": "a"},
+				Affinity: nodeAffinity(
+					[]corev1.NodeSelectorRequirement{in("pool", "a", "b")},
+					[]corev1.NodeSelectorRequirement{in("pool", "c")},
+				),
+			},
+			want: []map[string]string{{"pool": "a"}},
+		},
+		{
+			name: "too many combinations: nodeSelector only",
+			spec: corev1.PodSpec{
+				NodeSelector: map[string]string{"kubernetes.io/os": "linux"},
+				Affinity: nodeAffinity([]corev1.NodeSelectorRequirement{
+					in("a", "1", "2", "3", "4"), in("b", "1", "2", "3", "4"), in("c", "1", "2", "3"),
+				}),
+			},
+			want: []map[string]string{{"kubernetes.io/os": "linux"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, prePullNodeSelectors(&tt.spec))
+		})
+	}
+}
+
+func TestPrePull_ProfileDaemonSetTargetsItsNodes(t *testing.T) {
+	const profileLabel = "agent.datadoghq.com/datadogagentprofile-ns-1"
+	r := newPrePullTestReconciler(true)
+	ddai := newRolloutTestDDAI()
+	status := &v1alpha1.DatadogAgentInternalStatus{}
+	withProfileAffinity := func(image string) *appsv1.DaemonSet {
+		ds := newPrePullTestDaemonSet(image)
+		ds.Spec.Template.Spec.NodeSelector = nil
+		ds.Spec.Template.Spec.Affinity = nodeAffinity([]corev1.NodeSelectorRequirement{
+			{Key: "pool", Operator: corev1.NodeSelectorOpIn, Values: []string{"special"}},
+			{Key: profileLabel, Operator: corev1.NodeSelectorOpIn, Values: []string{"special"}},
+		})
+		return ds
+	}
+
+	_, err := r.createOrUpdateDaemonset(context.Background(), ddai, withProfileAffinity(prePullOldImage), status, updateDSStatusV2WithAgent)
+	require.NoError(t, err)
+	res, err := r.createOrUpdateDaemonset(context.Background(), ddai, withProfileAffinity(prePullNewImage), status, updateDSStatusV2WithAgent)
+	require.NoError(t, err)
+	assert.Equal(t, prePullPollPeriod, res.RequeueAfter)
+
+	caches := listImageCaches(t, r)
+	require.Len(t, caches, 1)
+	cacheSpec, _, _ := unstructured.NestedSlice(caches[0].Object, "spec", "cacheSpec")
+	assert.Equal(t, []any{map[string]any{
+		"images":       []any{prePullNewImage},
+		"nodeSelector": map[string]any{"pool": "special", profileLabel: "special"},
+	}}, cacheSpec)
+}
