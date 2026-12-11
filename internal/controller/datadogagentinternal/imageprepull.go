@@ -29,6 +29,7 @@ import (
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -56,9 +57,13 @@ import (
 //
 // kube-fledged only processes an ImageCache once, on creation, and does not
 // support changing its nodeSelector, so a fresh object per image set keeps its
-// status unambiguous, and it cannot be extended to more nodes later. Its creator
-// targets the nodes of every DaemonSet of the DatadogAgent that currently runs
-// the same images (see prePullNodeSelectors for how scheduling rules translate).
+// status unambiguous, and it cannot be extended to more nodes later. It targets
+// the nodes the DatadogAgent's node Agent can run on (its nodeSelector and node
+// affinity overrides): a DatadogAgentProfile DaemonSet inherits that nodeSelector
+// and ANDs its own affinity, so its pods only run within those nodes, and the
+// ImageCache covers every DDAI sharing it whichever creates it. See
+// prePullNodeSelectors for how scheduling rules translate. Windows profiles,
+// which retarget kubernetes.io/os, are not supported.
 //
 // Owners stay attached until their rollout completes. kube-fledged deletes its
 // pull jobs once done, so until a node's agent pod starts, nothing uses the
@@ -137,7 +142,7 @@ func (r *Reconciler) prePullAgentImages(ctx context.Context, ddai *v1alpha1.Data
 	key := client.ObjectKey{Namespace: desired.Namespace, Name: name}
 	err := r.client.Get(ctx, key, imageCache)
 	if apierrors.IsNotFound(err) {
-		created, buildErr := r.buildImageCache(ctx, ddai, current, desired, name, images)
+		created, buildErr := r.buildImageCache(ctx, ddai, desired, name, images)
 		if buildErr != nil {
 			return false, buildErr
 		}
@@ -254,16 +259,10 @@ func setPrePullCondition(newStatus *v1alpha1.DatadogAgentInternalStatus, now met
 	condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.AgentImagePrePullConditionType, status, reason, message, true)
 }
 
-// buildImageCache returns a kube-fledged ImageCache pulling images on the nodes of the
-// DaemonSet and of the other DaemonSets of the DatadogAgent that share it, owned by the DDAI.
-func (r *Reconciler) buildImageCache(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, current, desired *appsv1.DaemonSet, name string, images []string) (*unstructured.Unstructured, error) {
-	siblings := r.prePullSiblingPodSpecs(ctx, ddai, current)
-	selectorSets := make([][]map[string]string, 0, 1+len(siblings))
-	selectorSets = append(selectorSets, prePullNodeSelectors(&desired.Spec.Template.Spec))
-	for _, spec := range siblings {
-		selectorSets = append(selectorSets, prePullNodeSelectors(spec))
-	}
-	selectors := unionNodeSelectors(selectorSets...)
+// buildImageCache returns a kube-fledged ImageCache pulling images on the nodes the
+// DatadogAgent's node Agent can run on, owned by the DDAI.
+func (r *Reconciler) buildImageCache(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, desired *appsv1.DaemonSet, name string, images []string) (*unstructured.Unstructured, error) {
+	selectors := prePullNodeSelectors(r.prePullNodeSpec(ctx, ddai, desired))
 	cacheSpec := make([]any, 0, len(selectors))
 	for _, selector := range selectors {
 		entry := map[string]any{"images": toAnySlice(images)}
@@ -298,44 +297,28 @@ func (r *Reconciler) buildImageCache(ctx context.Context, ddai *v1alpha1.Datadog
 	return imageCache, nil
 }
 
-// prePullSiblingPodSpecs returns the pod templates of the other DaemonSets of the same
-// DatadogAgent that currently run the same images as current: they move to the new images
-// along with it and share its ImageCache, which kube-fledged cannot extend to more nodes
-// later. DaemonSets running other images (a Windows profile) get their own ImageCache.
-func (r *Reconciler) prePullSiblingPodSpecs(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, current *appsv1.DaemonSet) []*corev1.PodSpec {
-	logger := ctrl.LoggerFrom(ctx)
-	ddais := &v1alpha1.DatadogAgentInternalList{}
-	if err := r.client.List(ctx, ddais, client.InNamespace(ddai.Namespace), client.MatchingLabels{apicommon.DatadogAgentNameLabelKey: prePullScope(ddai)}); err != nil {
-		logger.Error(err, "Unable to list the DatadogAgentInternals sharing the agent image pre-pull")
-		return nil
+// prePullNodeSpec returns the scheduling rules the ImageCache targets: the nodeSelector
+// and node affinity overrides of the DatadogAgent's node Agent. Every DaemonSet of the
+// DatadogAgent runs within those nodes: profiles inherit the nodeSelector and AND their
+// affinity, the default DaemonSet only excludes profile nodes, and features only narrow
+// (host profiler pins Linux). Falls back to the DaemonSet's own rules when the DDAI has
+// no DatadogAgent or it cannot be read.
+func (r *Reconciler) prePullNodeSpec(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, desired *appsv1.DaemonSet) *corev1.PodSpec {
+	ddaName := ddai.GetLabels()[apicommon.DatadogAgentNameLabelKey]
+	if ddaName == "" {
+		return &desired.Spec.Template.Spec
 	}
-	siblings := map[string]bool{}
-	for _, item := range ddais.Items {
-		if item.Name != ddai.Name {
-			siblings[item.Name] = true
-		}
+	dda := &v2alpha1.DatadogAgent{}
+	if err := r.client.Get(ctx, client.ObjectKey{Namespace: ddai.Namespace, Name: ddaName}, dda); err != nil {
+		ctrl.LoggerFrom(ctx).V(1).Info("Unable to read the DatadogAgent for the agent image pre-pull, targeting the DaemonSet nodes", "error", err.Error())
+		return &desired.Spec.Template.Spec
 	}
-	if len(siblings) == 0 {
-		return nil
+	spec := &corev1.PodSpec{}
+	if override := dda.Spec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
+		spec.NodeSelector = override.NodeSelector
+		spec.Affinity = override.Affinity
 	}
-	daemonSets := &appsv1.DaemonSetList{}
-	if err := r.client.List(ctx, daemonSets, client.InNamespace(ddai.Namespace)); err != nil {
-		logger.Error(err, "Unable to list the DaemonSets sharing the agent image pre-pull")
-		return nil
-	}
-	currentImages := podImages(&current.Spec.Template.Spec)
-	var specs []*corev1.PodSpec
-	for i := range daemonSets.Items {
-		ds := &daemonSets.Items[i]
-		owner := metav1.GetControllerOf(ds)
-		if owner == nil || owner.Kind != "DatadogAgentInternal" || !siblings[owner.Name] {
-			continue
-		}
-		if slices.Equal(podImages(&ds.Spec.Template.Spec), currentImages) {
-			specs = append(specs, &ds.Spec.Template.Spec)
-		}
-	}
-	return specs
+	return spec
 }
 
 // maxPrePullCacheEntries bounds the ImageCache entries built from a DaemonSet's node
@@ -400,23 +383,18 @@ func prePullNodeSelectors(spec *corev1.PodSpec) []map[string]string {
 	if len(selectors) == 0 || len(selectors) > maxPrePullCacheEntries {
 		return []map[string]string{base}
 	}
-	return unionNodeSelectors(selectors)
+	return pruneNodeSelectors(selectors)
 }
 
-// unionNodeSelectors merges selector sets into the entries matching any of them: an
-// entry covered by a broader one (a subset of its labels, the empty selector covering
-// every node) is dropped, and the result is sorted. Past maxPrePullCacheEntries, it
-// falls back to every node.
-func unionNodeSelectors(sets ...[]map[string]string) []map[string]string {
-	var all []map[string]string
-	for _, set := range sets {
-		all = append(all, set...)
-	}
+// pruneNodeSelectors drops the entries covered by a broader one (a subset of its labels,
+// the empty selector covering every node) and duplicates, and sorts the rest. Past
+// maxPrePullCacheEntries, it falls back to every node.
+func pruneNodeSelectors(selectors []map[string]string) []map[string]string {
 	var out []map[string]string
-	for i, sel := range all {
-		covered := slices.ContainsFunc(all, func(other map[string]string) bool {
+	for i, sel := range selectors {
+		covered := slices.ContainsFunc(selectors, func(other map[string]string) bool {
 			return len(other) < len(sel) && isSubMap(other, sel)
-		}) || slices.ContainsFunc(all[:i], func(other map[string]string) bool { return maps.Equal(other, sel) })
+		}) || slices.ContainsFunc(selectors[:i], func(other map[string]string) bool { return maps.Equal(other, sel) })
 		if !covered {
 			out = append(out, sel)
 		}

@@ -29,6 +29,7 @@ import (
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 )
@@ -44,6 +45,7 @@ func newPrePullTestReconciler(kubeFledgedInstalled bool) *Reconciler {
 	sch := runtime.NewScheme()
 	_ = scheme.AddToScheme(sch)
 	_ = v1alpha1.AddToScheme(sch)
+	_ = v2alpha1.AddToScheme(sch)
 	builder := fake.NewClientBuilder().WithScheme(sch)
 	if kubeFledgedInstalled {
 		sch.AddKnownTypeWithName(imageCacheGVK, &unstructured.Unstructured{})
@@ -550,6 +552,13 @@ func newSharedPrePullFixture(t *testing.T) *sharedPrePullFixture {
 		require.NoError(t, r.client.Create(context.Background(), ddai))
 		return ddai
 	}
+	// The DatadogAgent restricts the node Agent to Linux nodes.
+	require.NoError(t, r.client.Create(context.Background(), &v2alpha1.DatadogAgent{
+		ObjectMeta: metav1.ObjectMeta{Name: "dda-foo", Namespace: "ns-1"},
+		Spec: v2alpha1.DatadogAgentSpec{Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+			v2alpha1.NodeAgentComponentName: {NodeSelector: map[string]string{"kubernetes.io/os": "linux"}},
+		}},
+	}))
 	return &sharedPrePullFixture{
 		r:           r,
 		defaultDDAI: newDDAI("dda-foo"),
@@ -617,7 +626,7 @@ func TestPrePull_SharedImageCacheAcrossDDAIs(t *testing.T) {
 	f.reconcileProfile(t, prePullOldImage)
 
 	// The profile DDAI gets the new version first and creates the ImageCache, targeting
-	// the nodes of both DaemonSets: the default one covers every Linux node.
+	// the nodes the DatadogAgent's node Agent can run on: every Linux node.
 	assert.Equal(t, prePullPollPeriod, f.reconcileProfile(t, prePullNewImage))
 	caches := listImageCaches(t, f.r)
 	require.Len(t, caches, 1)
@@ -664,26 +673,36 @@ func TestPrePull_SharedImageCacheAcrossDDAIs(t *testing.T) {
 	assert.Equal(t, prePullReasonRolloutComplete, prePullCondition(f.profSt).Reason)
 }
 
-func TestPrePull_SharedImageCacheSkipsDaemonSetsOnOtherImages(t *testing.T) {
+func TestPrePull_SharedImageCacheTargetsDatadogAgentNodes(t *testing.T) {
 	f := newSharedPrePullFixture(t)
-	// A Windows profile of the same DatadogAgent runs another image on Windows nodes.
-	winDDAI := &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{
-		Name: "dda-foo-windows", Namespace: "ns-1",
-		Labels: map[string]string{apicommon.DatadogAgentNameLabelKey: "dda-foo"},
-	}}
-	require.NoError(t, f.r.client.Create(context.Background(), winDDAI))
-	winDS := newPrePullTestDaemonSet("registry.datadoghq.com/agent:7.70.0-servercore")
-	winDS.Name = "windows-agent"
-	winDS.Spec.Template.Spec.NodeSelector = map[string]string{"kubernetes.io/os": "windows"}
-	_, err := f.r.createOrUpdateDaemonset(context.Background(), winDDAI, winDS, &v1alpha1.DatadogAgentInternalStatus{}, updateDSStatusV2WithAgent)
-	require.NoError(t, err)
-
+	// Only the profile DaemonSet exists: the ImageCache still targets the DatadogAgent's
+	// nodes, not only the profile's, so the default DaemonSet can share it later.
 	f.reconcileProfile(t, prePullOldImage)
 	f.reconcileProfile(t, prePullNewImage)
 	caches := listImageCaches(t, f.r)
 	require.Len(t, caches, 1)
 	cacheSpec, _, _ := unstructured.NestedSlice(caches[0].Object, "spec", "cacheSpec")
-	// No default DaemonSet yet and the Windows one runs other images: only the profile nodes.
+	assert.Equal(t, []any{map[string]any{
+		"images":       []any{prePullNewImage},
+		"nodeSelector": map[string]any{"kubernetes.io/os": "linux"},
+	}}, cacheSpec)
+}
+
+func TestPrePull_ImageCacheFallsBackToDaemonSetNodes(t *testing.T) {
+	r := newPrePullTestReconciler(true)
+	// Labelled with a DatadogAgent that cannot be read: the DaemonSet's own rules are used.
+	ddai := &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{
+		Name: "dda-foo-special", Namespace: "ns-1",
+		Labels: map[string]string{apicommon.DatadogAgentNameLabelKey: "dda-missing"},
+	}}
+	status := &v1alpha1.DatadogAgentInternalStatus{}
+	for _, image := range []string{prePullOldImage, prePullNewImage} {
+		_, err := r.createOrUpdateDaemonset(context.Background(), ddai, sharedDaemonSet("special-agent", image, true), status, updateDSStatusV2WithAgent)
+		require.NoError(t, err)
+	}
+	caches := listImageCaches(t, r)
+	require.Len(t, caches, 1)
+	cacheSpec, _, _ := unstructured.NestedSlice(caches[0].Object, "spec", "cacheSpec")
 	assert.Equal(t, []any{map[string]any{
 		"images":       []any{prePullNewImage},
 		"nodeSelector": map[string]any{"kubernetes.io/os": "linux", sharedProfileLabel: "special"},
@@ -718,10 +737,10 @@ func TestPrePull_SharedImageCacheOnlyDetachesItself(t *testing.T) {
 	assert.Equal(t, imageCacheName("dda-foo", []string{newerImage}), caches[0].GetName())
 }
 
-func TestUnionNodeSelectors(t *testing.T) {
+func TestPruneNodeSelectors(t *testing.T) {
 	linux := map[string]string{"kubernetes.io/os": "linux"}
 	profile := map[string]string{"kubernetes.io/os": "linux", "p": "special"}
-	assert.Equal(t, []map[string]string{linux}, unionNodeSelectors([]map[string]string{profile}, []map[string]string{linux}), "a broader selector covers a narrower one")
-	assert.Equal(t, []map[string]string{{}}, unionNodeSelectors([]map[string]string{profile}, []map[string]string{{}}), "every node covers everything")
-	assert.Equal(t, []map[string]string{{"pool": "a"}, {"pool": "b"}}, unionNodeSelectors([]map[string]string{{"pool": "b"}}, []map[string]string{{"pool": "a"}, {"pool": "b"}}))
+	assert.Equal(t, []map[string]string{linux}, pruneNodeSelectors([]map[string]string{profile, linux}), "a broader selector covers a narrower one")
+	assert.Equal(t, []map[string]string{{}}, pruneNodeSelectors([]map[string]string{profile, {}}), "every node covers everything")
+	assert.Equal(t, []map[string]string{{"pool": "a"}, {"pool": "b"}}, pruneNodeSelectors([]map[string]string{{"pool": "b"}, {"pool": "a"}, {"pool": "b"}}))
 }
