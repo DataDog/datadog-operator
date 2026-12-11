@@ -4251,6 +4251,13 @@ func schema_datadog_operator_api_datadoghq_v1alpha1_DatadogGenericResourceSpec(r
 							Format:      "",
 						},
 					},
+					"id": {
+						SchemaProps: spec.SchemaProps{
+							Description: "The ID of an existing Datadog resource to adopt instead of creating a new one. Not supported for software_catalog_entity.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
 				},
 				Required: []string{"type", "jsonSpec"},
 			},
