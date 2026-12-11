@@ -434,6 +434,101 @@ func TestContainer(t *testing.T) {
 			},
 		},
 		{
+			name:          "override health port moves the default probes to it",
+			containerName: apicommon.CoreAgentContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{agentContainerWithDefaultProbes()},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort: ptr.To[int32](5556),
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				assert.Equal(t, []*corev1.EnvVar{{Name: common.DDHealthPort, Value: "5556"}},
+					manager.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName])
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.ReadinessProbe, constants.DefaultReadinessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.StartupProbe, constants.DefaultStartupProbeHTTPPath, 5556)
+				// Only the port changes: the probe settings stay the defaults.
+				assert.Equal(t, constants.GetDefaultLivenessProbe().PeriodSeconds, container.LivenessProbe.PeriodSeconds)
+			},
+		},
+		{
+			name:          "override health port applies to a probe override without a handler",
+			containerName: apicommon.CoreAgentContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{agentContainerWithDefaultProbes()},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort:    ptr.To[int32](5556),
+				LivenessProbe: &corev1.Probe{PeriodSeconds: 30, FailureThreshold: 3},
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, 5556)
+				assert.Equal(t, int32(30), container.LivenessProbe.PeriodSeconds)
+				assert.Equal(t, int32(3), container.LivenessProbe.FailureThreshold)
+				assertHTTPProbe(t, container.ReadinessProbe, constants.DefaultReadinessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.StartupProbe, constants.DefaultStartupProbeHTTPPath, 5556)
+			},
+		},
+		{
+			name:          "override health port keeps a probe override with an explicit port",
+			containerName: apicommon.CoreAgentContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{agentContainerWithDefaultProbes()},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort: ptr.To[int32](5556),
+				ReadinessProbe: &corev1.Probe{
+					ProbeHandler: corev1.ProbeHandler{
+						HTTPGet: &corev1.HTTPGetAction{Path: "/custom", Port: intstr.FromInt32(6000)},
+					},
+				},
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.ReadinessProbe, "/custom", 6000)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.StartupProbe, constants.DefaultStartupProbeHTTPPath, 5556)
+			},
+		},
+		{
+			name:          "override health port leaves probes on another port",
+			containerName: apicommon.AgentDataPlaneContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{{
+							Name:           string(apicommon.AgentDataPlaneContainerName),
+							LivenessProbe:  constants.GetDefaultAgentDataPlaneLivenessProbe(),
+							ReadinessProbe: constants.GetDefaultAgentDataPlaneReadinessProbe(),
+						}},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort: ptr.To[int32](5556),
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, constants.DefaultADPHealthPort)
+				assertHTTPProbe(t, container.ReadinessProbe, constants.DefaultReadinessProbeHTTPPath, constants.DefaultADPHealthPort)
+			},
+		},
+		{
 			name:          "override readiness probe with default HTTPGet",
 			containerName: apicommon.CoreAgentContainerName,
 			existingManager: func() *fake.PodTemplateManagers {
@@ -1295,6 +1390,35 @@ func TestContainer(t *testing.T) {
 			test.validateManager(t, manager, string(test.containerName))
 		})
 	}
+}
+
+func agentContainerWithDefaultProbes() corev1.Container {
+	return corev1.Container{
+		Name:           string(apicommon.CoreAgentContainerName),
+		ReadinessProbe: constants.GetDefaultReadinessProbe(),
+		LivenessProbe:  constants.GetDefaultLivenessProbe(),
+		StartupProbe:   constants.GetDefaultStartupProbe(),
+	}
+}
+
+func findContainer(t *testing.T, manager *fake.PodTemplateManagers, name string) corev1.Container {
+	t.Helper()
+	for _, container := range manager.PodTemplateSpec().Spec.Containers {
+		if container.Name == name {
+			return container
+		}
+	}
+	t.Fatalf("container %s not found", name)
+	return corev1.Container{}
+}
+
+func assertHTTPProbe(t *testing.T, probe *corev1.Probe, path string, port int32) {
+	t.Helper()
+	if !assert.NotNil(t, probe) || !assert.NotNil(t, probe.HTTPGet) {
+		return
+	}
+	assert.Equal(t, path, probe.HTTPGet.Path)
+	assert.Equal(t, port, probe.HTTPGet.Port.IntVal)
 }
 
 func assertContainerMatch(t *testing.T, containerList []corev1.Container, matchName string, matcher func(container corev1.Container) bool) {
