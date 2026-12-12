@@ -500,10 +500,10 @@ spec:
 : Enable this option to activate SBOM collection. Default: false
 
 `features.sbom.containerImage.overlayFSDirectScan`
-: Enable this option to enable experimental overlayFS direct scan. Default: false
+: Scan container images in place, from the container runtime storage, and drop the SYS_ADMIN capability that uncompressedLayersSupport grants. Agents 7.87 and later scan in place by default, so for them this option drops SYS_ADMIN alone, and their SBOMs of containerd images can then list packages from directories that a later image layer replaced. Default: false
 
 `features.sbom.containerImage.uncompressedLayersSupport`
-: Enable this option to enable support for uncompressed layers. Default: false
+: Mount the container runtime storage in the Agent container and grant it the SYS_ADMIN capability. Agents before 7.87 need both to scan the containerd images whose compressed layers the runtime discards. Later Agents scan the storage in place, which the Operator mounts for them by default, and from Agent 7.88 they use SYS_ADMIN to find the directories that a later image layer replaced in containerd images. Default: false
 
 `features.sbom.enabled`
 : Enable this option to activate SBOM collection. Default: false

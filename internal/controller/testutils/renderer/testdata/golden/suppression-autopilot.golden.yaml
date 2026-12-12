@@ -1306,7 +1306,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 484692b868093ea8e57824f98b60ece6
+    agent.datadoghq.com/agentspechash: c8459908ba50be36cdfba36ac263ecc8
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1523,12 +1523,6 @@ spec:
           readOnly: true
         - mountPath: /etc/passwd
           name: passwd
-          readOnly: true
-        - mountPath: /host/var/lib/containerd
-          name: host-containerd-dir
-          readOnly: true
-        - mountPath: /host/var/lib/containers
-          name: host-cri-dir
           readOnly: true
         - mountPath: /host/root
           name: hostroot
@@ -1842,12 +1836,6 @@ spec:
       - hostPath:
           path: /etc/passwd
         name: passwd
-      - hostPath:
-          path: /var/lib/containerd
-        name: host-containerd-dir
-      - hostPath:
-          path: /var/lib/containers
-        name: host-cri-dir
       - hostPath:
           path: /
         name: hostroot

@@ -53,6 +53,7 @@ type sbomFeature struct {
 	containerImageUncompressedLayersSupport bool
 	containerImageOverlayFSDirectScan       bool
 	containerImageUseMount                  bool
+	containerImageMountStorage              bool
 	hostEnabled                             bool
 	hostAnalyzers                           []string
 	enrichmentUsageEnabled                  bool
@@ -63,20 +64,25 @@ func (f *sbomFeature) ID() feature.IDType {
 	return feature.SBOMIDType
 }
 
-// NodeAgentProviderCapabilities mounts tracefs on Talos, where it is a standalone
-// mount rather than nested under the debugfs mount enrichment adds.
+// NodeAgentProviderCapabilities removes the container runtime storage volumes
+// on GKE Autopilot, whose allowlist rejects them and where the Agent has no
+// CRI socket to find images through. It mounts tracefs on Talos, where it is
+// a standalone mount rather than nested under the debugfs mount enrichment
+// adds.
 func (f *sbomFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabilityMap {
-	if !f.enrichmentUsageEnabled {
-		return nil
+	caps := providercaps.ProviderCapabilityMap{
+		kubernetes.GKEAutopilotProvider: {
+			RemoveVolumes: []string{containerdDirVolumeName, criDirVolumeName, dockerDirVolumeName},
+		},
 	}
-
-	return providercaps.ProviderCapabilityMap{
-		kubernetes.TalosProvider: {
+	if f.enrichmentUsageEnabled {
+		caps[kubernetes.TalosProvider] = providercaps.ProviderCapabilities{
 			Volumes: []providercaps.VolumeAndMount{
 				providercaps.HostPathVolumeAndMount(common.TracefsVolumeName, common.TracefsPath, false, apicommon.SystemProbeContainerName),
 			},
-		},
+		}
 	}
+	return caps
 }
 
 // Configure is used to configure the feature from a v2alpha1.DatadogAgent instance.
@@ -94,7 +100,12 @@ func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentS
 			f.containerImageAnalyzers = sbomConfig.ContainerImage.Analyzers
 			f.containerImageUncompressedLayersSupport = sbomConfig.ContainerImage.UncompressedLayersSupport
 			f.containerImageOverlayFSDirectScan = sbomConfig.ContainerImage.OverlayFSDirectScan
-			f.containerImageUseMount = !agentScansImagesInPlace(ddaSpec)
+			// An Agent of unknown version gets DD_SBOM_CONTAINER_IMAGE_USE_MOUNT,
+			// which 7.87 and later ignore with a warning, where the other guess
+			// would stop the mount scan of an older Agent. It also gets the
+			// runtime storage mounts, which cost an older Agent nothing.
+			f.containerImageUseMount = !agentScansImagesInPlace(ddaSpec, false)
+			f.containerImageMountStorage = agentScansImagesInPlace(ddaSpec, true)
 		}
 		if sbomConfig.Host != nil && apiutils.BoolValue(sbomConfig.Host.Enabled) {
 			f.hostEnabled = true
@@ -121,13 +132,11 @@ func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentS
 }
 
 // agentScansImagesInPlace reports whether the node Agent scans container images
-// in place by default. A version the Operator cannot parse counts as older: the
-// Agent then gets DD_SBOM_CONTAINER_IMAGE_USE_MOUNT, which 7.87 and later ignore
-// with a warning, where the other guess would stop the mount scan of an older
-// Agent.
-func agentScansImagesInPlace(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+// in place by default, and returns unknown for a version the Operator cannot
+// parse, such as the floating tags 7 and latest.
+func agentScansImagesInPlace(ddaSpec *v2alpha1.DatadogAgentSpec, unknown bool) bool {
 	version := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
-	return utils.IsAboveMinVersion(version, inPlaceScanMinVersion, new(false))
+	return utils.IsAboveMinVersion(version, inPlaceScanMinVersion, &unknown)
 }
 
 func mergeConfigs(ddaSpec *v2alpha1.DatadogAgentSpec, ddaRCStatus *v2alpha1.RemoteConfigConfiguration) {
@@ -175,13 +184,20 @@ func (f *sbomFeature) ManageClusterAgent(managers feature.PodTemplateManagers) e
 }
 
 func (f *sbomFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplateManagers) error {
-	f.ManageNodeAgent(managers)
-	return nil
+	return f.manageNodeAgent(managers, true)
 }
 
 // ManageNodeAgent allows a feature to configure the Node Agent's corev1.PodTemplateSpec
 // It should do nothing if the feature doesn't need to configure it.
 func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
+	return f.manageNodeAgent(managers, false)
+}
+
+// manageNodeAgent configures the node Agent's pod template. The settings
+// target the agent container, which the single container of
+// singleContainer mode replaces, so that mode skips the pod-level volumes
+// and annotation, which would serve no container.
+func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, singleContainer bool) error {
 	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
 		Name:  DDSBOMEnabled,
 		Value: apiutils.BoolToString(&f.enabled),
@@ -223,40 +239,50 @@ func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) erro
 		volMgr.AddVolume(&cgroupsVol)
 	}
 
-	if f.containerImageUncompressedLayersSupport {
-		if f.containerImageOverlayFSDirectScan {
+	if f.containerImageOverlayFSDirectScan {
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+			Name:  DDSBOMContainerOverlayFSDirectScan,
+			Value: "true",
+		})
+	} else if f.containerImageUncompressedLayersSupport {
+		if f.containerImageUseMount {
 			managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
-				Name:  DDSBOMContainerOverlayFSDirectScan,
+				Name:  DDSBOMContainerUseMount,
 				Value: "true",
 			})
-		} else {
-			if f.containerImageUseMount {
-				managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
-					Name:  DDSBOMContainerUseMount,
-					Value: "true",
-				})
+			// An Agent before 7.87 mounts each image, which the default
+			// AppArmor profile denies.
+			if !singleContainer {
+				managers.Annotation().AddAnnotation(agentAppArmorAnnotationKey, agentAppArmorAnnotationValue)
 			}
-
-			// SYS_ADMIN lets the in-place scan read the trusted.overlay.opaque
-			// xattr, which marks a directory that a later image layer replaced.
-			managers.SecurityContext().AddCapabilitiesToContainer(
-				[]corev1.Capability{"SYS_ADMIN"},
-				apicommon.CoreAgentContainerName,
-			)
-
-			managers.Annotation().AddAnnotation(agentAppArmorAnnotationKey, agentAppArmorAnnotationValue)
 		}
 
+		// SYS_ADMIN lets an Agent before 7.87 mount each image, and a later
+		// one read the trusted.overlay.opaque attribute that marks a
+		// directory a later image layer replaced
+		// (DataDog/datadog-agent#62810).
+		managers.SecurityContext().AddCapabilitiesToContainer(
+			[]corev1.Capability{"SYS_ADMIN"},
+			apicommon.CoreAgentContainerName,
+		)
+	}
+
+	// With host SBOM, the Agent finds the runtime storage under the host root
+	// it mounts.
+	mountStorage := f.containerImageUncompressedLayersSupport || f.containerImageOverlayFSDirectScan ||
+		(f.containerImageMountStorage && !f.hostEnabled)
+	if mountStorage && !singleContainer {
 		volMgr := managers.Volume()
 		volMountMgr := managers.VolumeMount()
-
-		containerdLibVol, containerdLibVolMount := volume.GetVolumes(containerdDirVolumeName, containerdDirVolumePath, containerdDirMountPath, true)
-		volMountMgr.AddVolumeMountToContainer(&containerdLibVolMount, apicommon.CoreAgentContainerName)
-		volMgr.AddVolume(&containerdLibVol)
-
-		criLibVol, criLibVolMount := volume.GetVolumes(criDirVolumeName, criDirVolumePath, criDirMountPath, true)
-		volMountMgr.AddVolumeMountToContainer(&criLibVolMount, apicommon.CoreAgentContainerName)
-		volMgr.AddVolume(&criLibVol)
+		for _, dir := range []struct{ name, path, mountPath string }{
+			{containerdDirVolumeName, containerdDirVolumePath, containerdDirMountPath},
+			{criDirVolumeName, criDirVolumePath, criDirMountPath},
+			{dockerDirVolumeName, dockerDirVolumePath, dockerDirMountPath},
+		} {
+			vol, volMount := volume.GetVolumes(dir.name, dir.path, dir.mountPath, true)
+			volMountMgr.AddVolumeMountToContainer(&volMount, apicommon.CoreAgentContainerName)
+			volMgr.AddVolume(&vol)
+		}
 	}
 
 	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
