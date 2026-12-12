@@ -1294,7 +1294,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 538637bef7e9a2429c79dcd67bd08a28
+    agent.datadoghq.com/agentspechash: a6c20ee98336bf6ae12c03f95edc147d
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1526,6 +1526,9 @@ spec:
           readOnly: true
         - mountPath: /host/var/lib/containers
           name: host-cri-dir
+          readOnly: true
+        - mountPath: /host/var/lib/docker
+          name: host-docker-dir
           readOnly: true
         - mountPath: /host/root
           name: hostroot
@@ -1952,6 +1955,9 @@ spec:
       - hostPath:
           path: /var/lib/containers
         name: host-cri-dir
+      - hostPath:
+          path: /var/lib/docker
+        name: host-docker-dir
       - hostPath:
           path: /
         name: hostroot

@@ -3008,11 +3008,11 @@
                       "type": "boolean"
                     },
                     "overlayFSDirectScan": {
-                      "description": "Enable this option to enable experimental overlayFS direct scan.\nDefault: false",
+                      "description": "Scan container images in place, from the container runtime storage, and\ndrop the SYS_ADMIN capability that uncompressedLayersSupport grants.\nAgents 7.87 and later scan in place by default, so for them this option\ndrops SYS_ADMIN alone, and their SBOMs of containerd images can then list\npackages from directories that a later image layer replaced.\nDefault: false",
                       "type": "boolean"
                     },
                     "uncompressedLayersSupport": {
-                      "description": "Enable this option to enable support for uncompressed layers.\nDefault: false",
+                      "description": "Mount the container runtime storage in the Agent container and grant it\nthe SYS_ADMIN capability. Agents before 7.87 need both to scan the\ncontainerd images whose compressed layers the runtime discards. Later\nAgents scan the storage in place, which the Operator mounts for them by\ndefault, and from Agent 7.88 they use SYS_ADMIN to find the directories\nthat a later image layer replaced in containerd images.\nDefault: false",
                       "type": "boolean"
                     }
                   },
@@ -12062,11 +12062,11 @@
                           "type": "boolean"
                         },
                         "overlayFSDirectScan": {
-                          "description": "Enable this option to enable experimental overlayFS direct scan.\nDefault: false",
+                          "description": "Scan container images in place, from the container runtime storage, and\ndrop the SYS_ADMIN capability that uncompressedLayersSupport grants.\nAgents 7.87 and later scan in place by default, so for them this option\ndrops SYS_ADMIN alone, and their SBOMs of containerd images can then list\npackages from directories that a later image layer replaced.\nDefault: false",
                           "type": "boolean"
                         },
                         "uncompressedLayersSupport": {
-                          "description": "Enable this option to enable support for uncompressed layers.\nDefault: false",
+                          "description": "Mount the container runtime storage in the Agent container and grant it\nthe SYS_ADMIN capability. Agents before 7.87 need both to scan the\ncontainerd images whose compressed layers the runtime discards. Later\nAgents scan the storage in place, which the Operator mounts for them by\ndefault, and from Agent 7.88 they use SYS_ADMIN to find the directories\nthat a later image layer replaced in containerd images.\nDefault: false",
                           "type": "boolean"
                         }
                       },

@@ -65,6 +65,25 @@ func Test_sbomFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		assert.NotContains(t, volumeNames(tmpl), common.TracefsVolumeName)
 	})
 
+	t.Run("autopilot removes the container runtime storage volumes", func(t *testing.T) {
+		f := &sbomFeature{enabled: true, containerImageEnabled: true, containerImageMountStorage: true}
+		tmpl := newPodTemplate()
+		mgr := feature.NewPodTemplateManagers(tmpl)
+		require.NoError(t, f.ManageNodeAgent(mgr))
+		require.Contains(t, volumeNames(tmpl), dockerDirVolumeName)
+
+		providercaps.ApplyProviderCapabilities(mgr, kubernetes.GKEAutopilotProvider, f.NodeAgentProviderCapabilities())
+
+		for _, name := range []string{containerdDirVolumeName, criDirVolumeName, dockerDirVolumeName} {
+			assert.NotContains(t, volumeNames(tmpl), name)
+			for _, c := range tmpl.Spec.Containers {
+				for _, m := range c.VolumeMounts {
+					assert.NotEqual(t, name, m.Name, c.Name)
+				}
+			}
+		}
+	})
+
 	t.Run("default provider adds no tracefs volume", func(t *testing.T) {
 		f := &sbomFeature{enabled: true, enrichmentUsageEnabled: true}
 		tmpl := newPodTemplate()
