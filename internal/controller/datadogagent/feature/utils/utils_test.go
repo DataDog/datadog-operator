@@ -73,6 +73,83 @@ func TestShouldRunProcessChecksInCoreAgent(t *testing.T) {
 	}
 }
 
+func useDogstatsd(value string) corev1.EnvVar {
+	return corev1.EnvVar{Name: common.DDDogstatsdEnabled, Value: value}
+}
+
+func withNodeAgentEnv(envs ...corev1.EnvVar) *v2alpha1.DatadogAgentSpec {
+	return &v2alpha1.DatadogAgentSpec{
+		Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+			v2alpha1.NodeAgentComponentName: {Env: envs},
+		},
+	}
+}
+
+func TestCoreAgentDogstatsdDisabled(t *testing.T) {
+	withCoreAgentContainerEnv := func(spec *v2alpha1.DatadogAgentSpec, envs ...corev1.EnvVar) *v2alpha1.DatadogAgentSpec {
+		if spec.Override == nil {
+			spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{}
+		}
+		if spec.Override[v2alpha1.NodeAgentComponentName] == nil {
+			spec.Override[v2alpha1.NodeAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{}
+		}
+		spec.Override[v2alpha1.NodeAgentComponentName].Containers = map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
+			apicommon.CoreAgentContainerName: {Env: envs},
+		}
+		return spec
+	}
+	withGlobalEnv := func(spec *v2alpha1.DatadogAgentSpec, envs ...corev1.EnvVar) *v2alpha1.DatadogAgentSpec {
+		spec.Global = &v2alpha1.GlobalConfig{Env: envs}
+		return spec
+	}
+	withDatadogYAML := func(spec *v2alpha1.DatadogAgentSpec, configData string) *v2alpha1.DatadogAgentSpec {
+		if spec.Override == nil {
+			spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{}
+		}
+		if spec.Override[v2alpha1.NodeAgentComponentName] == nil {
+			spec.Override[v2alpha1.NodeAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{}
+		}
+		spec.Override[v2alpha1.NodeAgentComponentName].CustomConfigurations = map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+			v2alpha1.AgentGeneralConfigFile: {ConfigData: ptr.To(configData)},
+		}
+		return spec
+	}
+
+	for _, tt := range []struct {
+		name string
+		spec *v2alpha1.DatadogAgentSpec
+		want bool
+	}{
+		{name: "empty spec", spec: &v2alpha1.DatadogAgentSpec{}},
+		{name: "node agent env false", spec: withNodeAgentEnv(useDogstatsd("false")), want: true},
+		{name: "node agent env 0", spec: withNodeAgentEnv(useDogstatsd("0")), want: true},
+		{name: "node agent env FALSE", spec: withNodeAgentEnv(useDogstatsd("FALSE")), want: true},
+		{name: "node agent env true", spec: withNodeAgentEnv(useDogstatsd("true"))},
+		{name: "node agent env unparseable", spec: withNodeAgentEnv(useDogstatsd("nope"))},
+		{name: "global env false", spec: withGlobalEnv(&v2alpha1.DatadogAgentSpec{}, useDogstatsd("false")), want: true},
+		{name: "node agent env overrides global env", spec: withGlobalEnv(withNodeAgentEnv(useDogstatsd("true")), useDogstatsd("false"))},
+		{name: "core agent container env false", spec: withCoreAgentContainerEnv(&v2alpha1.DatadogAgentSpec{}, useDogstatsd("false")), want: true},
+		{name: "core agent container env overrides node agent env", spec: withCoreAgentContainerEnv(withNodeAgentEnv(useDogstatsd("false")), useDogstatsd("true"))},
+		{name: "valueFrom can't be read", spec: withNodeAgentEnv(corev1.EnvVar{
+			Name:      common.DDDogstatsdEnabled,
+			ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{Key: "use-dogstatsd"}},
+		})},
+		{name: "valueFrom overrides a readable value", spec: withCoreAgentContainerEnv(withNodeAgentEnv(useDogstatsd("false")), corev1.EnvVar{
+			Name:      common.DDDogstatsdEnabled,
+			ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{Key: "use-dogstatsd"}},
+		})},
+		{name: "datadog.yaml use_dogstatsd false", spec: withDatadogYAML(&v2alpha1.DatadogAgentSpec{}, "use_dogstatsd: false\n"), want: true},
+		{name: "datadog.yaml use_dogstatsd true", spec: withDatadogYAML(&v2alpha1.DatadogAgentSpec{}, "use_dogstatsd: true\n")},
+		{name: "datadog.yaml without use_dogstatsd", spec: withDatadogYAML(&v2alpha1.DatadogAgentSpec{}, "log_level: debug\n")},
+		{name: "datadog.yaml invalid", spec: withDatadogYAML(&v2alpha1.DatadogAgentSpec{}, "use_dogstatsd: [\n")},
+		{name: "env overrides datadog.yaml", spec: withDatadogYAML(withNodeAgentEnv(useDogstatsd("true")), "use_dogstatsd: false\n")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, CoreAgentDogstatsdDisabled(tt.spec))
+		})
+	}
+}
+
 func TestIsDataPlaneEnabled(t *testing.T) {
 	withDataPlaneEnabled := func(enabled bool) *v2alpha1.DatadogAgentSpec {
 		return &v2alpha1.DatadogAgentSpec{
@@ -122,6 +199,14 @@ func TestIsDataPlaneEnabled(t *testing.T) {
 		{name: "legacy disable annotation overrides runtime default", annotations: map[string]string{EnableADPAnnotation: "false"}, spec: &v2alpha1.DatadogAgentSpec{}, defaultEnabled: true},
 		{name: "CRD enable overrides legacy disable", annotations: map[string]string{EnableADPAnnotation: "false"}, spec: withDataPlaneEnabled(true), defaultEnabled: true, want: true},
 		{name: "CRD disable overrides legacy enable", annotations: map[string]string{EnableADPAnnotation: "true"}, spec: withDataPlaneEnabled(false), defaultEnabled: true},
+		{name: "runtime default does not enable when DogStatsD is disabled in the Core Agent", spec: withNodeAgentEnv(useDogstatsd("false")), defaultEnabled: true},
+		{name: "runtime default enables when DogStatsD is explicitly enabled in the Core Agent", spec: withNodeAgentEnv(useDogstatsd("true")), defaultEnabled: true, want: true},
+		{name: "explicit CRD enable overrides DogStatsD disabled in the Core Agent", spec: func() *v2alpha1.DatadogAgentSpec {
+			spec := withNodeAgentEnv(useDogstatsd("false"))
+			spec.Features = &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: ptr.To(true)}}
+			return spec
+		}(), defaultEnabled: true, want: true},
+		{name: "legacy enable annotation overrides DogStatsD disabled in the Core Agent", annotations: map[string]string{EnableADPAnnotation: "true"}, spec: withNodeAgentEnv(useDogstatsd("false")), defaultEnabled: true, want: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Annotations: tt.annotations}}

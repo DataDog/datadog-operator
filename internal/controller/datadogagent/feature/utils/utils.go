@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -173,7 +175,59 @@ func IsDataPlaneEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, d
 		return true
 	}
 
-	return defaultEnabled && AgentSupportsDefaultDataPlane(ddaSpec)
+	return defaultEnabled && AgentSupportsDefaultDataPlane(ddaSpec) && !CoreAgentDogstatsdDisabled(ddaSpec)
+}
+
+// CoreAgentDogstatsdDisabled returns true if the spec disables DogStatsD in the Core Agent (`use_dogstatsd: false`).
+//
+// The Core Agent then forces `data_plane.dogstatsd.enabled` to false, which leaves the Data Plane with no pipeline:
+// it exits and crash-loops, so the Operator-level default must not enable it. Environment variables take precedence
+// over `datadog.yaml`, and later env sources override earlier ones in the order the Operator applies them:
+// `spec.global.env`, then `spec.override.nodeAgent.env`, then `spec.override.nodeAgent.containers.agent.env`.
+// Values that can't be read from the spec (`valueFrom`, `envFrom`, a `datadog.yaml` ConfigMap) are not considered.
+func CoreAgentDogstatsdDisabled(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	value, set := "", false
+	applyEnv := func(envs []corev1.EnvVar) {
+		for _, env := range envs {
+			if env.Name != common.DDDogstatsdEnabled {
+				continue
+			}
+			set = true
+			value = ""
+			if env.ValueFrom == nil {
+				value = env.Value
+			}
+		}
+	}
+
+	if ddaSpec.Global != nil {
+		applyEnv(ddaSpec.Global.Env)
+	}
+	nodeAgent := ddaSpec.Override[v2alpha1.NodeAgentComponentName]
+	if nodeAgent != nil {
+		applyEnv(nodeAgent.Env)
+		if container := nodeAgent.Containers[apicommon.CoreAgentContainerName]; container != nil {
+			applyEnv(container.Env)
+		}
+	}
+
+	if !set && nodeAgent != nil {
+		if customConfig, ok := nodeAgent.CustomConfigurations[v2alpha1.AgentGeneralConfigFile]; ok && customConfig.ConfigData != nil {
+			config := map[string]any{}
+			if err := yaml.Unmarshal([]byte(*customConfig.ConfigData), &config); err == nil {
+				if useDogstatsd, found := config["use_dogstatsd"]; found {
+					set = true
+					value = fmt.Sprint(useDogstatsd)
+				}
+			}
+		}
+	}
+
+	if !set {
+		return false
+	}
+	enabled, err := strconv.ParseBool(strings.TrimSpace(value))
+	return err == nil && !enabled
 }
 
 // AgentSupportsDefaultDataPlane checks the Agent image selected by the spec.
