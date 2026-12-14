@@ -88,6 +88,11 @@
       GOWORK=off go mod download
       GOWORK=off go test -p 2 ./... -count=1 --tags=e2e -cover -run '^$'
       GOWORK=off PULUMI_CONFIG_PASSPHRASE=dummy pulumi --non-interactive plugin install
+      # The e2e-framework disables automatic plugin acquisition, and `plugin install` above only
+      # installs the plugins of the Go SDKs in go.mod. The pulumi-eks provider (SDK v4.6.0) creates a
+      # nested Kubernetes provider pinned to v4.19.0, which differs from the pulumi-kubernetes SDK
+      # version in go.mod, so install it explicitly. Keep in sync with the pulumi-eks SDK version.
+      PULUMI_CONFIG_PASSPHRASE=dummy pulumi --non-interactive plugin install resource kubernetes v4.19.0
       popd
       tar c -I "zstd -T${KUBERNETES_CPU_REQUEST}" -f $CI_PROJECT_DIR/pulumi_plugins.tar.zst -C ~/.pulumi plugins
       # Only E2E jobs download this pipeline's module and build caches.
