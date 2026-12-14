@@ -104,7 +104,7 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 	return &Reconciler{
 		client:                 client,
 		apiReader:              options.APIReader,
-		datadogClient:          datadogclient.InitMonitorClient(),
+		datadogClient:          datadogclient.InitMonitorClient(credsManager),
 		credsManager:           credsManager,
 		scheme:                 scheme,
 		log:                    log,
