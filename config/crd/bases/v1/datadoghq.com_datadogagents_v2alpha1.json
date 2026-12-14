@@ -3008,11 +3008,11 @@
                       "type": "boolean"
                     },
                     "overlayFSDirectScan": {
-                      "description": "Scan container images in place, from the container runtime storage, and\ndrop the SYS_ADMIN capability that uncompressedLayersSupport grants.\nAgents 7.87 and later scan in place by default, so for them this option\ndrops SYS_ADMIN alone, and their SBOMs of containerd images can then list\npackages from directories that a later image layer replaced.\nDefault: false",
+                      "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nWithout `SYS_ADMIN`, SBOMs of containerd images can include packages from\ndirectories that a later image layer replaced.\nDefault: false",
                       "type": "boolean"
                     },
                     "uncompressedLayersSupport": {
-                      "description": "Mount the container runtime storage in the Agent container and grant it\nthe SYS_ADMIN capability. Agents before 7.87 need both to scan the\ncontainerd images whose compressed layers the runtime discards. Later\nAgents scan the storage in place, which the Operator mounts for them by\ndefault, and from Agent 7.88 they use SYS_ADMIN to find the directories\nthat a later image layer replaced in containerd images.\nDefault: false",
+                      "description": "Enable this option to mount the container runtime storage in the Agent\ncontainer and grant it the `SYS_ADMIN` capability. Agent versions earlier\nthan 7.87 need both to scan containerd images when the runtime discards\ntheir compressed layers. For Agent 7.87 and later, the Operator mounts the\nstorage by default for in-place scans. Agent 7.88 and later use\n`SYS_ADMIN` to find directories that a later image layer replaced in\ncontainerd images.\nDefault: false",
                       "type": "boolean"
                     }
                   },
@@ -12209,11 +12209,11 @@
                           "type": "boolean"
                         },
                         "overlayFSDirectScan": {
-                          "description": "Scan container images in place, from the container runtime storage, and\ndrop the SYS_ADMIN capability that uncompressedLayersSupport grants.\nAgents 7.87 and later scan in place by default, so for them this option\ndrops SYS_ADMIN alone, and their SBOMs of containerd images can then list\npackages from directories that a later image layer replaced.\nDefault: false",
+                          "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nWithout `SYS_ADMIN`, SBOMs of containerd images can include packages from\ndirectories that a later image layer replaced.\nDefault: false",
                           "type": "boolean"
                         },
                         "uncompressedLayersSupport": {
-                          "description": "Mount the container runtime storage in the Agent container and grant it\nthe SYS_ADMIN capability. Agents before 7.87 need both to scan the\ncontainerd images whose compressed layers the runtime discards. Later\nAgents scan the storage in place, which the Operator mounts for them by\ndefault, and from Agent 7.88 they use SYS_ADMIN to find the directories\nthat a later image layer replaced in containerd images.\nDefault: false",
+                          "description": "Enable this option to mount the container runtime storage in the Agent\ncontainer and grant it the `SYS_ADMIN` capability. Agent versions earlier\nthan 7.87 need both to scan containerd images when the runtime discards\ntheir compressed layers. For Agent 7.87 and later, the Operator mounts the\nstorage by default for in-place scans. Agent 7.88 and later use\n`SYS_ADMIN` to find directories that a later image layer replaced in\ncontainerd images.\nDefault: false",
                           "type": "boolean"
                         }
                       },

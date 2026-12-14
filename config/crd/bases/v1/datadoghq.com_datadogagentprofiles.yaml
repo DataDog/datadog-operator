@@ -2980,21 +2980,23 @@ spec:
                                   type: boolean
                                 overlayFSDirectScan:
                                   description: |-
-                                    Scan container images in place, from the container runtime storage, and
-                                    drop the SYS_ADMIN capability that uncompressedLayersSupport grants.
-                                    Agents 7.87 and later scan in place by default, so for them this option
-                                    drops SYS_ADMIN alone, and their SBOMs of containerd images can then list
-                                    packages from directories that a later image layer replaced.
+                                    Enable this option to scan container images in place from the container
+                                    runtime storage, without the `SYS_ADMIN` capability that
+                                    `uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by
+                                    default, so for those versions, this option only removes `SYS_ADMIN`.
+                                    Without `SYS_ADMIN`, SBOMs of containerd images can include packages from
+                                    directories that a later image layer replaced.
                                     Default: false
                                   type: boolean
                                 uncompressedLayersSupport:
                                   description: |-
-                                    Mount the container runtime storage in the Agent container and grant it
-                                    the SYS_ADMIN capability. Agents before 7.87 need both to scan the
-                                    containerd images whose compressed layers the runtime discards. Later
-                                    Agents scan the storage in place, which the Operator mounts for them by
-                                    default, and from Agent 7.88 they use SYS_ADMIN to find the directories
-                                    that a later image layer replaced in containerd images.
+                                    Enable this option to mount the container runtime storage in the Agent
+                                    container and grant it the `SYS_ADMIN` capability. Agent versions earlier
+                                    than 7.87 need both to scan containerd images when the runtime discards
+                                    their compressed layers. For Agent 7.87 and later, the Operator mounts the
+                                    storage by default for in-place scans. Agent 7.88 and later use
+                                    `SYS_ADMIN` to find directories that a later image layer replaced in
+                                    containerd images.
                                     Default: false
                                   type: boolean
                               type: object
