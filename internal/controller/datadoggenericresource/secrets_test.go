@@ -19,6 +19,7 @@ import (
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
@@ -458,4 +459,44 @@ func TestSecretsForceSyncWithinCacheTTL(t *testing.T) {
 	assert.Equal(t, 1, mockUpdateCalls)
 	assert.JSONEq(t, `{"key": "DUMMYSECRETV1"}`, mockLastJSONSpec, "a force sync within the TTL sends the cached value")
 	assert.Equal(t, 1, backend.runs)
+}
+
+func TestSecretsResolutionFailureBacksOff(t *testing.T) {
+	env := newSecretsTestEnv(t, specWithRef)
+	env.resolver.err = errUnresolved
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter, "the first retry uses the requeue period")
+
+	// failingFor moves the start of the failure back by d.
+	failingFor := func(d time.Duration) {
+		obj := env.get(t)
+		c := meta.FindStatusCondition(obj.Status.Conditions, "Error")
+		require.NotNil(t, c)
+		c.LastTransitionTime = metav1.NewTime(time.Now().Add(-d))
+		require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	}
+
+	failingFor(4 * time.Minute)
+	assert.InDelta(t, 4*time.Minute, env.reconcile(t).RequeueAfter, float64(2*time.Second), "the delay grows with the failure")
+	assert.Contains(t, errorMessage(env.get(t)), unresolvedMsg, "each attempt still reports the failure")
+
+	failingFor(2 * time.Hour)
+	assert.Equal(t, maxSecretRetryPeriod, env.reconcile(t).RequeueAfter, "the delay is capped")
+
+	// A spec change restarts the backoff. The fake client doesn't bump the generation.
+	obj := env.get(t)
+	obj.Spec.JsonSpec = `{"other": "` + secretRef + `"}`
+	obj.Generation++
+	require.NoError(t, env.r.client.Update(env.ctx, obj))
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
+
+	// A success clears the failure, so the next one starts over.
+	failingFor(2 * time.Hour)
+	env.resolver.err = nil
+	env.reconcile(t)
+	assert.Empty(t, errorMessage(env.get(t)))
+	env.resolver.err = errUnresolved
+	obj = env.get(t)
+	obj.Spec.JsonSpec = specWithRef
+	require.NoError(t, env.r.client.Update(env.ctx, obj))
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 }

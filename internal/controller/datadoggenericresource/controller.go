@@ -39,9 +39,12 @@ const (
 	defaultRequeuePeriod                   = 60 * time.Second
 	defaultErrRequeuePeriod                = 5 * time.Second
 	defaultForceSyncPeriod                 = 60 * time.Minute
+	maxSecretRetryPeriod                   = 15 * time.Minute
 	datadogGenericResourceKind             = "DatadogGenericResource"
 	ddGenericResourceForceSyncPeriodEnvVar = "DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD"
 )
+
+const secretErrReason = "ResolvingSecretReferences"
 
 var (
 	errCreateSkipped = errors.New("resource changed before create")
@@ -259,7 +262,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 			if shouldCreate {
 				syncStatus = v1alpha1.DatadogSyncStatusCreateError
 			}
-			updateErrStatus(status, now, syncStatus, "ResolvingSecretReferences", err)
+			setSecretErrStatus(status, now, instance.Generation, syncStatus, err)
 		} else if shouldCreate {
 			err = r.create(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
 		} else {
@@ -276,9 +279,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 
 		if err != nil {
 			// Permanent errors won't succeed on retry; back off to forceSyncPeriod.
-			// Secret resolution retries at the requeue period to limit backend calls.
+			// Secret resolution backs off to limit backend calls.
 			if errors.Is(err, resolver.ErrUnresolved) {
-				result.RequeueAfter = r.requeuePeriod
+				result.RequeueAfter = r.secretRetryDelay(status, now)
 			} else if ctrutils.IsPermanentAPIError(err) {
 				result.RequeueAfter = r.forceSyncPeriod
 			} else {
@@ -450,6 +453,36 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 func updateErrStatus(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, syncStatus v1alpha1.DatadogSyncStatus, reason string, err error) {
 	condition.UpdateFailureStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeError, reason, err)
 	status.SyncStatus = syncStatus
+}
+
+// setSecretErrStatus reports a secret resolution failure. The Error condition
+// keeps its LastTransitionTime while the same generation keeps failing, which
+// secretRetryDelay uses as the start of the failure.
+func setSecretErrStatus(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, generation int64, syncStatus v1alpha1.DatadogSyncStatus, err error) {
+	if c := meta.FindStatusCondition(status.Conditions, string(condition.DatadogConditionTypeError)); c != nil &&
+		(c.Reason != secretErrReason || c.ObservedGeneration != generation) {
+		// A different failure or a spec change restarts the backoff.
+		condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
+	}
+	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
+		Type:               string(condition.DatadogConditionTypeError),
+		Status:             metav1.ConditionTrue,
+		ObservedGeneration: generation,
+		LastTransitionTime: now,
+		Reason:             secretErrReason,
+		Message:            err.Error(),
+	})
+	status.SyncStatus = syncStatus
+}
+
+// secretRetryDelay waits as long as the resource has been failing, so the delay
+// roughly doubles from the requeue period up to maxSecretRetryPeriod.
+func (r *Reconciler) secretRetryDelay(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time) time.Duration {
+	var failing time.Duration
+	if c := meta.FindStatusCondition(status.Conditions, string(condition.DatadogConditionTypeError)); c != nil {
+		failing = now.Sub(c.LastTransitionTime.Time)
+	}
+	return max(r.requeuePeriod, min(failing, maxSecretRetryPeriod))
 }
 
 // untilForceSync returns the delay to the next force sync. An overdue force
