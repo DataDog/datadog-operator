@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201175704-e174449ada55 // TODO: v0.88.0 (datadog-agent 7.88.0), see the replace block
 	github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20260825182512-689caf9a350d
-	github.com/DataDog/datadog-api-client-go/v2 v2.67.0 // indirect
+	github.com/DataDog/datadog-api-client-go/v2 v2.68.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.21
 	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.81.0

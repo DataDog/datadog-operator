@@ -54,8 +54,8 @@ github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201175704-e17444
 github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201175704-e174449ada55/go.mod h1:f1rC+9WW18X91Gp8q4bjvbh2qZoDEwIWepzjuu/0EkI=
 github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261201175704-e174449ada55 h1:cFKCvgcR160zYBYYP9GF/56PZCxoNNDlZvqCq2ldsBY=
 github.com/DataDog/datadog-agent/test/fakeintake v0.0.0-20261201175704-e174449ada55/go.mod h1:svNNmzsKGmOMCI8Vnm/LKzaMEuMyThk0A9+gpQkw6ug=
-github.com/DataDog/datadog-api-client-go/v2 v2.67.0 h1:fNIlvUjfCEL/wFrtXioCT+ah/o04M7475klcF97bZj0=
-github.com/DataDog/datadog-api-client-go/v2 v2.67.0/go.mod h1:d3tOEgUd2kfsr9uuHQdY+nXrWp4uikgTgVCPdKNK30U=
+github.com/DataDog/datadog-api-client-go/v2 v2.68.0 h1:YehO/rP7SyrHn4SMKk3JbV9ao+EGH+VWdJzfnqgMiq0=
+github.com/DataDog/datadog-api-client-go/v2 v2.68.0/go.mod h1:khSnYzLqZQ9Wpukd6OHbIbmNBV/Iwkw3tQiRxt0vvxA=
 github.com/DataDog/datadog-go/v5 v5.9.2-0.20261118144720-1114bfec5a3d h1:kVP5KXp0nkq7SfAjxpoaYYtJSYAHmovh8dGUGvZgp/w=
 github.com/DataDog/datadog-go/v5 v5.9.2-0.20261118144720-1114bfec5a3d/go.mod h1:WCz8nlQqN1eNyOcCkKTULOdPfdp4RgnbaXYL1JJpEGg=
 github.com/DataDog/dd-trace-go/v2 v2.12.0 h1:YOxX+szin45JumOECU6kUNdCPHJFtNvl9CYUgAJf53k=

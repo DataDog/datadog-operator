@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/DataDog/datadog-agent/pkg/util/scrubber v0.83.2 // indirect
-	github.com/DataDog/datadog-api-client-go/v2 v2.67.1-0.20261202202647-4adb1143224a
+	github.com/DataDog/datadog-api-client-go/v2 v2.68.0
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/go-logr/logr v1.4.4
 	github.com/gobwas/glob v1.0.0
