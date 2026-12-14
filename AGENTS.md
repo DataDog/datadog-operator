@@ -33,13 +33,13 @@ Then deploy the image to the cluster (e.g. `IMG=test/operator:dev make deploy` w
 
 ## CRD Changes
 
-Renaming or removing a CRD field once released is difficult and can break customers. For experimental features—or anything still under active development or whose naming/shape may change—use annotations on the CR first instead of adding CRD fields, and promote to `spec` once the API is stable (read via `featureutils.HasFeatureEnableAnnotation` / `GetFeatureConfigAnnotation`):
+Renaming or removing a CRD field once released is difficult and can break customers. For experimental features—or anything still under active development or whose naming/shape may change—use annotations under the `experimental.agent.datadoghq.com/` prefix (`experimental.ExperimentalAnnotationPrefix`) on the CR first instead of adding CRD fields, and promote to `spec` once the API is stable (read via `featureutils.HasFeatureEnableAnnotation` / `GetFeatureConfigAnnotation`):
 
 ```yaml
 metadata:
   annotations:
-    agent.datadoghq.com/my-feature-enabled: "true"
-    agent.datadoghq.com/my-feature-config: '{"option": "value"}'
+    experimental.agent.datadoghq.com/my-feature-enabled: "true"
+    experimental.agent.datadoghq.com/my-feature-config: '{"option": "value"}'
 ```
 
 ## Pull Requests
