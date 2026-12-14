@@ -37,7 +37,7 @@ func longClusterStackName() string {
 func TestEKSAutoscalingSuite(t *testing.T) {
 	provisionerOptions := []provisioners.EKSProvisionerOption{
 		provisioners.WithEKSName("autoscaling-e2e"),
-		provisioners.WithEKSK8sVersion("1.36"),
+		provisioners.WithEKSK8sVersion("1.37"),
 		provisioners.WithEKSLinuxNodeGroup(),
 		provisioners.WithEKSLinuxARMNodeGroup(),
 	}
