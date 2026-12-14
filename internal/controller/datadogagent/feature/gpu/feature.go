@@ -67,7 +67,7 @@ func (f *gpuFeature) ID() feature.IDType {
 // by the nvidia-container-runtime; mount them from the host location.
 // On Talos, tracefs is a standalone mount rather than nested under the debugfs
 // mount privileged mode adds, so system-probe needs it explicitly.
-// On GKE Autopilot, the CDI hostPath is not in the WorkloadAllowlist, so it is removed.
+// On GKE Autopilot, the CDI and device plugins hostPaths are not in the WorkloadAllowlist, so they are removed.
 func (f *gpuFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabilityMap {
 	containers := []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
 	if f.isPrivilegedModeEnabled {
@@ -76,7 +76,7 @@ func (f *gpuFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabi
 
 	caps := providercaps.ProviderCapabilityMap{
 		kubernetes.GKEAutopilotProvider: {
-			RemoveVolumes: []string{cdiVolumeName},
+			RemoveVolumes: []string{cdiVolumeName, devicePluginsVolumeName},
 		},
 	}
 
@@ -305,6 +305,18 @@ func (f *gpuFeature) configurePodResourcesSocket(managers feature.PodTemplateMan
 	managers.Volume().AddVolume(&podResourcesVol)
 }
 
+// configureDevicePluginsSocket mounts the kubelet device plugins socket directory in the core
+// agent, which reads the GPU health reported by the device plugin. It is read-write because
+// connecting to a unix socket requires write permission on it.
+func (f *gpuFeature) configureDevicePluginsSocket(managers feature.PodTemplateManagers) {
+	devicePluginsVol, devicePluginsMount := volume.GetVolumes(devicePluginsVolumeName, devicePluginsPath, devicePluginsPath, false)
+	managers.VolumeMount().AddVolumeMountToContainer(
+		&devicePluginsMount,
+		apicommon.CoreAgentContainerName,
+	)
+	managers.Volume().AddVolume(&devicePluginsVol)
+}
+
 func (f *gpuFeature) configureCgroupPermissions(managers feature.PodTemplateManagers) error {
 	if !f.isPrivilegedModeEnabled {
 		return errors.New("patchCgroupPermissions is only supported in privileged mode")
@@ -350,6 +362,7 @@ func (f *gpuFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error
 	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, enableCoreCheckEnvVar)
 
 	f.configurePodResourcesSocket(managers)
+	f.configureDevicePluginsSocket(managers)
 
 	if f.isPrivilegedModeEnabled {
 		f.configureSystemProbe(managers)
