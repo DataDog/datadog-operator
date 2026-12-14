@@ -35,7 +35,11 @@ func newEKSProvisionerParams() *EKSProvisionerParams {
 		name:              defaultEKSProvisionerName,
 		k8sVersion:        common.K8sVersion,
 		extraConfigParams: runner.ConfigMap{},
-		eksOptions:        []eks.Option{},
+		// The e2e-framework EKS provisioner defaults to nodes without internet access, restricted to the
+		// VPC CIDRs and regional S3. The suites need the nodes to reach the EC2 API (nodeadm fails to
+		// join the node otherwise), public registries (public.ecr.aws, registry.k8s.io) and the AWS APIs
+		// called by Karpenter, and the e2e VPC has no VPC endpoints for them.
+		eksOptions: []eks.Option{eks.WithInternetAccess()},
 	}
 }
 
