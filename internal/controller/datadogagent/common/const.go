@@ -75,6 +75,9 @@ const (
 	// was aborted because its rollback baseline could not be proven safe
 	// (TerminationReason baseline_missing or baseline_not_found).
 	ExperimentConfigStrandedConditionType = "ExperimentConfigStranded"
+	// AgentImagePrePullConditionType reports the state of the node Agent image pre-pull
+	// done through kube-fledged before a node Agent DaemonSet image change is rolled out.
+	AgentImagePrePullConditionType = "AgentImagePrePull"
 )
 
 const (

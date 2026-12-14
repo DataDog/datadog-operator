@@ -46,6 +46,7 @@ import (
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
 	"github.com/DataDog/datadog-operator/internal/controller/metrics"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	"github.com/DataDog/datadog-operator/pkg/constants"
@@ -147,6 +148,8 @@ type options struct {
 	untaintControllerWaitForCSIDriver   bool
 	rolloutOnConfigMapChangeEnabled     bool
 	defaultDataPlaneLinuxEnabled        bool
+	agentImagePrePullEnabled            bool
+	agentImagePrePullTimeout            time.Duration
 	componentHealthEnabled              bool
 	componentHealthIntakeEnabled        bool
 	componentHealthIntakeURL            string
@@ -208,6 +211,10 @@ func (opts *options) Parse() {
 	flag.BoolVar(&opts.rolloutOnConfigMapChangeEnabled, "rolloutOnConfigMapChangeEnabled", true,
 		"Automatically roll out Agent, Cluster Agent, Cluster Check Runner, and OTel Agent Gateway workloads when a ConfigMap referenced by their pod template changes content out-of-band")
 	flag.BoolVar(&opts.defaultDataPlaneLinuxEnabled, "defaultDataPlaneLinuxEnabled", false, "Enable the Agent Data Plane by default on Linux")
+	flag.BoolVar(&opts.agentImagePrePullEnabled, "agentImagePrePullEnabled", false,
+		"Pre-pull new node Agent images on the targeted nodes through kube-fledged (ImageCache, kubefledged.io/v1alpha2) before rolling them out to the node Agent DaemonSet (alpha). Requires kube-fledged to be installed; otherwise the rollout proceeds without pre-pulling.")
+	flag.DurationVar(&opts.agentImagePrePullTimeout, "agentImagePrePullTimeout", datadogagentinternal.DefaultAgentImagePrePullTimeout,
+		"Maximum time a node Agent rollout waits for the image pre-pull before proceeding anyway")
 	flag.BoolVar(&opts.componentHealthEnabled, "componentHealthEnabled", false,
 		"Enable the ComponentHealth controller, which monitors the managed cluster-level components (cluster-agent, cluster-checks-runner) for Kubernetes health issues (OOMKills, crash loops, scheduling failures, image-pull failures) (beta). Retains Pod status in the cache, increasing the operator's memory usage.")
 	flag.BoolVar(&opts.componentHealthIntakeEnabled, "componentHealthIntakeEnabled", false,
@@ -261,6 +268,8 @@ func (opts *options) Parse() {
 		boolEnv(&opts.createControllerRevisions, "DD_CREATE_CONTROLLER_REVISIONS"),
 		boolEnv(&opts.rolloutOnConfigMapChangeEnabled, "DD_ROLLOUT_ON_CONFIGMAP_CHANGE_ENABLED"),
 		boolEnv(&opts.defaultDataPlaneLinuxEnabled, "DD_DEFAULT_DATA_PLANE_LINUX_ENABLED"),
+		boolEnv(&opts.agentImagePrePullEnabled, "DD_AGENT_IMAGE_PREPULL_ENABLED"),
+		durationEnv(&opts.agentImagePrePullTimeout, "DD_AGENT_IMAGE_PREPULL_TIMEOUT"),
 	})
 
 	// Parsing flags
@@ -564,6 +573,8 @@ func run(opts *options) error {
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
 		RolloutOnConfigMapChangeEnabled:   opts.rolloutOnConfigMapChangeEnabled,
+		AgentImagePrePullEnabled:          opts.agentImagePrePullEnabled,
+		AgentImagePrePullTimeout:          opts.agentImagePrePullTimeout,
 		DefaultDataPlaneLinuxEnabled:      opts.defaultDataPlaneLinuxEnabled,
 		ComponentHealthEnabled:            opts.componentHealthEnabled,
 		ComponentHealthIntakeEnabled:      opts.componentHealthIntakeEnabled,
