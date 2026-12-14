@@ -74,6 +74,7 @@ const (
 	defaultDatadogMonitorRequeuePeriod                   = 60 * time.Second
 	defaultDatadogGenericResourceMaxConcurrentReconciles = 1
 	defaultDatadogGenericResourceRequeuePeriod           = 60 * time.Second
+	defaultSecretCacheTTL                                = 5 * time.Minute
 	defaultComponentHealthSnapshotInterval               = 60 * time.Second
 	defaultComponentHealthResolveGracePeriod             = 5 * time.Minute
 	podNamespaceEnvVar                                   = "POD_NAMESPACE"
@@ -166,6 +167,7 @@ type options struct {
 	// Secret references in resources
 	resourceSecretReferencesEnabled bool
 	secretAllowedNamespaces         string
+	secretCacheTTL                  time.Duration
 }
 
 func (opts *options) Parse() {
@@ -192,6 +194,7 @@ func (opts *options) Parse() {
 	flag.DurationVar(&opts.secretRefreshInterval, "secretRefreshInterval", 0, "Interval for refreshing secrets from secret backend")
 	flag.BoolVar(&opts.resourceSecretReferencesEnabled, "resourceSecretReferencesEnabled", false, "Resolve ENC[] secret references in resources such as DatadogGenericResource with the secret backend")
 	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets any resource can reference, in addition to its own namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
+	flag.DurationVar(&opts.secretCacheTTL, "secretCacheTTL", defaultSecretCacheTTL, "How long resolved secret references are reused from memory, for example 5m (0 or less disables the cache)")
 	flag.BoolVar(&opts.supportCilium, "supportCilium", false, "Support usage of Cilium network policies.")
 	flag.BoolVar(&opts.datadogAgentEnabled, "datadogAgentEnabled", true, "Enable the DatadogAgent controller")
 	flag.BoolVar(&opts.datadogMonitorEnabled, "datadogMonitorEnabled", false, "Enable the DatadogMonitor controller")
@@ -259,6 +262,7 @@ func (opts *options) Parse() {
 		intEnv(&opts.datadogGenericResourceMaxWorkers, "DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES"),
 		durationEnv(&opts.datadogGenericResourceRequeuePeriod, "DD_GENERIC_RESOURCE_REQUEUE_PERIOD"),
 		boolEnv(&opts.resourceSecretReferencesEnabled, "DD_RESOURCE_SECRET_REFERENCES_ENABLED"),
+		durationEnv(&opts.secretCacheTTL, "DD_SECRET_CACHE_TTL"),
 		boolEnv(&opts.datadogBYOCClusterEnabled, "DD_BYOC_CLUSTER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.datadogCSIDriverEnabled, "DD_CSI_DRIVER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.untaintControllerEnabled, "DD_UNTAINT_CONTROLLER_ENABLED"),
@@ -681,7 +685,7 @@ func newGenericResourceSecretResolver(opts *options, configErr error, access res
 	if !backend.IsConfigured() {
 		return resolver.Disabled("no secret backend is configured")
 	}
-	return resolver.New(backend, access)
+	return resolver.New(secrets.NewCachedDecryptor(backend, opts.secretCacheTTL), access)
 }
 
 // splitNamespaces splits a comma-separated -secretAllowedNamespaces value.
