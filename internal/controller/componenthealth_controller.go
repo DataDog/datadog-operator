@@ -107,7 +107,7 @@ type resolvedIssue struct {
 	resolvedAt time.Time
 	// clearedAt is when the issue last went clear. Its RESOLVED signal is withheld
 	// until it has stayed clear for resolveGracePeriod past this time (see
-	// collectSnapshot); a re-activation drops the tombstone (see addPod). A zero
+	// collectSnapshot); a re-activation drops the tombstone (see addMember). A zero
 	// clearedAt bypasses the grace period (startup sweep resolves).
 	clearedAt time.Time
 }
@@ -145,15 +145,17 @@ func newIssueStore(kind memberKind) *issueStore {
 	}
 }
 
-// ComponentHealthReconciler watches the managed cluster-level component pods
-// (Datadog Cluster Agent and Cluster Check Runners) and reports Kubernetes
-// health issues (OOMKills, crash loops, scheduling failures, image-pull
-// failures) derived from their pod status.
+// ComponentHealthReconciler reports health issues for the managed cluster-level
+// components (Datadog Cluster Agent and Cluster Check Runners) from two feeds:
+//   - pod-derived issues from the component pods' status (OOMKills, crash loops,
+//     scheduling failures, image-pull failures), via the Pod watch.
+//   - status-derived issues from the DatadogAgentInternal status (rollout and
+//     reconcile failures), via the DatadogAgentInternal watch.
 //
-// Detection is per pod, but issues are reported per component: the same issue
-// type across several pods of a component is one issue instance, so a rolling
-// restart where the problem hops between pods stays a single active issue rather
-// than a churn of emit/resolve events.
+// Issues are reported per component, not per member: the same issue type across
+// several members (pods, or DatadogAgentInternals) of a component is one issue
+// instance, so a rolling restart where the problem hops between members stays a
+// single active issue rather than a churn of emit/resolve events.
 //
 // It is gated behind the ComponentHealth feature flag and depends on the pod
 // status being retained in the cache (see pkg/config.CacheOptions).
@@ -508,7 +510,7 @@ func (r *ComponentHealthReconciler) collectSnapshot() (active, resolved []compon
 // never sent. Deleting by key alone would ack that newer tombstone and drop its
 // RESOLVED signal, so it is retained (and retried next tick) when its resolvedAt
 // differs. Issues that became active again and stayed active were already removed
-// by addPod, so they are simply absent here.
+// by addMember, so they are simply absent here.
 func (r *ComponentHealthReconciler) ackResolved(resolved []componenthealth.ComponentIssue) {
 	if len(resolved) == 0 {
 		return
@@ -656,14 +658,16 @@ func (r *ComponentHealthReconciler) seedAndSweep(ctx context.Context) error {
 }
 
 // observedDDAIScopes returns the cluster-level component scopes a DDAI reports a
-// status for, so the sweep only resolves status issues for components that
-// actually exist (e.g. not Cluster Checks Runner when it is disabled).
+// status or reconcile condition for, so the sweep only resolves status issues for
+// components that actually exist (e.g. not Cluster Checks Runner when it is
+// disabled). Either signal counts, so a component with a reconcile condition but no
+// DeploymentStatus yet (e.g. an intermediate reconcile state) is still swept.
 func observedDDAIScopes(ddai *v1alpha1.DatadogAgentInternal) []componentScope {
 	var scopes []componentScope
-	if ddai.Status.ClusterAgent != nil {
+	if ddai.Status.ClusterAgent != nil || condition.GetDDAICondition(&ddai.Status, ddacommon.ClusterAgentReconcileConditionType) != nil {
 		scopes = append(scopes, componentScope{namespace: ddai.Namespace, component: constants.DefaultClusterAgentResourceSuffix})
 	}
-	if ddai.Status.ClusterChecksRunner != nil {
+	if ddai.Status.ClusterChecksRunner != nil || condition.GetDDAICondition(&ddai.Status, ddacommon.ClusterChecksRunnerReconcileConditionType) != nil {
 		scopes = append(scopes, componentScope{namespace: ddai.Namespace, component: constants.DefaultClusterChecksRunnerResourceSuffix})
 	}
 	return scopes

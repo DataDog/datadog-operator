@@ -282,6 +282,15 @@ func startComponentHealth(logger logr.Logger, mgr manager.Manager, _ kubernetes.
 		return nil
 	}
 
+	// Component health monitors DatadogAgent-managed components and watches
+	// DatadogAgentInternal, whose cache entry (and CRD) only exist when the
+	// DatadogAgent controller is enabled. Skip it otherwise to avoid a cache-sync
+	// failure on clusters without the DatadogAgentInternal CRD.
+	if !options.DatadogAgentEnabled {
+		logger.Info("DatadogAgent controller disabled, not starting the controller", "controller", componentHealthControllerName)
+		return nil
+	}
+
 	log := ctrl.Log.WithName("controllers").WithName(componentHealthControllerName)
 	reconciler := NewComponentHealthReconciler(mgr.GetClient(), log)
 
