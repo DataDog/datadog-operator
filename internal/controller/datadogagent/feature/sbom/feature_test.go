@@ -6,6 +6,7 @@
 package sbom
 
 import (
+	"slices"
 	"testing"
 
 	"k8s.io/utils/ptr"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -51,6 +53,16 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		sbomEnabledContainerImageOverlayFSEnabled.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true), UncompressedLayersSupport: true, OverlayFSDirectScan: true}
 	}
 
+	sbomEnabledContainerImageOverlayFSAlone := sbomEnabled.DeepCopy()
+	{
+		sbomEnabledContainerImageOverlayFSAlone.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true), OverlayFSDirectScan: true}
+	}
+
+	sbomEnabledContainerImageAndHost := sbomEnabledContainerImageEnabled.DeepCopy()
+	{
+		sbomEnabledContainerImageAndHost.Spec.Features.SBOM.Host = &v2alpha1.SBOMHostConfig{Enabled: ptr.To(true)}
+	}
+
 	sbomEnabledContainerImageUncompressedLayers := sbomEnabled.DeepCopy()
 	{
 		sbomEnabledContainerImageUncompressedLayers.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true), UncompressedLayersSupport: true}
@@ -63,6 +75,11 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		return dda
 	}
 	defaultAgentUsesMount := !utils.IsAboveMinVersion(images.AgentLatestVersion, inPlaceScanMinVersion, nil)
+	withAgentImageOverride := func(dda *v2alpha1.DatadogAgent, config string) *v2alpha1.DatadogAgent {
+		dda = dda.DeepCopy()
+		dda.Annotations = map[string]string{"experimental.agent.datadoghq.com/image-override-config": config}
+		return dda
+	}
 
 	sbomEnabledHostEnabled := sbomEnabled.DeepCopy()
 	{
@@ -98,7 +115,32 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
 	}
 
-	sbomWithContainerImageWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+	sbomWithContainerImageWantFunc := func(storage bool) func(testing.TB, feature.PodTemplateManagers) {
+		return func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+			mgr := mgrInterface.(*fake.PodTemplateManagers)
+
+			wantEnvVars := []*corev1.EnvVar{
+				{
+					Name:  DDSBOMEnabled,
+					Value: "true",
+				},
+				{
+					Name:  DDSBOMContainerImageEnabled,
+					Value: "true",
+				},
+				{
+					Name:  DDSBOMHostEnabled,
+					Value: "false",
+				},
+			}
+
+			nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
+			assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
+			assertContainerImageSettings(t, mgr, storage, false, false)
+		}
+	}
+
+	sbomWithContainerImageAndHostWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 		mgr := mgrInterface.(*fake.PodTemplateManagers)
 
 		wantEnvVars := []*corev1.EnvVar{
@@ -112,12 +154,17 @@ func Test_sbomFeature_Configure(t *testing.T) {
 			},
 			{
 				Name:  DDSBOMHostEnabled,
-				Value: "false",
+				Value: "true",
+			},
+			{
+				Name:  common.DDHostRootEnvVar,
+				Value: common.HostRootMountPath,
 			},
 		}
 
 		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
+		assertContainerImageSettings(t, mgr, false, false, false)
 	}
 
 	sbomWithContainerImageOverlayFSWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
@@ -145,6 +192,7 @@ func Test_sbomFeature_Configure(t *testing.T) {
 
 		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
+		assertContainerImageSettings(t, mgr, true, false, false)
 	}
 
 	sbomWithContainerImageUncompressedLayersWantFunc := func(useMount bool) func(testing.TB, feature.PodTemplateManagers) {
@@ -174,8 +222,10 @@ func Test_sbomFeature_Configure(t *testing.T) {
 
 			nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 			assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
-			assert.Contains(t, mgr.SecurityContextMgr.CapabilitiesByC[apicommon.CoreAgentContainerName], corev1.Capability("SYS_ADMIN"))
-			assert.Equal(t, agentAppArmorAnnotationValue, mgr.AnnotationMgr.Annotations[agentAppArmorAnnotationKey])
+			assertContainerImageSettings(t, mgr, true, true, useMount)
+			if useMount {
+				assert.Equal(t, agentAppArmorAnnotationValue, mgr.AnnotationMgr.Annotations[agentAppArmorAnnotationKey])
+			}
 		}
 	}
 
@@ -282,7 +332,43 @@ func Test_sbomFeature_Configure(t *testing.T) {
 			Name:          "SBOM enabled, ContainerImage enabled",
 			DDA:           sbomEnabledContainerImageEnabled,
 			WantConfigure: true,
-			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageWantFunc),
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageWantFunc(!defaultAgentUsesMount)),
+		},
+		{
+			Name:          "SBOM enabled, ContainerImage enabled, Agent 7.86",
+			DDA:           withNodeAgentImage(sbomEnabledContainerImageEnabled, v2alpha1.AgentImageConfig{Tag: "7.86.0"}),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageWantFunc(false)),
+		},
+		{
+			Name:          "SBOM enabled, ContainerImage enabled, Agent 7.87",
+			DDA:           withNodeAgentImage(sbomEnabledContainerImageEnabled, v2alpha1.AgentImageConfig{Tag: "7.87.0"}),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageWantFunc(true)),
+		},
+		{
+			Name:          "SBOM enabled, ContainerImage enabled, Agent 7.87 through the image override annotation",
+			DDA:           withAgentImageOverride(withNodeAgentImage(sbomEnabledContainerImageEnabled, v2alpha1.AgentImageConfig{Tag: "7.86.0"}), `{"agent":{"tag":"7.87.0"}}`),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageWantFunc(true)),
+		},
+		{
+			Name:          "SBOM enabled, ContainerImage enabled, floating tag",
+			DDA:           withNodeAgentImage(sbomEnabledContainerImageEnabled, v2alpha1.AgentImageConfig{Tag: "latest"}),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageWantFunc(true)),
+		},
+		{
+			Name:          "SBOM enabled, ContainerImage and Host enabled, Agent 7.87",
+			DDA:           withNodeAgentImage(sbomEnabledContainerImageAndHost, v2alpha1.AgentImageConfig{Tag: "7.87.0"}),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageAndHostWantFunc),
+		},
+		{
+			Name:          "SBOM enabled, ContainerImage enabled, overlayFS direct scan alone",
+			DDA:           withNodeAgentImage(sbomEnabledContainerImageOverlayFSAlone, v2alpha1.AgentImageConfig{Tag: "7.86.0"}),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageOverlayFSWantFunc),
 		},
 		{
 			Name:          "SBOM enabled, ContainerImage enabled, overlayFS direct scan",
@@ -321,6 +407,12 @@ func Test_sbomFeature_Configure(t *testing.T) {
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageUncompressedLayersWantFunc(false)),
 		},
 		{
+			Name:          "SBOM enabled, ContainerImage enabled, uncompressed layers, Agent 7.86 through the image override annotation",
+			DDA:           withAgentImageOverride(withNodeAgentImage(sbomEnabledContainerImageUncompressedLayers, v2alpha1.AgentImageConfig{Tag: "7.87.0"}), `{"agent":{"tag":"7.86.0"}}`),
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithContainerImageUncompressedLayersWantFunc(true)),
+		},
+		{
 			Name:          "SBOM enabled, Host enabled",
 			DDA:           sbomEnabledHostEnabled,
 			WantConfigure: true,
@@ -335,4 +427,61 @@ func Test_sbomFeature_Configure(t *testing.T) {
 	}
 
 	tests.Run(t, buildSBOMFeature)
+}
+
+var storageVolumes = []string{containerdDirVolumeName, criDirVolumeName, dockerDirVolumeName}
+
+// storageVolumeNames returns the names of the container runtime storage
+// volumes among the volumes of mgr.
+func storageVolumeNames(mgr *fake.PodTemplateManagers) []string {
+	var names []string
+	for _, v := range mgr.VolumeMgr.Volumes {
+		if slices.Contains(storageVolumes, v.Name) {
+			names = append(names, v.Name)
+		}
+	}
+	return names
+}
+
+// assertContainerImageSettings checks the container runtime storage volumes
+// and mounts, SYS_ADMIN and the AppArmor annotation that the feature gives
+// the agent container.
+func assertContainerImageSettings(t testing.TB, mgr *fake.PodTemplateManagers, storage, sysAdmin, appArmor bool) {
+	if storage {
+		assert.ElementsMatch(t, storageVolumes, storageVolumeNames(mgr))
+		var mountPaths []string
+		for _, m := range mgr.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName] {
+			if slices.Contains(storageVolumes, m.Name) {
+				assert.True(t, m.ReadOnly, m.Name)
+				mountPaths = append(mountPaths, m.MountPath)
+			}
+		}
+		assert.ElementsMatch(t, []string{containerdDirMountPath, criDirMountPath, dockerDirMountPath}, mountPaths)
+	} else {
+		assert.Empty(t, storageVolumeNames(mgr))
+		for _, m := range mgr.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName] {
+			assert.NotContains(t, storageVolumes, m.Name)
+		}
+	}
+	caps := mgr.SecurityContextMgr.CapabilitiesByC[apicommon.CoreAgentContainerName]
+	assert.Equal(t, sysAdmin, slices.Contains(caps, corev1.Capability("SYS_ADMIN")), "SYS_ADMIN")
+	_, ok := mgr.AnnotationMgr.Annotations[agentAppArmorAnnotationKey]
+	assert.Equal(t, appArmor, ok, "AppArmor annotation")
+}
+
+// TestManageSingleContainerNodeAgent checks that ManageSingleContainerNodeAgent
+// leaves the runtime storage volumes and the AppArmor annotation out of the
+// pod template.
+func TestManageSingleContainerNodeAgent(t *testing.T) {
+	f := &sbomFeature{
+		enabled:                                 true,
+		containerImageEnabled:                   true,
+		containerImageUncompressedLayersSupport: true,
+		containerImageUseMount:                  true,
+		containerImageMountStorage:              true,
+	}
+	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
+	require.NoError(t, f.ManageSingleContainerNodeAgent(mgr))
+	assert.Empty(t, storageVolumeNames(mgr))
+	assert.NotContains(t, mgr.AnnotationMgr.Annotations, agentAppArmorAnnotationKey)
 }
