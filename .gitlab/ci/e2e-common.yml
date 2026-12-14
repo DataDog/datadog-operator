@@ -89,10 +89,23 @@
       GOWORK=off go test -p 2 ./... -count=1 --tags=e2e -cover -run '^$'
       GOWORK=off PULUMI_CONFIG_PASSPHRASE=dummy pulumi --non-interactive plugin install
       # The e2e-framework disables automatic plugin acquisition, and `plugin install` above only
-      # installs the plugins of the Go SDKs in go.mod. The pulumi-eks provider (SDK v4.6.0) creates a
-      # nested Kubernetes provider pinned to v4.19.0, which differs from the pulumi-kubernetes SDK
-      # version in go.mod, so install it explicitly. Keep in sync with the pulumi-eks SDK version.
-      PULUMI_CONFIG_PASSPHRASE=dummy pulumi --non-interactive plugin install resource kubernetes v4.19.0
+      # installs the plugins of the Go SDKs in go.mod. The pulumi-eks provider creates a nested
+      # Kubernetes provider (the "@pulumi/kubernetes" dependency of the "@pulumi/eks" npm package,
+      # "^4.19.0" for pulumi-eks v4.6.0), which differs from the pulumi-kubernetes SDK version in
+      # go.mod, so install it explicitly.
+      # The nested version is not part of the Go module, so it is hardcoded and verified for
+      # EKS_SDK_VERIFIED only: fail when go.mod moves to another pulumi-eks SDK, so that the
+      # "@pulumi/kubernetes" dependency of the new "@pulumi/eks" version is checked and both values updated.
+      EKS_SDK_VERIFIED=v4.6.0
+      EKS_NESTED_K8S_PLUGIN=v4.19.0
+      eks_sdk=$(GOWORK=off go list -m -f '{{.Version}}' github.com/pulumi/pulumi-eks/sdk/v4)
+      if [ "$eks_sdk" != "$EKS_SDK_VERIFIED" ]; then
+        echo "pulumi-eks SDK is $eks_sdk, not $EKS_SDK_VERIFIED: check the @pulumi/kubernetes dependency of @pulumi/eks@${eks_sdk#v}, then update EKS_SDK_VERIFIED and EKS_NESTED_K8S_PLUGIN in .gitlab/ci/e2e-common.yml" >&2
+        exit 1
+      fi
+      # Unlike the bare `plugin install` above, an explicit install reads neither go.mod (no GOWORK=off)
+      # nor a project or stack (no PULUMI_CONFIG_PASSPHRASE): it only downloads the plugin.
+      pulumi --non-interactive plugin install resource kubernetes "$EKS_NESTED_K8S_PLUGIN"
       popd
       tar c -I "zstd -T${KUBERNETES_CPU_REQUEST}" -f $CI_PROJECT_DIR/pulumi_plugins.tar.zst -C ~/.pulumi plugins
       # Only E2E jobs download this pipeline's module and build caches.
