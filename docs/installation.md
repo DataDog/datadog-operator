@@ -192,12 +192,14 @@ Other operator startup options can also be configured via environment variable:
 | Monitor requeue period     | `--datadogMonitorRequeuePeriod`      | `DD_MONITOR_REQUEUE_PERIOD`            | `60s`   |
 | DDGR max concurrent reconciles | `--datadogGenericResourceMaxConcurrentReconciles` | `DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES` | `1` |
 | DDGR requeue period        | `--datadogGenericResourceRequeuePeriod` | `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` | `60s`   |
+| Secret references in resources | `--resourceSecretReferencesEnabled` | `DD_RESOURCE_SECRET_REFERENCES_ENABLED` | `false` |
 | Controller revisions       | `--createControllerRevisions`        | `DD_CREATE_CONTROLLER_REVISIONS`      | `false` |
 | Linux Data Plane default   | `--defaultDataPlaneLinuxEnabled`     | `DD_DEFAULT_DATA_PLANE_LINUX_ENABLED` | `false` |
 
 The leader election toggle (`--enable-leader-election`), pprof (`--pprof`),
 log options (`--loglevel`, `--logEncoder`), secret backend options
-(`--secretBackend*`, `--secretRefreshInterval`), and `--version` are only
+(`--secretBackend*`, `--secretRefreshInterval`, `--secretAllowedNamespaces`),
+and `--version` are only
 configurable using CLI flags in the shipped manifests.
 
 When tracing is enabled, the Datadog Operator reports traces of DatadogAgent and DatadogAgentInternal reconciles under the service name specified by `DD_SERVICE` (default: `datadog-operator`). Configure `DD_AGENT_HOST` or `DD_TRACE_AGENT_URL` in the Operator environment, or mount the Agent's APM socket at `/var/run/datadog/apm.socket`, to point to a Datadog Agent with APM enabled. Traced Kubernetes API requests also set the `Audit-ID` header to `<trace ID>-<span ID>`, so audit log entries can be traced back to the reconcile that caused them while keeping one audit ID per request.

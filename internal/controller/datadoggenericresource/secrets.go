@@ -22,7 +22,7 @@ import (
 
 // SecretResolver resolves ENC[] secret references in a resource's jsonSpec.
 type SecretResolver interface {
-	ResolveJSON(jsonSpec string) (resolver.Result, error)
+	ResolveJSON(namespace, jsonSpec string) (resolver.Result, error)
 }
 
 // payload is what's sent to Datadog: the instance with resolved references, and the values to redact.
@@ -36,7 +36,7 @@ func (r *Reconciler) resolveSecrets(instance *v1alpha1.DatadogGenericResource) (
 	if r.secretResolver == nil {
 		return payload{instance: instance}, nil
 	}
-	res, err := r.secretResolver.ResolveJSON(instance.Spec.JsonSpec)
+	res, err := r.secretResolver.ResolveJSON(instance.Namespace, instance.Spec.JsonSpec)
 	if err != nil {
 		return payload{}, err
 	}

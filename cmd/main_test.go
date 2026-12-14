@@ -17,7 +17,9 @@ import (
 
 	"github.com/DataDog/datadog-operator/pkg/fleet"
 	"github.com/DataDog/datadog-operator/pkg/secrets"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/go-logr/zapr"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -89,6 +91,7 @@ func TestOptionsParse_EnvOverridesDefaults(t *testing.T) {
 	t.Setenv("DD_MAXIMUM_GOROUTINES", "123")
 	t.Setenv("DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES", "7")
 	t.Setenv("DD_GENERIC_RESOURCE_REQUEUE_PERIOD", "5m")
+	t.Setenv("DD_RESOURCE_SECRET_REFERENCES_ENABLED", "true")
 	t.Setenv("DD_BYOC_CLUSTER_CONTROLLER_ENABLED", "true")
 	t.Setenv("DD_UNTAINT_CONTROLLER_WAIT_FOR_CSI_DRIVER", "true")
 	t.Setenv("DD_CREATE_CONTROLLER_REVISIONS", "true")
@@ -109,6 +112,7 @@ func TestOptionsParse_EnvOverridesDefaults(t *testing.T) {
 	require.Equal(t, 123, opts.maximumGoroutines)
 	require.Equal(t, 7, opts.datadogGenericResourceMaxWorkers)
 	require.Equal(t, 5*time.Minute, opts.datadogGenericResourceRequeuePeriod)
+	require.True(t, opts.resourceSecretReferencesEnabled)
 	require.True(t, opts.datadogBYOCClusterEnabled)
 	require.True(t, opts.untaintControllerWaitForCSIDriver)
 	require.True(t, opts.createControllerRevisions)
@@ -124,6 +128,7 @@ func TestOptionsParse_CLIOverridesEnv(t *testing.T) {
 		"-maximumGoroutines=456",
 		"-datadogGenericResourceMaxConcurrentReconciles=9",
 		"-datadogGenericResourceRequeuePeriod=2m30s",
+		"-resourceSecretReferencesEnabled=false",
 		"-leader-election-lease-duration=2m",
 		"-untaintControllerWaitForCSIDriver=false",
 		"-defaultDataPlaneLinuxEnabled=false",
@@ -134,6 +139,7 @@ func TestOptionsParse_CLIOverridesEnv(t *testing.T) {
 	t.Setenv("DD_MAXIMUM_GOROUTINES", "123")
 	t.Setenv("DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES", "7")
 	t.Setenv("DD_GENERIC_RESOURCE_REQUEUE_PERIOD", "5m")
+	t.Setenv("DD_RESOURCE_SECRET_REFERENCES_ENABLED", "true")
 	t.Setenv("DD_LEADER_ELECTION_LEASE_DURATION", "90s")
 	t.Setenv("DD_UNTAINT_CONTROLLER_WAIT_FOR_CSI_DRIVER", "true")
 	t.Setenv("DD_DEFAULT_DATA_PLANE_LINUX_ENABLED", "true")
@@ -146,6 +152,7 @@ func TestOptionsParse_CLIOverridesEnv(t *testing.T) {
 	require.False(t, opts.datadogMonitorEnabled)
 	require.Equal(t, 456, opts.maximumGoroutines)
 	require.Equal(t, 9, opts.datadogGenericResourceMaxWorkers)
+	require.False(t, opts.resourceSecretReferencesEnabled)
 	require.Equal(t, 150*time.Second, opts.datadogGenericResourceRequeuePeriod)
 	require.Equal(t, 2*time.Minute, opts.leaderElectionLeaseDuration)
 	require.False(t, opts.untaintControllerWaitForCSIDriver)
@@ -163,6 +170,7 @@ func TestOptionsParse_SecretBackendSGC(t *testing.T) {
 
 	require.Equal(t, "hashicorp.vault", opts.secretBackendType)
 	require.JSONEq(t, `{"vault_session":{"vault_auth_type":"kubernetes"}}`, opts.secretBackendConfig)
+	require.False(t, opts.resourceSecretReferencesEnabled, "secret references are off by default")
 }
 
 func TestParseSecretBackendConfig(t *testing.T) {
@@ -176,13 +184,14 @@ func TestParseSecretBackendConfig(t *testing.T) {
 	require.Error(t, err)
 }
 
+func resetSecretBackend() {
+	secrets.SetSecretBackendCommand("")
+	secrets.SetSecretBackendArgs(nil)
+	secrets.SetSecretBackendType("")
+	secrets.SetSecretBackendConfig(map[string]any{})
+}
+
 func TestConfigureSecretBackend(t *testing.T) {
-	resetSecretBackend := func() {
-		secrets.SetSecretBackendCommand("")
-		secrets.SetSecretBackendArgs(nil)
-		secrets.SetSecretBackendType("")
-		secrets.SetSecretBackendConfig(map[string]any{})
-	}
 	resetSecretBackend()
 	t.Cleanup(resetSecretBackend)
 
@@ -205,10 +214,34 @@ func TestConfigureSecretBackend(t *testing.T) {
 }
 
 func TestNewGenericResourceSecretResolver(t *testing.T) {
-	require.Nil(t, newGenericResourceSecretResolver(false, nil), "nil when the controller is disabled")
+	resetSecretBackend()
+	t.Cleanup(resetSecretBackend)
+	enabled := &options{datadogGenericResourceEnabled: true, resourceSecretReferencesEnabled: true}
+	ref := `{"v": "ENC[ns/s;k]"}`
 
-	_, err := newGenericResourceSecretResolver(true, errors.New("invalid config")).ResolveJSON(`{"v": "ENC[a]"}`)
-	require.EqualError(t, err, "unable to resolve secret references: invalid secret backend configuration")
+	require.Nil(t, newGenericResourceSecretResolver(&options{resourceSecretReferencesEnabled: true}, nil, resolver.Access{}), "nil when the controller is disabled")
+
+	_, err := newGenericResourceSecretResolver(&options{datadogGenericResourceEnabled: true}, nil, resolver.Access{}).ResolveJSON("ns", ref)
+	require.EqualError(t, err, "unable to resolve secret references: secret references in resources are not enabled on the Operator")
+
+	_, err = newGenericResourceSecretResolver(enabled, errors.New("SENSITIVE config"), resolver.Access{}).ResolveJSON("ns", ref)
+	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
+	require.EqualError(t, resolver.Cause(err), "SENSITIVE config")
+
+	_, err = newGenericResourceSecretResolver(enabled, nil, resolver.Access{}).ResolveJSON("ns", ref)
+	require.EqualError(t, err, "unable to resolve secret references: no secret backend is configured")
+
+	require.NoError(t, configureSecretBackend(&options{secretBackendType: "k8s.secrets"}))
+	access, err := resolver.NewAccess("k8s.secrets", "", nil)
+	require.NoError(t, err)
+	_, err = newGenericResourceSecretResolver(enabled, nil, access).ResolveJSON("ns", `{"v": "ENC[other/s;k]"}`)
+	require.ErrorIs(t, err, resolver.ErrDenied)
+}
+
+func TestSplitNamespaces(t *testing.T) {
+	assert.Nil(t, splitNamespaces(""))
+	assert.Equal(t, []string{"team-a", "shared"}, splitNamespaces("team-a, shared"))
+	assert.Equal(t, []string{"a", "", "b"}, splitNamespaces("a,,b"), "empty entries are kept so NewAccess reports them")
 }
 
 func TestOptionsParse_InvalidEnvLeavesDefault(t *testing.T) {
