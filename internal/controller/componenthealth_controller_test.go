@@ -708,11 +708,11 @@ func ddai(name string, ca, ccr *v2alpha1.DeploymentStatus, conds ...metav1.Condi
 }
 
 func failedDeploy() *v2alpha1.DeploymentStatus {
-	return &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateFailed), Status: "Failed", Replicas: 2, AvailableReplicas: 0}
+	return &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateFailed), Status: "Failed", Replicas: 2, AvailableReplicas: 0, DeploymentName: "datadog-cluster-agent"}
 }
 
 func runningDeploy() *v2alpha1.DeploymentStatus {
-	return &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateRunning), Replicas: 2, AvailableReplicas: 2}
+	return &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateRunning), Replicas: 2, AvailableReplicas: 2, DeploymentName: "datadog-cluster-agent"}
 }
 
 // TestComponentHealth_DDAIRolloutFailureReportedAndResolved verifies a DDAI whose
@@ -728,6 +728,7 @@ func TestComponentHealth_DDAIRolloutFailureReportedAndResolved(t *testing.T) {
 	if assert.NotNil(t, issue) {
 		assert.Equal(t, constants.DefaultClusterAgentResourceSuffix, issue.Component)
 		assert.Empty(t, issue.AffectedPods, "status issues carry no affected pods")
+		assert.ElementsMatch(t, []string{"datadog-cluster-agent"}, issue.AffectedWorkloads, "status issues report the affected workload name")
 	}
 
 	r.reconcileDDAIStatus(ddaiKey("ddai-0"), detectDDAIStatusIssues(ddai("ddai-0", runningDeploy(), nil)))
@@ -767,6 +768,25 @@ func TestComponentHealth_DDAIAggregatesAcrossDDAIs(t *testing.T) {
 
 	r.reconcileDDAIStatus(ddaiKey("ddai-b"), detectDDAIStatusIssues(ddai("ddai-b", runningDeploy(), nil)))
 	assert.Nil(t, activeIssue(r, componenthealth.IssueUnavailable), "issue clears when the last DDAI recovers")
+}
+
+// TestComponentHealth_DDAIReportsEachAffectedWorkload verifies that when profiles
+// (or multiple CRs) produce several workloads for one component, the aggregated
+// issue reports every affected workload name, not just that the component is
+// affected.
+func TestComponentHealth_DDAIReportsEachAffectedWorkload(t *testing.T) {
+	r := newTestReconciler(&recordingEmitter{})
+	deployNamed := func(name string) *v2alpha1.DeploymentStatus {
+		return &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateFailed), Status: "Failed", Replicas: 1, DeploymentName: name}
+	}
+
+	r.reconcileDDAIStatus(ddaiKey("ddai-a"), detectDDAIStatusIssues(ddai("ddai-a", deployNamed("dca-default"), nil)))
+	r.reconcileDDAIStatus(ddaiKey("ddai-b"), detectDDAIStatusIssues(ddai("ddai-b", deployNamed("dca-profile-x"), nil)))
+
+	issue := activeIssue(r, componenthealth.IssueUnavailable)
+	if assert.NotNil(t, issue) {
+		assert.ElementsMatch(t, []string{"dca-default", "dca-profile-x"}, issue.AffectedWorkloads)
+	}
 }
 
 // TestComponentHealth_ForgetDDAIClearsStatusIssues verifies a deleted DDAI is

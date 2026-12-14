@@ -408,11 +408,16 @@ func issueTitle(issueType string) string {
 }
 
 func issueDescription(issue componenthealth.ComponentIssue) string {
-	if len(issue.AffectedPods) == 0 {
+	switch {
+	case len(issue.AffectedPods) > 0:
+		return fmt.Sprintf("component %q in namespace %q has %d affected pod(s): %s",
+			issue.Component, issue.Namespace, len(issue.AffectedPods), strings.Join(issue.AffectedPods, ", "))
+	case len(issue.AffectedWorkloads) > 0:
+		return fmt.Sprintf("component %q in namespace %q has %d affected workload(s): %s",
+			issue.Component, issue.Namespace, len(issue.AffectedWorkloads), strings.Join(issue.AffectedWorkloads, ", "))
+	default:
 		return fmt.Sprintf("component %q in namespace %q is affected", issue.Component, issue.Namespace)
 	}
-	return fmt.Sprintf("component %q in namespace %q has %d affected pod(s): %s",
-		issue.Component, issue.Namespace, len(issue.AffectedPods), strings.Join(issue.AffectedPods, ", "))
 }
 
 func toProtoSeverity(s componenthealth.Severity) healthplatform.IssueSeverity {

@@ -106,6 +106,7 @@ type DetectedIssue struct {
 	Container string // container the issue relates to, empty for pod-level issues
 	Reason    string // raw Kubernetes reason (OOMKilled, CrashLoopBackOff, Unschedulable, ...)
 	Message   string // human-readable detail
+	Workload  string // for status issues, the affected Deployment/DaemonSet name; empty for pod issues
 }
 
 // ComponentIssue is a health issue reported at the component (deployment) level:
@@ -121,7 +122,11 @@ type ComponentIssue struct {
 	IssueType    string
 	Severity     Severity
 	Namespace    string
-	AffectedPods []string // names of the pods currently exhibiting the issue
+	AffectedPods []string // names of the pods currently exhibiting the issue (pod-derived issues)
+	// AffectedWorkloads are the Deployment/DaemonSet names currently exhibiting the
+	// issue (status-derived issues). With DatadogAgentProfiles a component can have
+	// several DaemonSets, so this identifies which ones are affected.
+	AffectedWorkloads []string
 
 	// Lifecycle metadata, populated by the controller and reported to the backend
 	// (health-platform PersistedIssue). FirstSeen is when the issue first appeared,
@@ -273,6 +278,10 @@ func hasIssueForContainer(issues []DetectedIssue, issueType, container string) b
 //     False.
 func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.DeploymentStatus, reconcileCond *metav1.Condition) []DetectedIssue {
 	var issues []DetectedIssue
+	workload := ""
+	if deploy != nil {
+		workload = deploy.DeploymentName
+	}
 	add := func(issueType, reason, msg string) {
 		issues = append(issues, DetectedIssue{
 			Component: component,
@@ -281,6 +290,7 @@ func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.D
 			Namespace: namespace,
 			Reason:    reason,
 			Message:   msg,
+			Workload:  workload,
 		})
 	}
 
