@@ -3012,7 +3012,7 @@
                           "type": "boolean"
                         },
                         "overlayFSDirectScan": {
-                          "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nWithout `SYS_ADMIN`, SBOMs of containerd images can include packages from\ndirectories that a later image layer replaced.\nDefault: false",
+                          "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nFor Agent 7.88 and later, SBOMs of containerd images scanned without\n`SYS_ADMIN` can include packages from directories that a later image\nlayer replaced.\nDefault: false",
                           "type": "boolean"
                         },
                         "uncompressedLayersSupport": {

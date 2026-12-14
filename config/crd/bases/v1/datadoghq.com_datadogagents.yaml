@@ -2988,8 +2988,9 @@ spec:
                                 runtime storage, without the `SYS_ADMIN` capability that
                                 `uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by
                                 default, so for those versions, this option only removes `SYS_ADMIN`.
-                                Without `SYS_ADMIN`, SBOMs of containerd images can include packages from
-                                directories that a later image layer replaced.
+                                For Agent 7.88 and later, SBOMs of containerd images scanned without
+                                `SYS_ADMIN` can include packages from directories that a later image
+                                layer replaced.
                                 Default: false
                               type: boolean
                             uncompressedLayersSupport:
@@ -12614,8 +12615,9 @@ spec:
                                     runtime storage, without the `SYS_ADMIN` capability that
                                     `uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by
                                     default, so for those versions, this option only removes `SYS_ADMIN`.
-                                    Without `SYS_ADMIN`, SBOMs of containerd images can include packages from
-                                    directories that a later image layer replaced.
+                                    For Agent 7.88 and later, SBOMs of containerd images scanned without
+                                    `SYS_ADMIN` can include packages from directories that a later image
+                                    layer replaced.
                                     Default: false
                                   type: boolean
                                 uncompressedLayersSupport:

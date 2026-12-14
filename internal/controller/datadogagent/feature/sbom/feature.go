@@ -16,6 +16,7 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
@@ -65,10 +66,10 @@ func (f *sbomFeature) ID() feature.IDType {
 }
 
 // NodeAgentProviderCapabilities removes the container runtime storage volumes
-// on GKE Autopilot, whose allowlist rejects them and where the Agent has no
-// CRI socket to find images through. It mounts tracefs on Talos, where it is
-// a standalone mount rather than nested under the debugfs mount enrichment
-// adds.
+// on GKE Autopilot, whose allowlist rejects them and where NodeAgentProviderSpec
+// also removes the CRI socket. For usage enrichment, it mounts tracefs on
+// Talos, where it is a standalone mount rather than nested under the debugfs
+// mount enrichment adds.
 func (f *sbomFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabilityMap {
 	caps := providercaps.ProviderCapabilityMap{
 		kubernetes.GKEAutopilotProvider: {
@@ -86,7 +87,7 @@ func (f *sbomFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapab
 }
 
 // Configure is used to configure the feature from a v2alpha1.DatadogAgent instance.
-func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, ddaRCStatus *v2alpha1.RemoteConfigConfiguration) (reqComp feature.RequiredComponents) {
+func (f *sbomFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, ddaRCStatus *v2alpha1.RemoteConfigConfiguration) (reqComp feature.RequiredComponents) {
 
 	// Merge configuration from Status.RemoteConfigConfiguration into the Spec
 	mergeConfigs(ddaSpec, ddaRCStatus)
@@ -100,12 +101,13 @@ func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentS
 			f.containerImageAnalyzers = sbomConfig.ContainerImage.Analyzers
 			f.containerImageUncompressedLayersSupport = sbomConfig.ContainerImage.UncompressedLayersSupport
 			f.containerImageOverlayFSDirectScan = sbomConfig.ContainerImage.OverlayFSDirectScan
-			// An Agent of unknown version gets DD_SBOM_CONTAINER_IMAGE_USE_MOUNT,
-			// which 7.87 and later ignore with a warning, where the other guess
-			// would stop the mount scan of an older Agent. It also gets the
-			// runtime storage mounts, which cost an older Agent nothing.
-			f.containerImageUseMount = !agentScansImagesInPlace(ddaSpec, false)
-			f.containerImageMountStorage = agentScansImagesInPlace(ddaSpec, true)
+			// With uncompressedLayersSupport, an Agent of unknown version gets
+			// DD_SBOM_CONTAINER_IMAGE_USE_MOUNT, which 7.87 and later ignore
+			// with a warning, where the other guess would stop the mount scan
+			// of an older Agent. It also gets the runtime storage mounts,
+			// which an older Agent leaves unused.
+			f.containerImageUseMount = !agentScansImagesInPlace(dda, ddaSpec, false)
+			f.containerImageMountStorage = agentScansImagesInPlace(dda, ddaSpec, true)
 		}
 		if sbomConfig.Host != nil && apiutils.BoolValue(sbomConfig.Host.Enabled) {
 			f.hostEnabled = true
@@ -131,11 +133,12 @@ func (f *sbomFeature) Configure(_ metav1.Object, ddaSpec *v2alpha1.DatadogAgentS
 	return reqComp
 }
 
-// agentScansImagesInPlace reports whether the node Agent scans container images
-// in place by default, and returns unknown for a version the Operator cannot
-// parse, such as the floating tags 7 and latest.
-func agentScansImagesInPlace(ddaSpec *v2alpha1.DatadogAgentSpec, unknown bool) bool {
-	version := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
+// agentScansImagesInPlace reports whether the agent container, after the
+// experimental image override, scans container images in place by default,
+// and returns unknown for a version the Operator cannot parse, such as the
+// floating tags 7 and latest.
+func agentScansImagesInPlace(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, unknown bool) bool {
+	version := experimental.ResolveComponentContainerVersion(dda, ddaSpec, v2alpha1.NodeAgentComponentName, apicommon.CoreAgentContainerName)
 	return utils.IsAboveMinVersion(version, inPlaceScanMinVersion, &unknown)
 }
 
@@ -195,8 +198,8 @@ func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) erro
 
 // manageNodeAgent configures the node Agent's pod template. The settings
 // target the agent container, which the single container of
-// singleContainer mode replaces, so that mode skips the pod-level volumes
-// and annotation, which would serve no container.
+// singleContainer mode replaces, so that mode skips the runtime storage
+// volumes and the AppArmor annotation, which only the agent container uses.
 func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, singleContainer bool) error {
 	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
 		Name:  DDSBOMEnabled,
@@ -257,9 +260,9 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 			}
 		}
 
-		// SYS_ADMIN lets an Agent before 7.87 mount each image, and a later
-		// one read the trusted.overlay.opaque attribute that marks a
-		// directory a later image layer replaced
+		// SYS_ADMIN lets an Agent before 7.87 mount each image, and Agent
+		// 7.88 and later read the trusted.overlay.opaque attribute that
+		// marks a directory a later image layer replaced
 		// (DataDog/datadog-agent#62810).
 		managers.SecurityContext().AddCapabilitiesToContainer(
 			[]corev1.Capability{"SYS_ADMIN"},
