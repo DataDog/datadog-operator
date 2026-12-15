@@ -452,6 +452,28 @@ type DatadogBYOCClusterComponentSpec struct {
 	// ReadinessProbe replaces the readiness probe of the component container.
 	// +optional
 	ReadinessProbe *corev1.Probe `json:"readinessProbe,omitempty"`
+
+	// Service configures the Service of the component.
+	// +optional
+	Service *DatadogBYOCClusterServiceSpec `json:"service,omitempty"`
+}
+
+// DatadogBYOCClusterServiceSpec configures the Service of a component.
+// +k8s:openapi-gen=true
+type DatadogBYOCClusterServiceSpec struct {
+	// Type determines how the Service is exposed.
+	// +kubebuilder:default=ClusterIP
+	// +kubebuilder:validation:Enum=ClusterIP;NodePort;LoadBalancer
+	// +optional
+	Type corev1.ServiceType `json:"type,omitempty"`
+
+	// TrafficDistribution sets the trafficDistribution of the Service, for example PreferSameZone to keep the
+	// traffic of in-cluster clients in their zone. Kubernetes enables PreferSameZone and PreferSameNode by default
+	// from 1.34; use PreferClose on earlier versions.
+	// Only set it when the clients are spread across zones like the component Pods: the Pods of a zone then
+	// receive the traffic of that zone whatever their load.
+	// +optional
+	TrafficDistribution *string `json:"trafficDistribution,omitempty"`
 }
 
 // DatadogBYOCClusterPodDisruptionBudgetSpec defines the availability constraint for voluntary Pod disruptions.

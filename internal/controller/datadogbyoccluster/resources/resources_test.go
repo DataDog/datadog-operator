@@ -958,6 +958,23 @@ func TestBuildResources_Indexer(t *testing.T) {
 				return want
 			},
 		},
+		{
+			name: "service",
+			indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
+				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
+					Service: &datadoghqv1alpha1.DatadogBYOCClusterServiceSpec{
+						Type:                corev1.ServiceTypeLoadBalancer,
+						TrafficDistribution: ptr.To(corev1.ServiceTrafficDistributionPreferSameZone),
+					},
+				},
+			},
+			want: func() *ComponentResources {
+				want := wantDefault()
+				want.Service.Spec.Type = corev1.ServiceTypeLoadBalancer
+				want.Service.Spec.TrafficDistribution = ptr.To(corev1.ServiceTrafficDistributionPreferSameZone)
+				return want
+			},
+		},
 	}
 
 	for _, tt := range tests {

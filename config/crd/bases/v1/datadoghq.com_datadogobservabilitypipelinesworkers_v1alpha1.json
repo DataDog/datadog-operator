@@ -3419,6 +3419,9 @@
         "service": {
           "additionalProperties": false,
           "properties": {
+            "trafficDistribution": {
+              "type": "string"
+            },
             "type": {
               "default": "ClusterIP",
               "enum": [

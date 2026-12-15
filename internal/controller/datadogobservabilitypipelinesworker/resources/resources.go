@@ -62,7 +62,7 @@ func BuildResources(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorke
 	}
 	r := &Resources{
 		StatefulSet:         newStatefulSet(objectMeta(worker), selectorLabels(worker), newPodTemplate(worker, image), worker.Name, &worker.Spec.DatadogBYOCClusterStatefulComponentSpec),
-		Service:             newService(objectMeta(worker), selectorLabels(worker), servicePorts(worker.Spec.Ports), serviceType(worker)),
+		Service:             newService(objectMeta(worker), selectorLabels(worker), servicePorts(worker.Spec.Ports), worker.Spec.Service),
 		PodDisruptionBudget: podDisruptionBudget,
 	}
 	if autoscaling := worker.Spec.Autoscaling; autoscaling != nil {

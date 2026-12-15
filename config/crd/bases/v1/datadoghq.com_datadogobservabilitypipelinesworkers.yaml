@@ -2156,6 +2156,8 @@ spec:
                   type: object
                 service:
                   properties:
+                    trafficDistribution:
+                      type: string
                     type:
                       default: ClusterIP
                       enum:

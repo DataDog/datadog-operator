@@ -2079,6 +2079,18 @@ spec:
                                   type: string
                               type: object
                           type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
+                          type: object
                         startupProbe:
                           properties:
                             exec:
@@ -4808,6 +4820,18 @@ spec:
                                 runAsUserName:
                                   type: string
                               type: object
+                          type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
                           type: object
                         startupProbe:
                           properties:
@@ -7889,6 +7913,18 @@ spec:
                                   type: string
                               type: object
                           type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
+                          type: object
                         startupProbe:
                           properties:
                             exec:
@@ -10742,6 +10778,18 @@ spec:
                                   type: string
                               type: object
                           type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
+                          type: object
                         startupProbe:
                           properties:
                             exec:
@@ -13489,6 +13537,18 @@ spec:
                                 runAsUserName:
                                   type: string
                               type: object
+                          type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
                           type: object
                         startupProbe:
                           properties:
@@ -16631,6 +16691,18 @@ spec:
                                     type: string
                                 type: object
                             type: object
+                          service:
+                            properties:
+                              trafficDistribution:
+                                type: string
+                              type:
+                                default: ClusterIP
+                                enum:
+                                  - ClusterIP
+                                  - NodePort
+                                  - LoadBalancer
+                                type: string
+                            type: object
                           startupProbe:
                             properties:
                               exec:
@@ -19509,6 +19581,18 @@ spec:
                                 runAsUserName:
                                   type: string
                               type: object
+                          type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
                           type: object
                         startupProbe:
                           properties:
@@ -22591,6 +22675,18 @@ spec:
                                 runAsUserName:
                                   type: string
                               type: object
+                          type: object
+                        service:
+                          properties:
+                            trafficDistribution:
+                              type: string
+                            type:
+                              default: ClusterIP
+                              enum:
+                                - ClusterIP
+                                - NodePort
+                                - LoadBalancer
+                              type: string
                           type: object
                         startupProbe:
                           properties:

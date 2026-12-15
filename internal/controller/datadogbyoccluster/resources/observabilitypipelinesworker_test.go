@@ -146,6 +146,24 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 			want:     wantDefaultWorker(),
 		},
 		{
+			name: "pipeline service",
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
+				DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
+					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
+						Service: &datadoghqv1alpha1.DatadogBYOCClusterServiceSpec{TrafficDistribution: ptr.To(corev1.ServiceTrafficDistributionPreferSameZone)},
+					},
+				},
+				PipelineID: ptr.To("existing-pipeline"),
+				Ports:      testPipelinePorts(),
+			},
+			image: defaultImage,
+			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
+				want := wantDefaultWorker()
+				want.Spec.Service = &datadoghqv1alpha1.DatadogBYOCClusterServiceSpec{TrafficDistribution: ptr.To(corev1.ServiceTrafficDistributionPreferSameZone)}
+				return want
+			}(),
+		},
+		{
 			name:     "pipeline identity",
 			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
 			identity: &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("opw-logs")},
