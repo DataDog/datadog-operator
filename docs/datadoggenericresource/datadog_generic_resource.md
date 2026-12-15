@@ -204,7 +204,7 @@ spec:
     }
 ```
 
-`jsonSpec` is the source of truth: the Operator reads the object to check that it exists, records the ID in `.status.id` with an `Adopted` condition and event, then writes `jsonSpec` to the object. Build `jsonSpec` from the current definition of the object, as described in the [migration guide](datadog_generic_resource_migration.md#export-the-datadog-definition), so that the first update doesn't change it unexpectedly.
+`spec.jsonSpec` remains the source of truth (the Operator does not import the existing definition into `spec.jsonSpec`): it reads the Datadog object to check that it exists, records the ID in `.status.id` with an `Adopted` condition and event, then updates the Datadog object with `spec.jsonSpec`. Build `spec.jsonSpec` from the current definition of the object, as described in the [migration guide](datadog_generic_resource_migration.md#export-the-datadog-definition), so that the first update doesn't overwrite it unexpectedly.
 
 ```shell
 kubectl apply -f checkout-latency.yaml
