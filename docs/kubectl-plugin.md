@@ -72,6 +72,12 @@ Available Commands:
   upgrade     Upgrade the Datadog Cluster Agent version
 ```
 
+Use `-o name` with `leader` to print only the leader pod name, so you can use it in other commands:
+
+```console
+$ kubectl exec -it $(kubectl datadog clusteragent leader datadog-agent -o name) -- agent status
+```
+
 ### Validate sub-commands
 
 ```console

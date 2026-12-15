@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 	coordv1 "k8s.io/api/coordination/v1"
@@ -22,9 +23,17 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/plugin/common"
 )
 
+const outputName = "name"
+
 var leaderExample = `
   # get the pod name of the datadog cluster agent leader
-  %[1]s leader
+  %[1]s leader datadog-agent
+
+  # print only the pod name of the datadog cluster agent leader
+  %[1]s leader datadog-agent -o name
+
+  # run "agent status" on the datadog cluster agent leader
+  kubectl exec -it $(%[1]s leader datadog-agent -o name) -- agent status
 `
 
 // options provides information required by clusteragent leader command.
@@ -34,6 +43,7 @@ type options struct {
 	args []string
 
 	DDAName string
+	Output  string
 }
 
 type leaderResponse struct {
@@ -56,7 +66,7 @@ func New(streams genericclioptions.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "leader <DatadogAgent resource name>",
 		Short:        "Get Datadog Cluster Agent leader",
-		Example:      fmt.Sprintf(leaderExample, "kubectl datadog clusteragent datadog-agent"),
+		Example:      fmt.Sprintf(leaderExample, "kubectl datadog clusteragent"),
 		SilenceUsage: true,
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := o.complete(c, args); err != nil {
@@ -70,6 +80,7 @@ func New(streams genericclioptions.IOStreams) *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&o.DDAName, "dda-name", "", "", "The DatadogAgent resource name to get the leader from")
+	cmd.Flags().StringVarP(&o.Output, "output", "o", "", "Output format. One of: name (print only the leader pod name)")
 	o.ConfigFlags.AddFlags(cmd.Flags())
 
 	return cmd
@@ -91,7 +102,19 @@ func (o *options) validate() error {
 			return fmt.Errorf("DatadogAgent resource name is required")
 		}
 	}
+	if o.Output != "" && o.Output != outputName {
+		return fmt.Errorf("unsupported output format %q, supported: %s", o.Output, outputName)
+	}
 	return nil
+}
+
+// infoOut returns the writer used for informational messages.
+// When only the name is requested, they go to stderr to keep stdout clean.
+func (o *options) infoOut() io.Writer {
+	if o.Output == outputName {
+		return o.ErrOut
+	}
+	return o.Out
 }
 
 // run runs the leader command.
@@ -109,21 +132,26 @@ func (o *options) run(cmd *cobra.Command) error {
 
 	// Try to get leader from lease if supported
 	if useLease {
-		fmt.Fprintln(o.Out, "Using lease for leader election")
+		fmt.Fprintln(o.infoOut(), "Using lease for leader election")
 		leaderName, err = o.getLeaderFromLease(objKey)
 	}
 
 	// Fall back to ConfigMap if lease is not supported or failed
 	if !useLease || err != nil {
 		if err != nil {
-			fmt.Fprintln(o.Out, "Lease lookup failed, falling back to ConfigMap")
+			fmt.Fprintln(o.infoOut(), "Lease lookup failed, falling back to ConfigMap")
 		}
-		fmt.Fprintln(o.Out, "Using ConfigMap for leader election")
+		fmt.Fprintln(o.infoOut(), "Using ConfigMap for leader election")
 		leaderName, err = o.getLeaderFromConfigMap(objKey)
 	}
 
 	if err != nil {
 		return fmt.Errorf("unable to get leader: %w", err)
+	}
+
+	if o.Output == outputName {
+		fmt.Fprintln(o.Out, leaderName)
+		return nil
 	}
 
 	cmd.Println("The Pod name of the Cluster Agent is:", leaderName)
