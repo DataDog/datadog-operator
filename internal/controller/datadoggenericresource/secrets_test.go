@@ -500,3 +500,26 @@ func TestSecretsResolutionFailureBacksOff(t *testing.T) {
 	require.NoError(t, env.r.client.Update(env.ctx, obj))
 	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 }
+
+func TestSecretsResolutionFailureBacksOffAfterNotFound(t *testing.T) {
+	env := newSecretsTestEnv(t, specWithRef)
+	env.reconcile(t)
+
+	// The remote object was deleted, so each force sync gets a 404 before resolving secrets.
+	obj := env.get(t)
+	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod))
+	obj.Status.LastForceSyncTime = &stale
+	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	mockGetErr = apiError(http.StatusNotFound, `{"errors":["Not found"]}`)
+	env.resolver.err = errUnresolved
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
+
+	obj = env.get(t)
+	c := meta.FindStatusCondition(obj.Status.Conditions, "Error")
+	require.NotNil(t, c)
+	c.LastTransitionTime = metav1.NewTime(time.Now().Add(-4 * time.Minute))
+	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+
+	assert.InDelta(t, 4*time.Minute, env.reconcile(t).RequeueAfter, float64(2*time.Second), "the 404 in between must not restart the backoff")
+	assert.Zero(t, mockCreateCalls-1, "nothing is recreated while the secret can't be resolved")
+}
