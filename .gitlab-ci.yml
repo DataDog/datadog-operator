@@ -129,55 +129,6 @@ lint_e2e:
   script:
     - make lint-e2e
 
-.sign_canonical_operator_image:
-  script:
-    # Copy the image to the canonical registry and sign it there: artifact-gateway
-    # audits sources in registry.ddbuild.io. When buildx emits an OCI image index
-    # or Docker manifest list (including single-arch builds), sign both the index
-    # root and every non-unknown child platform manifest.
-    - |
-      set -euo pipefail
-      CANONICAL_TARGET="${TARGET_IMAGE/#${BUILD_DOCKER_REGISTRY}/${CANONICAL_REGISTRY}}"
-      CANONICAL_REPO="${CANONICAL_TARGET%:*}"
-      IMAGETOOLS_ARGS=("${TARGET_IMAGE}" --tag "${CANONICAL_TARGET}")
-      if [[ -n "${CI_COMMIT_TAG:-}" ]]; then
-        IMAGETOOLS_ARGS+=(--tag "${RELEASE_IMAGE/#${BUILD_DOCKER_REGISTRY}/${CANONICAL_REGISTRY}}")
-      fi
-      docker buildx imagetools create "${IMAGETOOLS_ARGS[@]}"
-      # buildx v0.11 has no reliable digest template: hash the raw manifest bytes.
-      docker buildx imagetools inspect "${CANONICAL_TARGET}" --raw > canonical-manifest.json
-      if [[ ! -s canonical-manifest.json ]]; then
-        echo "Empty manifest for ${CANONICAL_TARGET}" >&2
-        exit 1
-      fi
-      DIGEST="sha256:$(sha256sum canonical-manifest.json | cut -d' ' -f1)"
-      if [[ "${DIGEST}" != sha256:* ]]; then
-        echo "Invalid manifest digest for ${CANONICAL_TARGET}: ${DIGEST}" >&2
-        exit 1
-      fi
-      MEDIA_TYPE="$(jq -r '.mediaType // empty' canonical-manifest.json)"
-      HAS_MANIFESTS="$(jq -r 'if has("manifests") then "true" else "false" end' canonical-manifest.json)"
-      CHILD_DIGESTS=()
-      if [[ "${MEDIA_TYPE}" == "application/vnd.oci.image.index.v1+json" || "${MEDIA_TYPE}" == "application/vnd.docker.distribution.manifest.list.v2+json" || "${HAS_MANIFESTS}" == "true" ]]; then
-        RAW_CHILD_DIGESTS="$(jq -r '.manifests // empty | map(select(.platform.architecture != "unknown") | .digest) | .[]' canonical-manifest.json)"
-        while IFS= read -r digest; do
-          [[ -n "${digest}" ]] || continue
-          if [[ "${digest}" != sha256:* ]]; then
-            echo "Invalid child manifest digest in ${CANONICAL_TARGET}@${DIGEST}: ${digest}" >&2
-            exit 1
-          fi
-          CHILD_DIGESTS+=("${digest}")
-        done <<<"${RAW_CHILD_DIGESTS}"
-        if [[ ${#CHILD_DIGESTS[@]} -eq 0 ]]; then
-          echo "No child platform manifests found in ${CANONICAL_TARGET}@${DIGEST}" >&2
-          exit 1
-        fi
-      fi
-      ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
-      for digest in "${CHILD_DIGESTS[@]}"; do
-        ddsign sign "${CANONICAL_REPO}@${digest}"
-      done
-
 build_operator_image_amd64:
   stage: image
   retry: 2
@@ -199,7 +150,12 @@ build_operator_image_amd64:
     - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
     - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED make docker-build-push-ci
     - if [ -n "$CI_COMMIT_TAG" ]; then docker buildx imagetools create $TARGET_IMAGE --tag $RELEASE_IMAGE; fi
-    - !reference [.sign_canonical_operator_image, script]
+    # Copy the mono-arch manifest to the canonical registry (crane preserves it without wrapping in an OCI index) and sign it.
+    - CANONICAL_TARGET=${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}
+    - crane copy "${TARGET_IMAGE}" "${CANONICAL_TARGET}"
+    - if [ -n "$CI_COMMIT_TAG" ]; then crane copy "${TARGET_IMAGE}" "${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"; fi
+    - DIGEST=$(crane digest "${CANONICAL_TARGET}")
+    - ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
 
 build_operator_image_fips_amd64:
   extends: build_operator_image_amd64
@@ -232,7 +188,12 @@ build_operator_image_arm64:
     - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
     - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED make docker-build-push-ci
     - if [ -n "$CI_COMMIT_TAG" ]; then docker buildx imagetools create $TARGET_IMAGE --tag $RELEASE_IMAGE; fi
-    - !reference [.sign_canonical_operator_image, script]
+    # Copy the mono-arch manifest to the canonical registry (crane preserves it without wrapping in an OCI index) and sign it.
+    - CANONICAL_TARGET=${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}
+    - crane copy "${TARGET_IMAGE}" "${CANONICAL_TARGET}"
+    - if [ -n "$CI_COMMIT_TAG" ]; then crane copy "${TARGET_IMAGE}" "${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"; fi
+    - DIGEST=$(crane digest "${CANONICAL_TARGET}")
+    - ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
 
 build_operator_image_fips_arm64:
   extends: build_operator_image_arm64
