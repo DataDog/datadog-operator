@@ -56,7 +56,9 @@ func (f *dataPlaneFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 		f.logger.Info("DEPRECATION WARNING: annotation 'agent.datadoghq.com/adp-enabled' is deprecated; use 'spec.features.dataPlane.enabled' instead")
 	}
 
-	f.enabled = featureutils.IsDataPlaneEnabled(dda, ddaSpec, f.defaultEnabled)
+	decision := featureutils.ResolveDataPlane(dda, ddaSpec, f.defaultEnabled)
+	f.logger.V(1).Info("Resolved Data Plane", "enabled", decision.Enabled, "reason", decision.Reason)
+	f.enabled = decision.Enabled
 	f.dogstatsdEnabled = featureutils.IsDataPlaneDogstatsdEnabled(ddaSpec)
 
 	var reqComp feature.RequiredComponents

@@ -159,23 +159,80 @@ func AgentSupportsADPDogstatsdDelegation(ddaSpec *v2alpha1.DatadogAgentSpec) boo
 	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), ADPDogstatsdDelegationMinVersion, nil)
 }
 
-// IsDataPlaneEnabled returns true if the Data Plane is enabled.
-// CRD configuration takes precedence over the legacy annotation, which takes precedence over defaultEnabled.
-func IsDataPlaneEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) bool {
-	// CRD takes precedence.
-	if ddaSpec.Features != nil && ddaSpec.Features.DataPlane != nil && ddaSpec.Features.DataPlane.Enabled != nil {
-		return *ddaSpec.Features.DataPlane.Enabled
-	}
+// DataPlaneDecision is the outcome of ResolveDataPlane, with the steps that led to it.
+type DataPlaneDecision struct {
+	// Allowed is true if the Data Plane may run: it is explicitly enabled, or the Operator-level default applies to
+	// the selected Agent version.
+	Allowed bool
+	// Required is true if something needs the Data Plane regardless of its pipelines: an explicit enable, or a
+	// feature that depends on it.
+	Required bool
+	// Enabled is the final answer.
+	Enabled bool
+	// Reason explains Enabled, for logs and tests.
+	Reason string
+}
 
-	// Fall back to the legacy annotation before applying the Operator default.
+// IsDataPlaneEnabled returns true if the Data Plane is enabled. See ResolveDataPlane.
+func IsDataPlaneEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) bool {
+	return ResolveDataPlane(dda, ddaSpec, defaultEnabled).Enabled
+}
+
+// ResolveDataPlane decides whether the Data Plane is enabled.
+//
+// An explicit setting wins: the CRD (`spec.features.dataPlane.enabled`) takes precedence over the legacy annotation.
+// Otherwise the Operator-level default applies to Agent versions that support it, and the Data Plane is enabled if a
+// feature requires it or if it has at least one active pipeline. Without one, the Data Plane would exit on startup and
+// restart repeatedly.
+func ResolveDataPlane(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) DataPlaneDecision {
+	if ddaSpec.Features != nil && ddaSpec.Features.DataPlane != nil && ddaSpec.Features.DataPlane.Enabled != nil {
+		if *ddaSpec.Features.DataPlane.Enabled {
+			return DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: "enabled by spec.features.dataPlane.enabled"}
+		}
+		return DataPlaneDecision{Reason: "disabled by spec.features.dataPlane.enabled"}
+	}
 	if HasFeatureDisableAnnotation(dda, EnableADPAnnotation) {
-		return false
+		return DataPlaneDecision{Reason: "disabled by the " + EnableADPAnnotation + " annotation"}
 	}
 	if HasFeatureEnableAnnotation(dda, EnableADPAnnotation) {
-		return true
+		return DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: "enabled by the " + EnableADPAnnotation + " annotation"}
 	}
 
-	return defaultEnabled && AgentSupportsDefaultDataPlane(ddaSpec) && !CoreAgentDogstatsdDisabled(ddaSpec)
+	if !defaultEnabled {
+		return DataPlaneDecision{Reason: "the Operator-level default is disabled"}
+	}
+	if !AgentSupportsDefaultDataPlane(ddaSpec) {
+		return DataPlaneDecision{Reason: "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later"}
+	}
+	if reason, required := dataPlaneRequired(dda); required {
+		return DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: reason}
+	}
+	if !dataPlaneHasActivePipeline(dda, ddaSpec) {
+		return DataPlaneDecision{Allowed: true, Reason: "no active pipeline"}
+	}
+	return DataPlaneDecision{Allowed: true, Enabled: true, Reason: "Operator-level default with an active pipeline"}
+}
+
+// dataPlaneRequired reports whether a feature depends on the Data Plane, and which one.
+func dataPlaneRequired(dda metav1.Object) (string, bool) {
+	if HasFeatureEnableAnnotation(dda, EnableCheckRunnerAnnotation) {
+		return "required by the check runner (" + EnableCheckRunnerAnnotation + ")", true
+	}
+	return "", false
+}
+
+// dataPlaneHasActivePipeline reports whether the Data Plane would have at least one pipeline to run. The DogStatsD
+// pipeline is active unless `spec.features.dataPlane.dogstatsd.enabled` is false or the spec disables DogStatsD in
+// the Core Agent, which then turns off the Data Plane's DogStatsD pipeline too.
+//
+// When the Operator starts enabling another Data Plane pipeline (OTLP, logs, traces, ...), add it here; otherwise the
+// default leaves the Data Plane off whenever DogStatsD is off.
+func dataPlaneHasActivePipeline(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	if IsDataPlaneDogstatsdEnabled(ddaSpec) && !CoreAgentDogstatsdDisabled(ddaSpec) {
+		return true
+	}
+	// The check runner's checks pipeline also counts; it is reported as required by dataPlaneRequired first.
+	return HasFeatureEnableAnnotation(dda, EnableCheckRunnerAnnotation)
 }
 
 // CoreAgentDogstatsdDisabled returns true if the spec disables DogStatsD in the Core Agent (`use_dogstatsd: false`).
