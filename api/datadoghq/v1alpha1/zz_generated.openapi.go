@@ -2946,7 +2946,7 @@ func schema_datadog_operator_api_datadoghq_v1alpha1_DatadogBYOCClusterServiceSpe
 					},
 					"trafficDistribution": {
 						SchemaProps: spec.SchemaProps{
-							Description: "TrafficDistribution sets the trafficDistribution of the Service, for example PreferSameZone to keep the traffic of in-cluster clients in their zone. Kubernetes enables PreferSameZone and PreferSameNode by default from 1.34; use PreferClose on earlier versions. Only set it when the clients are spread across zones like the component Pods: the Pods of a zone then receive the traffic of that zone whatever their load.",
+							Description: "TrafficDistribution sets the trafficDistribution of the Service, for example PreferSameZone, or PreferClose before Kubernetes 1.34. Only set it when the clients are spread across zones like the component Pods.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
