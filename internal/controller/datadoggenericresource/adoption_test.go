@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -654,4 +656,239 @@ func TestSyntheticsGetResourceToAdopt_ChecksType(t *testing.T) {
 
 	browserHandler := &SyntheticsBrowserTestHandler{client: client}
 	assert.NoError(t, browserHandler.getResourceToAdopt(auth, instance))
+}
+
+type hookGetHandler struct {
+	MockHandler
+	onGet func()
+}
+
+func (h *hookGetHandler) getResource(auth context.Context, instance *datadoghqv1alpha1.DatadogGenericResource) error {
+	if h.onGet != nil {
+		fn := h.onGet
+		h.onGet = nil
+		fn()
+	}
+	return h.MockHandler.getResource(auth, instance)
+}
+
+func TestAdoption_StatusConflictRevalidatesTarget(t *testing.T) {
+	t.Run("spec.id changes while GET is in flight", func(t *testing.T) {
+		r, recorder := newAdoptionTestReconciler(t)
+		name := "retargeted"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+		drainEvents(recorder)
+
+		r.handlers[mockSubresource] = &hookGetHandler{
+			onGet: func() {
+				updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+					o.Spec.ID = "existing-456"
+				})
+			},
+		}
+
+		result := reconcileNamed(t, r, name)
+		assert.False(t, result.Requeue)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Empty(t, getNamed(t, r, name).Status.Id, "stale adoption must not persist the old ID")
+		assert.Empty(t, drainEvents(recorder), "discarded adoption must not emit Adopted event")
+
+		// Next reconcile adopts the new target cleanly without IDMismatch.
+		result = reconcileNamed(t, r, name)
+		assert.True(t, result.Requeue)
+		obj := getNamed(t, r, name)
+		assert.Equal(t, "existing-456", obj.Status.Id)
+		assert.Empty(t, errorReason(obj))
+		events := drainEvents(recorder)
+		require.Len(t, events, 1)
+		assert.Contains(t, events[0], "existing-456")
+	})
+
+	t.Run("spec.id removed while GET is in flight", func(t *testing.T) {
+		r, recorder := newAdoptionTestReconciler(t)
+		name := "cleared"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+		drainEvents(recorder)
+
+		r.handlers[mockSubresource] = &hookGetHandler{
+			onGet: func() {
+				updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+					o.Spec.ID = ""
+				})
+			},
+		}
+
+		result := reconcileNamed(t, r, name)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Empty(t, getNamed(t, r, name).Status.Id)
+		assert.Empty(t, drainEvents(recorder))
+
+		// Next reconcile creates a new resource as requested.
+		reconcileNamed(t, r, name)
+		assert.Equal(t, 1, mockCreateCalls)
+		assert.Equal(t, mockResourceID, getNamed(t, r, name).Status.Id)
+	})
+
+	t.Run("resource deleted while GET is in flight", func(t *testing.T) {
+		r, recorder := newAdoptionTestReconciler(t)
+		name := "deleted"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+		drainEvents(recorder)
+
+		r.handlers[mockSubresource] = &hookGetHandler{
+			onGet: func() {
+				require.NoError(t, r.client.Delete(context.TODO(), getNamed(t, r, name)))
+			},
+		}
+
+		result := reconcileNamed(t, r, name)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Empty(t, getNamed(t, r, name).Status.Id, "must not record ID onto a deleting CR")
+		assert.Empty(t, drainEvents(recorder))
+
+		// Finalizer removes itself without deleting the Datadog resource.
+		reconcileNamed(t, r, name)
+		assert.Equal(t, 0, mockDeleteCalls)
+	})
+
+	t.Run("resource orphaned while GET is in flight", func(t *testing.T) {
+		r, recorder := newAdoptionTestReconciler(t)
+		name := "orphaned"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+		drainEvents(recorder)
+
+		r.handlers[mockSubresource] = &hookGetHandler{
+			onGet: func() {
+				updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+					o.Annotations = map[string]string{
+						datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan,
+					}
+				})
+			},
+		}
+
+		result := reconcileNamed(t, r, name)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Empty(t, getNamed(t, r, name).Status.Id)
+		assert.Empty(t, drainEvents(recorder))
+	})
+
+	t.Run("spec.type changes while GET is in flight", func(t *testing.T) {
+		r, recorder := newAdoptionTestReconciler(t)
+		name := "retyped"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+		drainEvents(recorder)
+
+		r.handlers[mockSubresource] = &hookGetHandler{
+			onGet: func() {
+				updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+					o.Spec.Type = datadoghqv1alpha1.Monitor
+				})
+			},
+		}
+
+		result := reconcileNamed(t, r, name)
+		assert.Equal(t, defaultErrRequeuePeriod, result.RequeueAfter)
+		assert.Empty(t, getNamed(t, r, name).Status.Id)
+		assert.Empty(t, drainEvents(recorder))
+	})
+
+	t.Run("harmless concurrent edit still completes adoption", func(t *testing.T) {
+		r, recorder := newAdoptionTestReconciler(t)
+		name := "harmless-edit"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
+		reconcileNamed(t, r, name) // finalizer
+		drainEvents(recorder)
+
+		r.handlers[mockSubresource] = &hookGetHandler{
+			onGet: func() {
+				updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) {
+					o.Spec.JsonSpec = `{"foo": "updated-during-get"}`
+				})
+			},
+		}
+
+		result := reconcileNamed(t, r, name)
+		assert.True(t, result.Requeue)
+		assert.Zero(t, result.RequeueAfter)
+		obj := getNamed(t, r, name)
+		assert.Equal(t, adoptedID, obj.Status.Id)
+		assert.True(t, meta.IsStatusConditionTrue(obj.Status.Conditions, string(condition.DatadogConditionTypeAdopted)))
+		events := drainEvents(recorder)
+		require.Len(t, events, 1)
+		assert.Contains(t, events[0], adoptedEventReason)
+	})
+}
+
+type concurrentMockHandler struct {
+	getCalls    atomic.Int64
+	updateCalls atomic.Int64
+	createCalls atomic.Int64
+}
+
+func (h *concurrentMockHandler) createResource(context.Context, *datadoghqv1alpha1.DatadogGenericResource) (CreateResult, error) {
+	h.createCalls.Add(1)
+	return CreateResult{ID: "unexpected"}, nil
+}
+
+func (h *concurrentMockHandler) getResource(context.Context, *datadoghqv1alpha1.DatadogGenericResource) error {
+	h.getCalls.Add(1)
+	return nil
+}
+
+func (h *concurrentMockHandler) updateResource(context.Context, *datadoghqv1alpha1.DatadogGenericResource) error {
+	h.updateCalls.Add(1)
+	return nil
+}
+
+func (h *concurrentMockHandler) deleteResource(context.Context, *datadoghqv1alpha1.DatadogGenericResource) error {
+	return nil
+}
+
+func TestAdoption_ConcurrentReconciles(t *testing.T) {
+	r, _ := newAdoptionTestReconciler(t)
+	h := &concurrentMockHandler{}
+	r.handlers[mockSubresource] = h
+
+	const n = 10
+	names := make([]string, n)
+	for i := range n {
+		names[i] = fmt.Sprintf("concurrent-%d", i)
+		require.NoError(t, r.client.Create(context.TODO(), adoptingResource(names[i], fmt.Sprintf("id-%d", i))))
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			req := newRequest(resourcesNamespace, names[idx])
+			// Finalizer, adopt, update.
+			for range 3 {
+				if _, err := reconcileRequest(r, context.TODO(), req); err != nil {
+					errs[idx] = err
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	for i := range n {
+		require.NoError(t, errs[i])
+		obj := getNamed(t, r, names[i])
+		assert.Equal(t, fmt.Sprintf("id-%d", i), obj.Status.Id)
+		assert.Equal(t, datadoghqv1alpha1.DatadogSyncStatusOK, obj.Status.SyncStatus)
+		assert.True(t, meta.IsStatusConditionTrue(obj.Status.Conditions, string(condition.DatadogConditionTypeAdopted)))
+		assert.True(t, meta.IsStatusConditionTrue(obj.Status.Conditions, string(condition.DatadogConditionTypeUpdated)))
+	}
+	assert.Equal(t, int64(0), h.createCalls.Load())
+	assert.Equal(t, int64(n), h.getCalls.Load())
+	assert.Equal(t, int64(n), h.updateCalls.Load())
 }

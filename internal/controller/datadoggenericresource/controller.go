@@ -259,11 +259,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		}
 	}
 
+	adopted := false
 	if shouldAdopt || shouldCreate || shouldUpdate {
 
 		if shouldAdopt {
 			err = r.adopt(ctx, auth, handler, instance, status, now)
 			if err == nil {
+				adopted = true
 				// Write jsonSpec to the adopted resource right away.
 				result.Requeue = true
 			}
@@ -347,7 +349,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		}
 	}
 
-	return r.updateStatusIfNeeded(ctx, instance, status, result)
+	result, err = r.updateStatusIfNeeded(ctx, instance, status, result)
+	if adopted && err == nil && result.Requeue && result.RequeueAfter == 0 {
+		r.recordAdopted(ctx, instance)
+	}
+	return result, err
 }
 
 // reconcileOrphaned handles a resource with the orphan management policy. It
@@ -544,7 +550,8 @@ func applyResourceState(state string, status *v1alpha1.DatadogGenericResourceSta
 
 func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha1.DatadogGenericResource, status *v1alpha1.DatadogGenericResourceStatus, result ctrl.Result) (ctrl.Result, error) {
 	if !apiequality.Semantic.DeepEqual(&instance.Status, status) {
-		originalID := instance.Status.Id
+		original := instance.DeepCopy()
+		originalID := original.Status.Id
 		desiredStatus := status.DeepCopy()
 		instance.Status = *desiredStatus.DeepCopy()
 		err := r.client.Status().Update(ctx, instance)
@@ -552,11 +559,27 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha
 			// The Datadog API operation may already have succeeded, so preserve
 			// the resulting status (most importantly the remote resource ID) and
 			// retry only the Kubernetes status write against the latest object.
+			adopting := originalID == "" && original.Spec.ID != ""
+			staleAdoption := false
+			reader := r.apiReader
+			if reader == nil {
+				reader = r.client
+			}
 			key := client.ObjectKeyFromObject(instance)
 			err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
 				latest := &v1alpha1.DatadogGenericResource{}
-				if getErr := r.client.Get(ctx, key, latest); getErr != nil {
+				if getErr := reader.Get(ctx, key, latest); getErr != nil {
 					return getErr
+				}
+
+				// Unlike create(), adoption only reads Datadog, so a stale
+				// adoption must not persist the old ID (or error) after the
+				// target changed. Discard it and let the next reconcile run.
+				if adopting && adoptionTargetChanged(original, latest) {
+					staleAdoption = true
+					instance.ResourceVersion = latest.ResourceVersion
+					instance.Status = latest.Status
+					return nil
 				}
 
 				// A stale reconcile may have failed to create a resource whose ID
@@ -579,6 +602,10 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha
 				instance.Status = latest.Status
 				return nil
 			})
+			if err == nil && staleAdoption {
+				ctrl.LoggerFrom(ctx).Info("Discarding stale adoption status because DatadogGenericResource changed; requeuing")
+				return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, nil
+			}
 		}
 		if err != nil {
 			logger := ctrl.LoggerFrom(ctx)

@@ -163,6 +163,17 @@ type retryAfterError struct {
 func (e *retryAfterError) Error() string { return e.err.Error() }
 func (e *retryAfterError) Unwrap() error { return e.err }
 
+// adoptionTargetChanged reports whether latest no longer matches the resource
+// snapshot for which adoption was started.
+func adoptionTargetChanged(instance, latest *v1alpha1.DatadogGenericResource) bool {
+	return latest.UID != instance.UID ||
+		!latest.DeletionTimestamp.IsZero() ||
+		latest.Status.Id != "" ||
+		latest.Spec.ID != instance.Spec.ID ||
+		latest.Spec.Type != instance.Spec.Type ||
+		v1alpha1.IsOrphaned(latest)
+}
+
 // adopt takes over the existing Datadog resource identified by spec.id. It
 // only records the ID: CurrentHash stays empty, so the next reconcile takes
 // the usual update path and writes jsonSpec. Persisting the ID first means a
@@ -180,7 +191,7 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 		}
 		return fmt.Errorf("%w: %w", errPreCreateRead, err)
 	}
-	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || latest.Status.Id != "" || latest.Spec.ID != id || latest.Spec.Type != instance.Spec.Type || v1alpha1.IsOrphaned(latest) {
+	if adoptionTargetChanged(instance, latest) {
 		logger.Info("Skipping adoption because DatadogGenericResource changed; requeuing")
 		return errCreateSkipped
 	}
@@ -225,9 +236,12 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeAdopted, metav1.ConditionTrue, adoptedReason, fmt.Sprintf("Adopted existing %s %s", instance.Spec.Type, id))
 	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
-	r.recorder.Event(instance, corev1.EventTypeNormal, adoptedEventReason, fmt.Sprintf("Adopted existing %s %s; the next sync writes jsonSpec to it", instance.Spec.Type, id))
-	logger.Info("Adopted existing Datadog resource", "id", id, "type", instance.Spec.Type)
 	return nil
+}
+
+func (r *Reconciler) recordAdopted(ctx context.Context, instance *v1alpha1.DatadogGenericResource) {
+	r.recorder.Event(instance, corev1.EventTypeNormal, adoptedEventReason, fmt.Sprintf("Adopted existing %s %s; the next sync writes jsonSpec to it", instance.Spec.Type, instance.Status.Id))
+	ctrl.LoggerFrom(ctx).Info("Adopted existing Datadog resource", "id", instance.Status.Id, "type", instance.Spec.Type)
 }
 
 // conflictingOwner returns a description of another DatadogGenericResource in
