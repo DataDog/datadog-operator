@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -132,6 +133,44 @@ func TestAdoption_LegacyOwnerTerminatingStillBlocks(t *testing.T) {
 	assert.Contains(t, meta.FindStatusCondition(obj.Status.Conditions, "Error").Message, "is being deleted")
 }
 
+func TestAdoption_LegacyOwnerOrphanedMessage(t *testing.T) {
+	t.Run("not deleting", func(t *testing.T) {
+		legacy := legacyMonitor("legacy", 123)
+		legacy.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		r := newLegacyTestReconciler(t, interceptor.Funcs{}, legacy)
+
+		name := "adopt"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingTyped(name, datadoghqv1alpha1.Monitor, "123")))
+		reconcileNamed(t, r, name)
+		reconcileNamed(t, r, name)
+
+		obj := getNamed(t, r, name)
+		assert.Equal(t, reasonAdoptionLegacyOwner, errorReason(obj))
+		msg := meta.FindStatusCondition(obj.Status.Conditions, "Error").Message
+		assert.Contains(t, msg, "is orphaned. Delete it")
+		assert.NotContains(t, msg, "Annotate it")
+	})
+
+	t.Run("deleting", func(t *testing.T) {
+		legacy := legacyMonitor("legacy", 123)
+		legacy.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		legacy.Finalizers = []string{"finalizer.monitor.datadoghq.com"}
+		r := newLegacyTestReconciler(t, interceptor.Funcs{}, legacy)
+		require.NoError(t, r.client.Delete(context.TODO(), legacy))
+
+		name := "adopt"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingTyped(name, datadoghqv1alpha1.Monitor, "123")))
+		reconcileNamed(t, r, name)
+		reconcileNamed(t, r, name)
+
+		obj := getNamed(t, r, name)
+		assert.Equal(t, reasonAdoptionLegacyOwner, errorReason(obj))
+		msg := meta.FindStatusCondition(obj.Status.Conditions, "Error").Message
+		assert.Contains(t, msg, "is orphaned and is being deleted")
+		assert.NotContains(t, msg, "Annotate it")
+	})
+}
+
 func TestAdoption_LegacyOwnerIndexEntryGoesStale(t *testing.T) {
 	legacy := legacyMonitor("legacy", 123)
 	r := newLegacyTestReconciler(t, interceptor.Funcs{}, legacy)
@@ -218,12 +257,14 @@ type pagedReader struct {
 	client.Reader
 	monitors []datadoghqv1alpha1.DatadogMonitor
 	calls    int
+	limits   []int64
 }
 
 func (p *pagedReader) List(_ context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	p.calls++
 	o := &client.ListOptions{}
 	o.ApplyOptions(opts)
+	p.limits = append(p.limits, o.Limit)
 	start := 0
 	if o.Continue != "" {
 		start, _ = strconv.Atoi(o.Continue)
@@ -245,10 +286,82 @@ func TestLegacyOwnerIndex_Paginates(t *testing.T) {
 	reader.monitors = append(reader.monitors, *legacyMonitor("no-id", 0))
 	x := newLegacyOwnerIndex(reader)
 	lk := legacyKinds[datadoghqv1alpha1.Monitor]
+	idx := x.kinds[datadoghqv1alpha1.Monitor]
 
-	idx, err := x.build(context.TODO(), datadoghqv1alpha1.Monitor, lk)
+	err := x.build(context.TODO(), idx, lk)
 	require.NoError(t, err)
 	assert.Equal(t, 3, reader.calls)
+	assert.Equal(t, []int64{legacyListPageSize, legacyListPageSize, legacyListPageSize}, reader.limits)
 	assert.Len(t, idx.owners, 5, "CRs without an ID are left out")
 	assert.Equal(t, "m5", idx.owners["105"].Name)
+}
+
+func TestLegacyOwnerIndex_PerKindLockAndConcurrentGet(t *testing.T) {
+	monitorListStarted := make(chan struct{})
+	releaseMonitorList := make(chan struct{})
+
+	getArrived := make(chan struct{}, 2)
+	releaseGets := make(chan struct{})
+
+	var monitorLists atomic.Int32
+	funcs := interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*datadoghqv1alpha1.DatadogMonitorList); ok {
+				if monitorLists.Add(1) == 1 {
+					close(monitorListStarted)
+					<-releaseMonitorList
+				}
+			}
+			return c.List(ctx, list, opts...)
+		},
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*datadoghqv1alpha1.DatadogMonitor); ok {
+				getArrived <- struct{}{}
+				<-releaseGets
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}
+
+	s := runtime.NewScheme()
+	require.NoError(t, datadoghqv1alpha1.AddToScheme(s))
+	c := fake.NewClientBuilder().WithScheme(s).
+		WithObjects(legacyMonitor("m1", 101), legacyMonitor("m2", 102)).
+		WithInterceptorFuncs(funcs).
+		Build()
+	x := newLegacyOwnerIndex(c)
+
+	// Start two concurrent Monitor lookups that will block in the single List,
+	// then proceed to two concurrent Get confirmations.
+	var wg sync.WaitGroup
+	owners := make([]string, 2)
+	errs := make([]error, 2)
+	for i, id := range []string{"101", "102"} {
+		wg.Add(1)
+		go func(i int, id string) {
+			defer wg.Done()
+			owners[i], errs[i] = x.owner(context.TODO(), datadoghqv1alpha1.Monitor, id)
+		}(i, id)
+	}
+
+	<-monitorListStarted
+
+	// While Monitor is listing, Dashboard lookup must not be blocked.
+	dashOwner, err := x.owner(context.TODO(), datadoghqv1alpha1.Dashboard, "abc-def-ghi")
+	require.NoError(t, err)
+	assert.Empty(t, dashOwner)
+
+	// Let the single Monitor List finish; both Get calls must enter concurrently
+	// (if the lock were held across Get, the second Get would deadlock here).
+	close(releaseMonitorList)
+	<-getArrived
+	<-getArrived
+	close(releaseGets)
+
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	assert.Contains(t, owners[0], "m1")
+	assert.Contains(t, owners[1], "m2")
+	assert.Equal(t, int32(1), monitorLists.Load(), "concurrent lookups for the same kind share one list")
 }
