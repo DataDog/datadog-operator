@@ -12,12 +12,19 @@ jobs:
       pull-requests: read
     steps:
     - name: Verify Pull Request Labels
-      uses: jesusvasquez333/verify-pr-label-action@657d111bbbe13e22bbd55870f1813c699bde1401 # v1.4.0
-      with:
-        github-token: '${{ secrets.GITHUB_TOKEN }}'
-        valid-labels: 'bug, enhancement, refactoring, documentation, tooling, dependencies'
-        pull-request-number: '${{ github.event.pull_request.number }}'
-        disable-reviews: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        PR_JSON=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+        HAS_VALID_LABEL=$(jq -r '
+          any(.labels[].name; IN("bug", "enhancement", "refactoring", "documentation", "tooling", "dependencies"))
+        ' <<< "$PR_JSON")
+        if [ "$HAS_VALID_LABEL" != "true" ]; then
+          echo "::error::Missing required PR label: bug, enhancement, refactoring, documentation, tooling, or dependencies"
+          exit 1
+        fi
   check-milestone:
     name: Check Milestone
     runs-on: ubuntu-latest
