@@ -4,6 +4,8 @@ The Datadog Operator can read API and application keys from [Kubernetes Secrets]
 
 On AWS, the Operator can also replace its application key with its IAM role (EKS Pod Identity or IRSA). See [Cloud identity (delegated) authentication](delegated_auth.md) for more information.
 
+On AWS, the Operator can also replace its application key with its IAM role (EKS Pod Identity or IRSA). See [Cloud identity (delegated) authentication](delegated_auth.md) for more information.
+
 ## Setting up Secrets
 
 Choose one of the following methods to set up Secrets:
