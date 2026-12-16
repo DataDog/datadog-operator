@@ -31,6 +31,7 @@ const (
 	managedAgentInstallationStateAcknowledgedKey   = "acknowledged_operation_id"
 	managedAgentInstallationStateTaskStateKey      = "task_state"
 	managedAgentInstallationStateErrorKey          = "error"
+	managedAgentInstallationStateErrorCodeKey      = "error_code"
 	managedAgentInstallationAckTagPrefix           = "managed_agent_installation_ack:"
 )
 
@@ -44,6 +45,7 @@ type managedAgentInstallationPersistedState struct {
 	AcknowledgedOperationID string
 	TaskState               pbgo.TaskState
 	Error                   string
+	ErrorCode               string
 }
 
 func ManagedAgentInstallationReadinessTags(ctx context.Context, reader client.Reader, identity ManagedAgentInstallationIdentity, namespace string) ([]string, error) {
@@ -124,6 +126,10 @@ func managedAgentInstallationStateFromCommand(command managedAgentInstallationCo
 	}
 	if taskErr != nil {
 		state.Error = boundedTaskErrorMessage(taskErr)
+		var codedError interface{ ErrorCode() string }
+		if errors.As(taskErr, &codedError) {
+			state.ErrorCode = codedError.ErrorCode()
+		}
 	}
 	return state
 }
@@ -196,6 +202,7 @@ func managedAgentInstallationStateData(state managedAgentInstallationPersistedSt
 		managedAgentInstallationStateAcknowledgedKey:   state.AcknowledgedOperationID,
 		managedAgentInstallationStateTaskStateKey:      state.TaskState.String(),
 		managedAgentInstallationStateErrorKey:          state.Error,
+		managedAgentInstallationStateErrorCodeKey:      state.ErrorCode,
 	}
 }
 
@@ -224,6 +231,7 @@ func (d *Daemon) readManagedAgentInstallationState(ctx context.Context) (*manage
 		AcknowledgedOperationID: configMap.Data[managedAgentInstallationStateAcknowledgedKey],
 		TaskState:               taskState,
 		Error:                   configMap.Data[managedAgentInstallationStateErrorKey],
+		ErrorCode:               configMap.Data[managedAgentInstallationStateErrorCodeKey],
 	}
 	if state.Provider == "" || state.InstallationID == "" || state.TargetID == "" || state.OperationID == "" || state.Digest == "" {
 		return nil, fmt.Errorf("managed Agent installation state is incomplete")
@@ -274,7 +282,11 @@ func (d *Daemon) rehydrateManagedAgentInstallationState(ctx context.Context) err
 	}
 	var taskErr error
 	if state.Error != "" {
-		taskErr = errors.New(state.Error)
+		if state.ErrorCode != "" {
+			taskErr = &managedOperationError{code: state.ErrorCode, msg: state.Error}
+		} else {
+			taskErr = errors.New(state.Error)
+		}
 	}
 	d.taskMu.Lock()
 	d.setTaskState(packageDatadogOperator, state.OperationID, state.TaskState, taskErr)

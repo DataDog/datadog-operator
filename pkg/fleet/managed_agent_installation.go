@@ -75,6 +75,9 @@ func (d *Daemon) installDatadogAgent(ctx context.Context, command managedAgentIn
 	if specErr != nil {
 		return fmt.Errorf("create DatadogAgent: %w", specErr)
 	}
+	if err := d.validateNoForeignDatadogInstallation(ctx); err != nil {
+		return fmt.Errorf("create DatadogAgent: preflight existing installation check: %w", err)
+	}
 
 	if err := d.validateFleetCredentialSecret(ctx); err != nil {
 		return fmt.Errorf("create DatadogAgent: %w", err)

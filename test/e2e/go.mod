@@ -1,11 +1,11 @@
 module github.com/DataDog/datadog-operator/test/e2e
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/DataDog/datadog-agent/test/e2e-framework v0.0.0-20261201175704-e174449ada55 // TODO: v0.88.0 (datadog-agent 7.88.0), see the replace block
 	github.com/DataDog/datadog-agent/test/fakeintake v0.84.0-devel.0.20260825182512-689caf9a350d
-	github.com/DataDog/datadog-api-client-go/v2 v2.67.0 // indirect
+	github.com/DataDog/datadog-api-client-go/v2 v2.68.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.21
 	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.81.0
@@ -319,9 +319,9 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

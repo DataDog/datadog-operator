@@ -14,6 +14,8 @@ import (
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -1205,6 +1207,8 @@ func testManagedAgentInstallationCommand(t *testing.T, operationID string, desir
 func testManagedAgentInstallationDaemon(rcState []*pbgo.PackageState, objects ...client.Object) (*Daemon, client.Client, *mockRCClient) {
 	scheme := testFleetScheme()
 	_ = corev1.AddToScheme(scheme)
+	_ = appsv1.AddToScheme(scheme)
+	_ = admissionregistrationv1.AddToScheme(scheme)
 	_ = rbacv1.AddToScheme(scheme)
 	_ = apiregistrationv1.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)

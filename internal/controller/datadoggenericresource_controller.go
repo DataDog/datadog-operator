@@ -36,6 +36,8 @@ type DatadogGenericResourceReconciler struct {
 type DatadogGenericResourceReconcilerOptions struct {
 	MaxConcurrentReconciles int
 	RequeuePeriod           time.Duration
+	// SecretResolver resolves jsonSpec secret references; nil disables it.
+	SecretResolver ddgr.SecretResolver
 }
 
 // +kubebuilder:rbac:groups=datadoghq.com,resources=datadoggenericresources,verbs=get;list;watch;create;update;patch;delete
@@ -48,9 +50,15 @@ func (r *DatadogGenericResourceReconciler) Reconcile(ctx context.Context, instan
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *DatadogGenericResourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// Finds other DatadogGenericResources that manage or adopt the same Datadog object.
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &v1alpha1.DatadogGenericResource{}, ddgr.IDIndexField, ddgr.IDIndexValues); err != nil {
+		return err
+	}
+
 	r.internal = ddgr.NewReconciler(r.Client, r.CredsManager, r.Scheme, r.Log, r.Recorder, ddgr.ReconcilerOptions{
-		APIReader:     mgr.GetAPIReader(),
-		RequeuePeriod: r.Options.RequeuePeriod,
+		APIReader:      mgr.GetAPIReader(),
+		RequeuePeriod:  r.Options.RequeuePeriod,
+		SecretResolver: r.Options.SecretResolver,
 	})
 
 	or := reconcile.AsReconciler[*v1alpha1.DatadogGenericResource](r.Client, r)

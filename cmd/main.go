@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -46,6 +47,7 @@ import (
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller"
+	ddgr "github.com/DataDog/datadog-operator/internal/controller/datadoggenericresource"
 	"github.com/DataDog/datadog-operator/internal/controller/metrics"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	"github.com/DataDog/datadog-operator/pkg/constants"
@@ -56,6 +58,7 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/remoteconfig"
 	"github.com/DataDog/datadog-operator/pkg/secrets"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 	"github.com/DataDog/datadog-operator/pkg/version"
@@ -71,6 +74,7 @@ const (
 	defaultDatadogMonitorRequeuePeriod                   = 60 * time.Second
 	defaultDatadogGenericResourceMaxConcurrentReconciles = 1
 	defaultDatadogGenericResourceRequeuePeriod           = 60 * time.Second
+	defaultSecretCacheTTL                                = 5 * time.Minute
 	defaultComponentHealthSnapshotInterval               = 60 * time.Second
 	defaultComponentHealthResolveGracePeriod             = 5 * time.Minute
 	podNamespaceEnvVar                                   = "POD_NAMESPACE"
@@ -159,6 +163,11 @@ type options struct {
 	secretBackendType     string
 	secretBackendConfig   string
 	secretRefreshInterval time.Duration
+
+	// Secret references in resources
+	resourceSecretReferencesEnabled bool
+	secretAllowedNamespaces         string
+	secretCacheTTL                  time.Duration
 }
 
 func (opts *options) Parse() {
@@ -183,6 +192,9 @@ func (opts *options) Parse() {
 	flag.StringVar(&opts.secretBackendType, "secretBackendType", "", "Secret backend type for the embedded secret-generic-connector")
 	flag.StringVar(&opts.secretBackendConfig, "secretBackendConfig", "", "JSON object of secret backend config for the secret-generic-connector")
 	flag.DurationVar(&opts.secretRefreshInterval, "secretRefreshInterval", 0, "Interval for refreshing secrets from secret backend")
+	flag.BoolVar(&opts.resourceSecretReferencesEnabled, "resourceSecretReferencesEnabled", false, "Resolve ENC[] secret references in resources such as DatadogGenericResource with the secret backend")
+	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets any resource can reference, in addition to its own namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
+	flag.DurationVar(&opts.secretCacheTTL, "secretCacheTTL", defaultSecretCacheTTL, "How long resolved secret references are reused from memory, for example 5m (0 or less disables the cache)")
 	flag.BoolVar(&opts.supportCilium, "supportCilium", false, "Support usage of Cilium network policies.")
 	flag.BoolVar(&opts.datadogAgentEnabled, "datadogAgentEnabled", true, "Enable the DatadogAgent controller")
 	flag.BoolVar(&opts.datadogMonitorEnabled, "datadogMonitorEnabled", false, "Enable the DatadogMonitor controller")
@@ -249,6 +261,8 @@ func (opts *options) Parse() {
 		boolEnv(&opts.datadogGenericResourceEnabled, "DD_GENERIC_RESOURCE_CONTROLLER_ENABLED"),
 		intEnv(&opts.datadogGenericResourceMaxWorkers, "DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES"),
 		durationEnv(&opts.datadogGenericResourceRequeuePeriod, "DD_GENERIC_RESOURCE_REQUEUE_PERIOD"),
+		boolEnv(&opts.resourceSecretReferencesEnabled, "DD_RESOURCE_SECRET_REFERENCES_ENABLED"),
+		durationEnv(&opts.secretCacheTTL, "DD_SECRET_CACHE_TTL"),
 		boolEnv(&opts.datadogBYOCClusterEnabled, "DD_BYOC_CLUSTER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.datadogCSIDriverEnabled, "DD_CSI_DRIVER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.untaintControllerEnabled, "DD_UNTAINT_CONTROLLER_ENABLED"),
@@ -389,8 +403,21 @@ func run(opts *options) error {
 	}
 
 	// Dispatch CLI flags to each package
-	if err := configureSecretBackend(opts); err != nil {
-		setupLog.Error(err, "Invalid -secretBackendConfig JSON, ignoring")
+	secretBackendErr := configureSecretBackend(opts)
+	if secretBackendErr != nil {
+		msg := "Invalid -secretBackendConfig JSON, secret backend disabled"
+		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretBackendErr, msg)
+	}
+	secretAccess, secretAccessErr := resolver.NewAccess(opts.secretBackendType, opts.secretBackendCommand, splitNamespaces(opts.secretAllowedNamespaces))
+	if secretAccessErr != nil {
+		msg := "Invalid -secretAllowedNamespaces"
+		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretAccessErr, msg)
 	}
 
 	renewDeadline := opts.leaderElectionLeaseDuration / 2
@@ -560,6 +587,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -639,6 +667,37 @@ func configureSecretBackend(opts *options) error {
 	secrets.SetSecretBackendType(opts.secretBackendType)
 	secrets.SetSecretBackendConfig(backendConfig)
 	return nil
+}
+
+// newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
+// When references are off or the secret setup can't be used, specs with references are refused rather than sent as text.
+func newGenericResourceSecretResolver(opts *options, configErr error, access resolver.Access) ddgr.SecretResolver {
+	if !opts.datadogGenericResourceEnabled {
+		return nil
+	}
+	if !opts.resourceSecretReferencesEnabled {
+		return resolver.Disabled("secret references in resources are not enabled on the Operator")
+	}
+	if configErr != nil {
+		return resolver.Invalid(configErr)
+	}
+	backend := secrets.NewSecretBackend()
+	if !backend.IsConfigured() {
+		return resolver.Disabled("no secret backend is configured")
+	}
+	return resolver.New(secrets.NewCachedDecryptor(backend, opts.secretCacheTTL), access)
+}
+
+// splitNamespaces splits a comma-separated -secretAllowedNamespaces value.
+func splitNamespaces(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var namespaces []string
+	for ns := range strings.SplitSeq(raw, ",") {
+		namespaces = append(namespaces, strings.TrimSpace(ns))
+	}
+	return namespaces
 }
 
 func getVersionAndPlatformInfo(configCopy *rest.Config) (*apimversion.Info, kubernetes.PlatformInfo, error) {

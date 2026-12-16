@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -29,10 +28,10 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
 
 const (
@@ -60,12 +59,15 @@ type Reconciler struct {
 	scheme               *runtime.Scheme
 	log                  logr.Logger
 	recorder             record.EventRecorder
+	secretResolver       SecretResolver
 }
 
 type ReconcilerOptions struct {
 	// APIReader bypasses the informer cache for pre-create checks.
 	APIReader     client.Reader
 	RequeuePeriod time.Duration
+	// SecretResolver resolves jsonSpec secret references; nil disables it.
+	SecretResolver SecretResolver
 }
 
 func NewReconciler(client client.Client, credsManager *config.CredentialManager, scheme *runtime.Scheme, log logr.Logger, recorder record.EventRecorder, opts ...ReconcilerOptions) *Reconciler {
@@ -82,7 +84,7 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 		client:          client,
 		apiReader:       options.APIReader,
 		credsManager:    credsManager,
-		handlers:        buildHandlers(datadogclient.InitGenericClients()),
+		handlers:        buildHandlers(datadogclient.InitGenericClients(credsManager)),
 		requeuePeriod:   requeuePeriod(log, options.RequeuePeriod),
 		forceSyncPeriod: forceSyncPeriodFromEnv(log),
 		// Shared with DatadogMonitor so one setting gates both controllers.
@@ -90,6 +92,7 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 		scheme:               scheme,
 		log:                  log,
 		recorder:             recorder,
+		secretResolver:       options.SecretResolver,
 	}
 }
 
@@ -156,8 +159,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 	status := instance.Status.DeepCopy()
 	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeOrphaned)
 
+	if !checkSpecID(instance, status, now) {
+		// Only a spec change, which triggers a reconcile, can fix this.
+		return r.updateStatusIfNeeded(ctx, instance, status, ctrl.Result{RequeueAfter: r.forceSyncPeriod})
+	}
+
 	statusSpecHash := instance.Status.CurrentHash
-	instanceSpecHash, err := comparison.GenerateMD5ForSpec(&instance.Spec)
+	instanceSpecHash, err := specHash(&instance.Spec)
 
 	if err != nil {
 		logger.Error(err, "error generating hash")
@@ -165,12 +173,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		return r.updateStatusIfNeeded(ctx, instance, status, result)
 	}
 
+	shouldAdopt := false
 	shouldCreate := false
 	shouldUpdate := false
 	shouldRefreshStatus := false
 
 	if instance.Status.Id == "" {
-		shouldCreate = true
+		if instance.Spec.ID != "" {
+			shouldAdopt = true
+		} else {
+			shouldCreate = true
+		}
 	} else {
 		if instanceSpecHash != statusSpecHash {
 			logger.Info("DatadogGenericResource manifest has changed")
@@ -191,10 +204,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 				condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeStateSynced, metav1.ConditionTrue, "Synced", "State refreshed from Datadog")
 			}
 			if err != nil {
+				notFound := isResourceNotFound(err)
+				if resolver.HasReferences(instance.Spec.JsonSpec) {
+					err = hideDecodeErrorBody(err)
+				}
 				logger.Error(err, "error getting custom resource", "custom resource Id", instance.Status.Id, "resource type", instance.Spec.Type)
 				updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, "GettingCustomResource", err)
-				if strings.Contains(err.Error(), ctrutils.NotFoundString) {
-					shouldCreate = true
+				if notFound {
+					if instance.Spec.ID != "" {
+						// Never replace an adopted resource: the user decides
+						// whether to restore it or to drop spec.id.
+						setAdoptedResourceNotFound(status, now, instance, err)
+						result.RequeueAfter = r.forceSyncPeriod
+					} else {
+						shouldCreate = true
+					}
 				}
 				// Do not advance LastForceSyncTime here: leaving it stale lets the next
 				// reconcile retry the force sync instead of waiting out a full forceSyncPeriod.
@@ -235,12 +259,37 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		}
 	}
 
-	if shouldCreate || shouldUpdate {
+	adopted := false
+	if shouldAdopt || shouldCreate || shouldUpdate {
 
-		if shouldCreate {
-			err = r.create(ctx, auth, handler, instance, status, now, instanceSpecHash)
-		} else if shouldUpdate {
-			err = r.update(ctx, auth, handler, instance, status, now, instanceSpecHash)
+		if shouldAdopt {
+			err = r.adopt(ctx, auth, handler, instance, status, now)
+			if err == nil {
+				adopted = true
+				// Write jsonSpec to the adopted resource right away.
+				result.Requeue = true
+			}
+		} else {
+			// Resolve once, before the hash is recorded, so a failed resolution is retried.
+			var sent payload
+			sent, err = r.resolveSecrets(instance)
+			if err != nil {
+				// The cause may include backend output, so it goes to logs only, not status.
+				logArgs := []any{"generic resource Id", instance.Status.Id}
+				if cause := resolver.Cause(err); cause != nil {
+					logArgs = append(logArgs, "cause", cause.Error())
+				}
+				logger.Error(err, "error resolving secret references", logArgs...)
+				syncStatus := v1alpha1.DatadogSyncStatusUpdateError
+				if shouldCreate {
+					syncStatus = v1alpha1.DatadogSyncStatusCreateError
+				}
+				updateErrStatus(status, now, syncStatus, "ResolvingSecretReferences", err)
+			} else if shouldCreate {
+				err = r.create(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
+			} else {
+				err = r.update(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
+			}
 		}
 
 		if errors.Is(err, errCreateSkipped) {
@@ -253,7 +302,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 
 		if err != nil {
 			// Permanent errors won't succeed on retry; back off to forceSyncPeriod.
-			if ctrutils.IsPermanentAPIError(err) {
+			// Secret resolution retries at the requeue period to limit backend calls.
+			if retryAfter, ok := errors.AsType[*retryAfterError](err); ok {
+				result.RequeueAfter = retryAfter.after
+			} else if errors.Is(err, resolver.ErrUnresolved) {
+				result.RequeueAfter = r.requeuePeriod
+			} else if ctrutils.IsPermanentAPIError(err) {
 				result.RequeueAfter = r.forceSyncPeriod
 			} else {
 				result.RequeueAfter = defaultErrRequeuePeriod
@@ -264,6 +318,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		if hasLiveState {
 			read, refreshErr := refresher.refreshState(auth, instance)
 			if refreshErr != nil {
+				if resolver.HasReferences(instance.Spec.JsonSpec) {
+					refreshErr = hideDecodeErrorBody(refreshErr)
+				}
 				logger.V(1).Info("state refresh failed", "err", refreshErr, "custom resource Id", instance.Status.Id, "resource type", instance.Spec.Type)
 				// Preserve last-known state and surface the failure via the StateSynced condition.
 				// Do not fail reconcile.
@@ -292,7 +349,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 		}
 	}
 
-	return r.updateStatusIfNeeded(ctx, instance, status, result)
+	result, err = r.updateStatusIfNeeded(ctx, instance, status, result)
+	if adopted && err == nil && result.Requeue && result.RequeueAfter == 0 {
+		r.recordAdopted(ctx, instance)
+	}
+	return result, err
 }
 
 // reconcileOrphaned handles a resource with the orphan management policy. It
@@ -322,7 +383,7 @@ func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *v1alpha1.D
 	return ctrl.Result{}, nil
 }
 
-func (r *Reconciler) update(ctx context.Context, auth context.Context, handler ResourceHandler, instance *v1alpha1.DatadogGenericResource, status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, hash string) error {
+func (r *Reconciler) update(ctx context.Context, auth context.Context, handler ResourceHandler, instance *v1alpha1.DatadogGenericResource, sent payload, status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, hash string) error {
 	logger := ctrl.LoggerFrom(ctx)
 	// Update hash to reflect the spec we're attempting to sync (whether it succeeds or fails)
 	status.CurrentHash = hash
@@ -334,18 +395,27 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 	var remoteHash string
 	var err error
 	if hasher, ok := handler.(remoteDefinitionHasher); ok {
-		remoteHash, err = hasher.updateResourceWithHash(auth, instance)
+		remoteHash, err = hasher.updateResourceWithHash(auth, sent.instance)
 	} else {
-		err = handler.updateResource(auth, instance)
+		err = handler.updateResource(auth, sent.instance)
 	}
-	if err != nil {
-		if strings.Contains(err.Error(), ctrutils.NotFoundString) {
-			// If the remote resource was deleted out-of-band after we stored its ID,
-			// treat an update-time 404 as drift from the Kubernetes source of truth
-			// and recreate it immediately instead of waiting for the next force sync.
-			logger.Info("generic resource missing in Datadog during update; recreating", "generic resource Id", instance.Status.Id)
-			return r.create(ctx, auth, handler, instance, status, now, hash)
+	if isResourceNotFound(err) {
+		if instance.Spec.ID != "" {
+			err = hideSecrets(err, sent.secretValues)
+			// Never replace an adopted resource: the user decides whether to
+			// restore it or to drop spec.id.
+			logger.Error(err, "adopted generic resource missing in Datadog during update; not recreating it", "generic resource Id", instance.Status.Id)
+			setAdoptedResourceNotFound(status, now, instance, err)
+			return &retryAfterError{err: err, after: r.forceSyncPeriod}
 		}
+		// If the remote resource was deleted out-of-band after we stored its ID,
+		// treat an update-time 404 as drift from the Kubernetes source of truth
+		// and recreate it immediately instead of waiting for the next force sync.
+		logger.Info("generic resource missing in Datadog during update; recreating", "generic resource Id", instance.Status.Id)
+		return r.create(ctx, auth, handler, instance, sent, status, now, hash)
+	}
+	err = hideSecrets(err, sent.secretValues)
+	if err != nil {
 		logger.Error(err, "error updating generic resource", "generic resource Id", instance.Status.Id)
 		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusUpdateError, "UpdatingGenericResource", err)
 		return err
@@ -360,13 +430,13 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	status.LastForceSyncTime = &now
-	status.RemoteDefinitionHash = remoteHash
+	status.RemoteDefinitionHash = remoteDefinitionHash(instance, remoteHash)
 
 	logger.Info("Updated DatadogGenericResource", "Generic Resource Id", instance.Status.Id)
 	return nil
 }
 
-func (r *Reconciler) create(ctx context.Context, auth context.Context, handler ResourceHandler, instance *v1alpha1.DatadogGenericResource, status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, hash string) error {
+func (r *Reconciler) create(ctx context.Context, auth context.Context, handler ResourceHandler, instance *v1alpha1.DatadogGenericResource, sent payload, status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, hash string) error {
 	logger := ctrl.LoggerFrom(ctx)
 	// Check the API server immediately before creating, including recreation after
 	// a remote 404. A different persisted ID means this reconcile is stale.
@@ -377,14 +447,15 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 		}
 		return fmt.Errorf("%w: %w", errPreCreateRead, err)
 	}
-	// A stale cache may not have the orphan annotation yet.
-	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.Id != "" && latest.Status.Id != instance.Status.Id) || v1alpha1.IsOrphaned(latest) {
+	// A stale cache may not have the orphan annotation or spec.id yet.
+	if latest.UID != instance.UID || !latest.DeletionTimestamp.IsZero() || (latest.Status.Id != "" && latest.Status.Id != instance.Status.Id) || v1alpha1.IsOrphaned(latest) || latest.Spec.ID != "" {
 		logger.Info("Skipping create because DatadogGenericResource changed; requeuing")
 		return errCreateSkipped
 	}
 	logger.V(1).Info("Generic resource Id is not set; creating resource in Datadog")
 
-	result, err := handler.createResource(auth, instance)
+	result, err := handler.createResource(auth, sent.instance)
+	err = hideSecrets(err, sent.secretValues)
 	if err != nil {
 		logger.Error(err, "error creating resource", "type", instance.Spec.Type)
 		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusCreateError, "CreatingCustomResource", err)
@@ -400,7 +471,7 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 	status.Creator = result.Creator
 	status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 	status.CurrentHash = hash
-	status.RemoteDefinitionHash = result.RemoteDefinitionHash
+	status.RemoteDefinitionHash = remoteDefinitionHash(instance, result.RemoteDefinitionHash)
 	// Write responses carry no ETag; the next read records one.
 	status.Etag = ""
 
@@ -479,7 +550,8 @@ func applyResourceState(state string, status *v1alpha1.DatadogGenericResourceSta
 
 func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha1.DatadogGenericResource, status *v1alpha1.DatadogGenericResourceStatus, result ctrl.Result) (ctrl.Result, error) {
 	if !apiequality.Semantic.DeepEqual(&instance.Status, status) {
-		originalID := instance.Status.Id
+		original := instance.DeepCopy()
+		originalID := original.Status.Id
 		desiredStatus := status.DeepCopy()
 		instance.Status = *desiredStatus.DeepCopy()
 		err := r.client.Status().Update(ctx, instance)
@@ -487,11 +559,27 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha
 			// The Datadog API operation may already have succeeded, so preserve
 			// the resulting status (most importantly the remote resource ID) and
 			// retry only the Kubernetes status write against the latest object.
+			adopting := originalID == "" && original.Spec.ID != ""
+			staleAdoption := false
+			reader := r.apiReader
+			if reader == nil {
+				reader = r.client
+			}
 			key := client.ObjectKeyFromObject(instance)
 			err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
 				latest := &v1alpha1.DatadogGenericResource{}
-				if getErr := r.client.Get(ctx, key, latest); getErr != nil {
+				if getErr := reader.Get(ctx, key, latest); getErr != nil {
 					return getErr
+				}
+
+				// Unlike create(), adoption only reads Datadog, so a stale
+				// adoption must not persist the old ID (or error) after the
+				// target changed. Discard it and let the next reconcile run.
+				if adopting && adoptionTargetChanged(original, latest) {
+					staleAdoption = true
+					instance.ResourceVersion = latest.ResourceVersion
+					instance.Status = latest.Status
+					return nil
 				}
 
 				// A stale reconcile may have failed to create a resource whose ID
@@ -514,6 +602,10 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha
 				instance.Status = latest.Status
 				return nil
 			})
+			if err == nil && staleAdoption {
+				ctrl.LoggerFrom(ctx).Info("Discarding stale adoption status because DatadogGenericResource changed; requeuing")
+				return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, nil
+			}
 		}
 		if err != nil {
 			logger := ctrl.LoggerFrom(ctx)

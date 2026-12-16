@@ -16,21 +16,21 @@ import (
 
 const (
 	// AgentLatestVersion corresponds to the latest stable agent release
-	AgentLatestVersion = "7.86.0"
+	AgentLatestVersion = "7.86.1"
 	// ClusterAgentLatestVersion corresponds to the latest stable cluster-agent release
-	ClusterAgentLatestVersion = "7.86.0"
+	ClusterAgentLatestVersion = "7.86.1"
 	// DdotCollectorLatestVersion corresponds to the latest stable ddot-collector release
-	DdotCollectorLatestVersion = "7.86.0"
+	DdotCollectorLatestVersion = "7.86.1"
 	// HostProfilerLatestVersion corresponds to the latest ddot-ebpf release used by the host profiler
-	HostProfilerLatestVersion = "7.86.0"
+	HostProfilerLatestVersion = "7.86.1"
 	// FIPSProxyLatestVersion corresponds to the latest stable fips-proxy release
-	FIPSProxyLatestVersion = "1.1.35"
+	FIPSProxyLatestVersion = "1.1.36"
 	// DDOTFIPSMinimumVersion is the minimum version at which ddot-collector publishes a -fips variant.
 	// Note: the regular agent -fips image predates this; this constant only applies to ddot-collector.
 	// Add "-0" so that pre-release versions are considered sufficient. https://github.com/Masterminds/semver#working-with-prerelease-versions
 	DDOTFIPSMinimumVersion = "7.78.0-0"
 	// CSILatestImageVersion corresponds to the latest stable Datadog CSIDriver release
-	CSILatestImageVersion = "1.4.0"
+	CSILatestImageVersion = "1.6.6"
 	// DefaultRegistrarImageVersion corresponds to the default CSI registrar image used
 	// renovate: datasource=github-releases depName=kubernetes-csi/node-driver-registrar
 	DefaultRegistrarImageVersion = "v2.18.1"
@@ -244,6 +244,22 @@ func OverrideAgentImage(currentImage string, overrideImageSpec *v2alpha1.AgentIm
 	}
 
 	return image.ToString()
+}
+
+// OverrideImageVersion applies only the version of a component-level Agent image override to an image
+// that is not the Agent image (e.g. ddot-ebpf), keeping it in sync with the Agent version.
+// The override is ignored when it sets a Name, since that targets the Agent image itself. Only the version
+// is taken from the override tag: its variant suffixes (-jmx, -fips, -full) and JMXEnabled are ignored, and
+// the current image keeps its own registry, name and variants.
+//
+// TODO: once ddot-ebpf publishes -fips variants, let FIPS follow the override tag (as in OverrideAgentImage)
+// and use this helper for both ddot-ebpf and ddot-collector (OtelAgent).
+func OverrideImageVersion(currentImage string, overrideImageSpec *v2alpha1.AgentImageConfig) string {
+	if overrideImageSpec == nil || overrideImageSpec.Name != "" || overrideImageSpec.Tag == "" {
+		return currentImage
+	}
+	// fromImageConfig strips the variant suffixes from the tag; only the version is kept.
+	return FromString(currentImage).WithTag(fromImageConfig(overrideImageSpec).Version()).ToString()
 }
 
 // Version returns the Agent tag without image variant suffixes.
