@@ -18,6 +18,7 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 
@@ -129,6 +130,8 @@ func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo
 func (r *Reconciler) Reconcile(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) (resp reconcile.Result, err error) {
 	span, ctx := trace.StartReconcileSpan(ctx, "DatadogAgentInternal", ddaiOperationName, ddai)
 	defer trace.FinishSpan(span, &err)
+
+	ctx = loglimit.WithObjectScope(ctx, ddai)
 
 	resp, err = r.internalReconcile(ctx, ddai)
 
