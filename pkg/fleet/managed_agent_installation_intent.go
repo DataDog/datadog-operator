@@ -241,29 +241,32 @@ func (d *Daemon) scheduleManagedAgentInstallationCredentialRetry() bool {
 func (d *Daemon) handleManagedAgentInstallationIntent(ctx context.Context, snapshot managedAgentInstallationIntentSnapshot) error {
 	intent, config, digest, decodeErr := decodeManagedAgentInstallationIntent(snapshot.raw, d.managedAgentInstallationIdentity)
 	if decodeErr != nil {
-		return &stateDoesntMatchError{msg: decodeErr.Error()}
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, &stateDoesntMatchError{msg: decodeErr.Error()})
 	}
 	current, stateErr := d.readManagedAgentInstallationState(ctx)
 	if stateErr != nil {
-		return stateErr
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, stateErr)
 	}
 	if err := validateManagedAgentInstallationProgress(current, intent, digest); err != nil {
 		d.taskMu.Lock()
 		d.setTaskState(packageDatadogOperator, intent.OperationID, pbgo.TaskState_INVALID_STATE, err)
 		d.taskMu.Unlock()
-		return &stateDoesntMatchError{msg: err.Error()}
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, &stateDoesntMatchError{msg: err.Error()})
 	}
 	if intent.DesiredState == managedAgentInstallationDesiredStateInstalled && intent.AcknowledgedOperationID != "" {
 		if current != nil && current.AcknowledgedOperationID == intent.AcknowledgedOperationID {
 			return d.reconcileAcknowledgedManagedAgentInstallation(ctx, current, intent)
 		}
-		return d.acknowledgeManagedAgentInstallationInstall(ctx, current, intent)
+		if err := d.acknowledgeManagedAgentInstallationInstall(ctx, current, intent); err != nil {
+			return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
+		}
+		return nil
 	}
 	if intent.DesiredState == managedAgentInstallationDesiredStateAbsent {
 		d.reserveManagedAgentInstallationTaskSlot()
-		if err := d.refreshManagedAgentInstallationUpdaterTags(ctx); err != nil {
-			return err
-		}
+	}
+	if err := d.refreshManagedAgentInstallationUpdaterTags(ctx); err != nil {
+		return err
 	}
 	if current != nil && current.OperationID == intent.OperationID && current.TaskState != pbgo.TaskState_RUNNING {
 		return d.reconcileTerminalManagedAgentInstallation(ctx, current, intent, config, digest)
@@ -273,10 +276,10 @@ func (d *Daemon) handleManagedAgentInstallationIntent(ctx context.Context, snaps
 	}
 	current, stateErr = d.readManagedAgentInstallationState(ctx)
 	if stateErr != nil {
-		return stateErr
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, stateErr)
 	}
 	if err := validateManagedAgentInstallationProgress(current, intent, digest); err != nil {
-		return &stateDoesntMatchError{msg: err.Error()}
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, &stateDoesntMatchError{msg: err.Error()})
 	}
 	if current != nil && current.OperationID == intent.OperationID && current.TaskState != pbgo.TaskState_RUNNING {
 		return d.reconcileTerminalManagedAgentInstallation(ctx, current, intent, config, digest)
@@ -352,7 +355,7 @@ func (d *Daemon) reconcileAcknowledgedManagedAgentInstallation(ctx context.Conte
 
 	dda, err := d.validateAcknowledgedManagedAgentInstallation(ctx, intent.AgentProfiles)
 	if err != nil {
-		return err
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
 	}
 
 	d.taskMu.Lock()
@@ -412,6 +415,13 @@ func (d *Daemon) reconcileTerminalManagedAgentInstallation(
 	default:
 		return fmt.Errorf("managed Agent installation operation %s has unsupported terminal state %s", current.OperationID, current.TaskState)
 	}
+}
+
+func (d *Daemon) managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx context.Context, cause error) error {
+	if refreshErr := d.refreshManagedAgentInstallationUpdaterTags(ctx); refreshErr != nil {
+		return errors.Join(cause, refreshErr)
+	}
+	return cause
 }
 
 func (d *Daemon) refreshManagedAgentInstallationUpdaterTags(ctx context.Context) error {

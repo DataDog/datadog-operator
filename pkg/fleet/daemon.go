@@ -380,14 +380,9 @@ func (d *Daemon) setTaskState(pkgName, taskID string, taskState pbgo.TaskState, 
 	found := false
 	for _, pkg := range current {
 		if pkg.GetPackage() == pkgName {
-			updated = append(updated, &pbgo.PackageState{
-				Package:                 pkg.GetPackage(),
-				StableVersion:           pkg.GetStableVersion(),
-				ExperimentVersion:       pkg.GetExperimentVersion(),
-				Task:                    task,
-				StableConfigVersion:     pkg.GetStableConfigVersion(),
-				ExperimentConfigVersion: pkg.GetExperimentConfigVersion(),
-			})
+			next := proto.Clone(pkg).(*pbgo.PackageState)
+			next.Task = task
+			updated = append(updated, next)
 			found = true
 		} else {
 			updated = append(updated, pkg)

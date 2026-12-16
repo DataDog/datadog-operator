@@ -1324,19 +1324,37 @@ func testDaemonWithRC(initialState []*pbgo.PackageState) (*Daemon, *mockRCClient
 // --- setTaskState tests ---
 
 func TestSetTaskState_Running(t *testing.T) {
-	d, rc := testDaemonWithRC([]*pbgo.PackageState{
-		{Package: "datadog-operator", StableVersion: "1.0.0"},
-	})
+	original := &pbgo.PackageState{
+		Package:                 "datadog-operator",
+		StableVersion:           "1.0.0",
+		ExperimentVersion:       "1.1.0",
+		StableConfigVersion:     "stable-config",
+		ExperimentConfigVersion: "experiment-config",
+		RunningVersion:          "0.9.0",
+		RunningConfigVersion:    "running-config",
+		HeartbeatTimestamp:      1234,
+		Completion:              0.5,
+	}
+	d, rc := testDaemonWithRC([]*pbgo.PackageState{original})
 	d.setTaskState("datadog-operator", "task-1", pbgo.TaskState_RUNNING, nil)
 
 	require.Len(t, rc.state, 1)
 	pkg := rc.state[0]
+	assert.NotSame(t, original, pkg)
 	assert.Equal(t, "datadog-operator", pkg.Package)
 	assert.Equal(t, "1.0.0", pkg.StableVersion)
+	assert.Equal(t, "1.1.0", pkg.ExperimentVersion)
+	assert.Equal(t, "stable-config", pkg.StableConfigVersion)
+	assert.Equal(t, "experiment-config", pkg.ExperimentConfigVersion)
+	assert.Equal(t, "0.9.0", pkg.RunningVersion)
+	assert.Equal(t, "running-config", pkg.RunningConfigVersion)
+	assert.Equal(t, uint64(1234), pkg.HeartbeatTimestamp)
+	assert.Equal(t, float32(0.5), pkg.Completion)
 	require.NotNil(t, pkg.Task)
 	assert.Equal(t, "task-1", pkg.Task.Id)
 	assert.Equal(t, pbgo.TaskState_RUNNING, pkg.Task.State)
 	assert.Nil(t, pkg.Task.Error)
+	assert.Nil(t, original.Task, "the previously published package snapshot must remain immutable")
 }
 
 func TestSetTaskState_Done(t *testing.T) {

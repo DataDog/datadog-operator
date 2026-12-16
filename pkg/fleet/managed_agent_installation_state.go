@@ -89,6 +89,7 @@ func ManagedAgentInstallationReadinessTags(ctx context.Context, reader client.Re
 	case managedAgentInstallationDesiredStateInstalled:
 		if intent.OperationID != intent.AcknowledgedOperationID ||
 			state.OperationID != intent.AcknowledgedOperationID ||
+			state.Digest != digest ||
 			state.DesiredState != managedAgentInstallationDesiredStateInstalled ||
 			state.TaskState != pbgo.TaskState_DONE {
 			return nil, fmt.Errorf("managed Agent installation acknowledgement state is not yet consistent with the acknowledged install intent")
@@ -277,9 +278,6 @@ func (d *Daemon) rehydrateManagedAgentInstallationState(ctx context.Context) err
 	if state.Provider != d.managedAgentInstallationIdentity.Provider() || state.InstallationID != d.managedAgentInstallationIdentity.InstallationID() || state.TargetID != d.managedAgentInstallationIdentity.TargetID() {
 		return fmt.Errorf("persisted managed Agent installation state belongs to a different installation")
 	}
-	if state.TaskState == pbgo.TaskState_DONE {
-		return nil
-	}
 	var taskErr error
 	if state.Error != "" {
 		if state.ErrorCode != "" {
@@ -289,6 +287,14 @@ func (d *Daemon) rehydrateManagedAgentInstallationState(ctx context.Context) err
 		}
 	}
 	d.taskMu.Lock()
+	if state.TaskState == pbgo.TaskState_DONE {
+		switch state.DesiredState {
+		case managedAgentInstallationDesiredStateInstalled:
+			d.setPackageConfigVersions(packageDatadogOperator, state.OperationID, "")
+		case managedAgentInstallationDesiredStateAbsent:
+			d.setPackageConfigVersions(packageDatadogOperator, "", "")
+		}
+	}
 	d.setTaskState(packageDatadogOperator, state.OperationID, state.TaskState, taskErr)
 	if state.TaskState == pbgo.TaskState_ERROR || state.TaskState == pbgo.TaskState_INVALID_STATE {
 		d.managedAgentInstallationTaskReserved = false
