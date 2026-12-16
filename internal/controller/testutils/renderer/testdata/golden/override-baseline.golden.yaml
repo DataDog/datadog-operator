@@ -1295,7 +1295,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 723b4b5a83e8bf3975f11ab29697e6c4
+    agent.datadoghq.com/agentspechash: 76553eb45de8026f7601b078aad9960b
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1694,7 +1694,7 @@ spec:
           name: sysprobe-socket-dir
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c

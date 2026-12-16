@@ -1407,7 +1407,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: b401c721dbf4c26083effef0087503bf
+    agent.datadoghq.com/agentspechash: 5e031fed3ce3a02c85c585ff7db19e42
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1992,7 +1992,7 @@ spec:
       hostPID: true
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c
