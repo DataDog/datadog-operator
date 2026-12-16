@@ -94,6 +94,15 @@ import (
 //           maxAllowed:
 //   options:
 //     burstable: true
+//   externalAutoscaler:
+//     kind: HorizontalPodAutoscaler|WatermarkPodAutoscaler
+//     objectives:
+//       - type: PodResource
+//         podResource:
+//           name: cpu
+//           value:
+//             type: Utilization
+//             utilization: 70
 
 // DatadogPodAutoscalerSpec defines the desired state of DatadogPodAutoscaler
 type DatadogPodAutoscalerSpec struct {
@@ -129,6 +138,13 @@ type DatadogPodAutoscalerSpec struct {
 	// Options defines optional behavior modifications for the autoscaler.
 	// +optional
 	Options *common.DatadogPodAutoscalerOptions `json:"options,omitempty"`
+
+	// ExternalAutoscaler is the autoscaler that sets the replicas of the target, for instance a HorizontalPodAutoscaler.
+	// When set, the DatadogPodAutoscaler only sizes the resources of the pods, consistently with this autoscaler:
+	// ApplyPolicy.ScaleUp and ApplyPolicy.ScaleDown must be Disabled, and the replica range comes from the external autoscaler.
+	// Supported for Deployment and Argo Rollout targets.
+	// +optional
+	ExternalAutoscaler *common.DatadogPodAutoscalerExternalAutoscaler `json:"externalAutoscaler,omitempty"`
 }
 
 // DatadogPodAutoscalerApplyMode specifies if the controller should apply recommendations.

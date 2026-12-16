@@ -459,6 +459,33 @@ type DatadogPodAutoscalerOptionsStatus struct {
 	Burstable *bool `json:"burstable,omitempty"`
 }
 
+// DatadogPodAutoscalerExternalAutoscalerKind is the kind of the autoscaler that sets the replicas of the target.
+// +kubebuilder:validation:Enum:=HorizontalPodAutoscaler;WatermarkPodAutoscaler
+type DatadogPodAutoscalerExternalAutoscalerKind string
+
+const (
+	// DatadogPodAutoscalerHPAExternalAutoscalerKind reads the utilization targets and the replica range from the HorizontalPodAutoscaler of the target.
+	DatadogPodAutoscalerHPAExternalAutoscalerKind DatadogPodAutoscalerExternalAutoscalerKind = "HorizontalPodAutoscaler"
+
+	// DatadogPodAutoscalerWPAExternalAutoscalerKind reads the replica range from the WatermarkPodAutoscaler of the target.
+	// The utilization targets come from the objectives of the external autoscaler.
+	DatadogPodAutoscalerWPAExternalAutoscalerKind DatadogPodAutoscalerExternalAutoscalerKind = "WatermarkPodAutoscaler"
+)
+
+// DatadogPodAutoscalerExternalAutoscaler defines the autoscaler that sets the replicas of the target.
+// +kubebuilder:object:generate=true
+type DatadogPodAutoscalerExternalAutoscaler struct {
+	// Kind is the kind of the autoscaler that sets the replicas of the target.
+	Kind DatadogPodAutoscalerExternalAutoscalerKind `json:"kind"`
+
+	// Objectives are the utilization targets that the resources of the pods are sized for.
+	// Required with WatermarkPodAutoscaler, which has no utilization target.
+	// Must be empty with HorizontalPodAutoscaler, whose targets are read from the HorizontalPodAutoscaler.
+	// Only PodResource objectives with a Utilization value are supported.
+	// +listType=atomic
+	Objectives []DatadogPodAutoscalerObjective `json:"objectives,omitempty"`
+}
+
 // DatadogPodAutoscalerStatus defines the observed state of DatadogPodAutoscaler
 // +kubebuilder:object:generate=true
 type DatadogPodAutoscalerStatus struct {
