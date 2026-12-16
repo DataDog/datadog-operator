@@ -40,6 +40,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentCheckpoint":                       schema_datadog_operator_api_datadoghq_v2alpha1_ExperimentCheckpoint(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentStatus":                           schema_datadog_operator_api_datadoghq_v2alpha1_ExperimentStatus(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.FIPSConfig":                                 schema_datadog_operator_api_datadoghq_v2alpha1_FIPSConfig(ref),
+		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.GPUDriverEventsConfig":                      schema_datadog_operator_api_datadoghq_v2alpha1_GPUDriverEventsConfig(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.GlobalConfig":                               schema_datadog_operator_api_datadoghq_v2alpha1_GlobalConfig(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.HelmCheckFeatureConfig":                     schema_datadog_operator_api_datadoghq_v2alpha1_HelmCheckFeatureConfig(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.KubeStateMetricsCoreFeatureConfig":          schema_datadog_operator_api_datadoghq_v2alpha1_KubeStateMetricsCoreFeatureConfig(ref),
@@ -1456,6 +1457,26 @@ func schema_datadog_operator_api_datadoghq_v2alpha1_FIPSConfig(ref common.Refere
 		},
 		Dependencies: []string{
 			"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.AgentImageConfig", "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.CustomConfig", "k8s.io/api/core/v1.ResourceRequirements"},
+	}
+}
+
+func schema_datadog_operator_api_datadoghq_v2alpha1_GPUDriverEventsConfig(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "GPUDriverEventsConfig contains the configuration of the GPU driver events collection.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"enabled": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Applies to NVIDIA GPUs only. Ignored on GKE Autopilot. Default: false",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
 	}
 }
 

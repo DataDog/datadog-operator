@@ -26,6 +26,10 @@ const (
 	cdiHostPath   = "/var/run/cdi"
 	cdiMountPath  = "/host/var/run/cdi"
 
+	// The kernel log device; system-probe reads GPU driver events (XIDs, NVLink faults) from it.
+	kmsgVolumeName = "host-kmsg"
+	kmsgPath       = "/dev/kmsg"
+
 	// defaultGPURuntimeClass default runtime class for GPU pods
 	defaultGPURuntimeClass = "nvidia"
 )
