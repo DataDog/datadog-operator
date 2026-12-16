@@ -531,6 +531,7 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 		groups        []componentccr.Group
 		coreKnob      bool
 		status        []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus
+		conditions    []metav1.Condition
 		apiStatus     []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus
 		deployment    *appsv1.DeploymentStatus
 		wantActivated []string
@@ -606,17 +607,26 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 		{
 			name:       "turning core off clears its status",
 			status:     activatedEarlier,
+			conditions: []metav1.Condition{{Type: common.CoreClusterChecksRunnerGroupActiveConditionType, Status: metav1.ConditionTrue, Reason: "Activated", LastTransitionTime: earlier}},
 			deployment: &available,
 		},
 		{
-			name:   "user groups don't need activation",
-			groups: http,
+			name:          "user groups aren't gated or reported",
+			groups:        http,
+			coreKnob:      true,
+			status:        waiting,
+			deployment:    &available,
+			wantActivated: []string{componentccr.CoreGroupName},
+			wantStatus:    []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &now}},
+			wantCondition: metav1.ConditionTrue,
+			wantEvent:     true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ddai := newTestDDAI("foo", tt.groups, tt.coreKnob)
 			ddai.Status.ClusterChecksRunnerGroups = tt.status
+			ddai.Status.Conditions = tt.conditions
 			objects := []client.Object{ddai.DeepCopy()}
 			if tt.deployment != nil {
 				objects = append(objects, newGroupDeployment(ddai, componentccr.CoreGroupName, 2, *tt.deployment))
@@ -640,6 +650,12 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 				assert.Nil(t, cond)
 			} else if assert.NotNil(t, cond) {
 				assert.Equal(t, tt.wantCondition, cond.Status)
+				if tt.wantCondition == metav1.ConditionTrue {
+					assert.Equal(t, "Activated", cond.Reason)
+					assert.True(t, tt.wantStatus[0].ActivatedAt.Equal(&cond.LastTransitionTime), "the condition turns True when core was first activated, at %s", cond.LastTransitionTime)
+				} else {
+					assert.Equal(t, "WaitingForAvailableRunner", cond.Reason)
+				}
 			}
 
 			stored := &datadoghqv1alpha1.DatadogAgentInternal{}
@@ -699,4 +715,18 @@ func TestActivateClusterChecksRunnerGroupsRecordError(t *testing.T) {
 	assert.Empty(t, r.activateClusterChecksRunnerGroups(context.Background(), ddai, newStatus, metav1.Now()), "an unrecorded activation keeps the group waiting")
 	assertGroupStatuses(t, []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}}, newStatus.ClusterChecksRunnerGroups)
 	assert.Empty(t, recorder.Events)
+}
+
+func TestIsEqualStatusClusterChecksRunnerGroups(t *testing.T) {
+	activatedAt := metav1.NewTime(time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC))
+	waiting := datadoghqv1alpha1.DatadogAgentInternalStatus{
+		ClusterChecksRunnerGroups: []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}},
+	}
+	activated := datadoghqv1alpha1.DatadogAgentInternalStatus{
+		ClusterChecksRunnerGroups: []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &activatedAt}},
+	}
+
+	assert.True(t, IsEqualStatus(&waiting, waiting.DeepCopy()))
+	assert.False(t, IsEqualStatus(&waiting, &activated))
+	assert.False(t, IsEqualStatus(&datadoghqv1alpha1.DatadogAgentInternalStatus{}, &waiting))
 }

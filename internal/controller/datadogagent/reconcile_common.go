@@ -84,7 +84,7 @@ func (r *Reconciler) addDDAIStatusToDDAStatus(ctx context.Context, status *v2alp
 			condition.UpdateDatadogAgentStatusConditions(status, now, controllercommon.DatadogAgentInternalReconcileErrorConditionType, metav1.ConditionTrue, "DatadogAgentInternal_reconcile_error", fmt.Sprintf("%s: %s", currentDDAI.Name, ddaiErrCond.Message), false)
 		}
 		if coreCond := condition.GetDDAICondition(&currentDDAI.Status, controllercommon.CoreClusterChecksRunnerGroupActiveConditionType); coreCond != nil {
-			condition.UpdateDatadogAgentStatusConditions(status, now, controllercommon.CoreClusterChecksRunnerGroupActiveConditionType, coreCond.Status, coreCond.Reason, coreCond.Message, true)
+			condition.UpdateDatadogAgentStatusConditions(status, coreCond.LastTransitionTime, controllercommon.CoreClusterChecksRunnerGroupActiveConditionType, coreCond.Status, coreCond.Reason, coreCond.Message, true)
 		}
 	}
 

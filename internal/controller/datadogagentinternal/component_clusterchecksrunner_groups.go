@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -102,8 +103,8 @@ func (r *Reconciler) activateClusterChecksRunnerGroups(ctx context.Context, ddai
 			fmt.Sprintf("The Cluster Agent keeps running checks %v until a runner of the core cluster checks runner group is available", core.Checks), true)
 		return nil
 	}
-	condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.CoreClusterChecksRunnerGroupActiveConditionType, metav1.ConditionTrue, "RunnerAvailable",
-		fmt.Sprintf("The core cluster checks runner group runs checks %v", core.Checks), true)
+	condition.UpdateDatadogAgentInternalStatusConditions(newStatus, *activatedAt, common.CoreClusterChecksRunnerGroupActiveConditionType, metav1.ConditionTrue, "Activated",
+		fmt.Sprintf("The Cluster Agent sends checks %v to the core cluster checks runner group, which first had an available runner at %s", core.Checks, activatedAt.UTC().Format(time.RFC3339)), true)
 	return []string{core.Name}
 }
 
