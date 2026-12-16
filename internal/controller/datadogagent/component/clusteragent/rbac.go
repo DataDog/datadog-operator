@@ -71,6 +71,13 @@ func getLeaderElectionPolicyRuleDCA(dda metav1.Object) []rbacv1.PolicyRule {
 			},
 			Verbs: []string{rbac.GetVerb, rbac.UpdateVerb},
 		},
+		{
+			// Allow the Cluster Agent leader to set/clear controller.kubernetes.io/pod-deletion-cost on its own pod.
+			// Kubernetes RBAC resourceNames only supports exact matches, so Deployment pod names cannot be scoped statically.
+			APIGroups: []string{rbac.CoreAPIGroup},
+			Resources: []string{rbac.PodsResource},
+			Verbs:     []string{rbac.PatchVerb},
+		},
 	}
 }
 

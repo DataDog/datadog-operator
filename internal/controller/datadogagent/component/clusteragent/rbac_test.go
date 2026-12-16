@@ -10,9 +10,25 @@ import (
 
 	assert "github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 )
+
+func TestGetDefaultClusterAgentRolePolicyRules(t *testing.T) {
+	dda := &metav1.ObjectMeta{
+		Name:      "datadog",
+		Namespace: "default",
+	}
+
+	rules := GetDefaultClusterAgentRolePolicyRules(dda)
+
+	assert.Contains(t, rules, rbacv1.PolicyRule{
+		APIGroups: []string{rbac.CoreAPIGroup},
+		Resources: []string{rbac.PodsResource},
+		Verbs:     []string{rbac.PatchVerb},
+	})
+}
 
 func TestGetKubernetesResourceMetadataAsTagsPolicyRules(t *testing.T) {
 	labelsAsTags := map[string]map[string]string{
