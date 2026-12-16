@@ -37,6 +37,8 @@ import (
 	"github.com/go-logr/logr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
 
 const (
@@ -69,8 +71,9 @@ type Limiter struct {
 	maxEntries int
 	now        func() time.Time
 
-	mu      sync.Mutex
-	entries map[limitKey]*limitEntry
+	mu             sync.Mutex
+	entries        map[limitKey]*limitEntry
+	earliestExpiry time.Time
 }
 
 // NewLimiter returns a Limiter with the given sliding window and entry cap.
@@ -92,15 +95,12 @@ func NewLimiter(window time.Duration, maxEntries int) *Limiter {
 // should be suppressed, along with how many prior sightings were suppressed in
 // the elapsed window when rolling over.
 func (l *Limiter) allow(scope string, isError bool, msg string, windowOverride time.Duration) (suppressed bool, priorSuppressed uint32) {
-	if l == nil {
+	if l == nil || l.window <= 0 {
 		return false, 0
 	}
 	window := l.window
 	if windowOverride > 0 {
 		window = windowOverride
-	}
-	if window <= 0 {
-		return false, 0
 	}
 
 	now := l.now()
@@ -115,6 +115,7 @@ func (l *Limiter) allow(scope string, isError bool, msg string, windowOverride t
 			e.windowStart = now
 			e.window = window
 			e.suppressed = 0
+			l.recordExpiryLocked(now.Add(window))
 			return false, prior
 		}
 		e.suppressed++
@@ -122,6 +123,10 @@ func (l *Limiter) allow(scope string, isError bool, msg string, windowOverride t
 	}
 
 	if len(l.entries) >= l.maxEntries {
+		if !l.earliestExpiry.IsZero() && now.Before(l.earliestExpiry) {
+			// No tracked entry can have expired yet; skip O(N) prune scan.
+			return false, 0
+		}
 		l.pruneLocked(now)
 		if len(l.entries) >= l.maxEntries {
 			// Cap still full with active entries: pass through rather than grow unboundedly.
@@ -133,26 +138,42 @@ func (l *Limiter) allow(scope string, isError bool, msg string, windowOverride t
 		windowStart: now,
 		window:      window,
 	}
+	l.recordExpiryLocked(now.Add(window))
 	return false, 0
 }
 
+func (l *Limiter) recordExpiryLocked(expiry time.Time) {
+	if l.earliestExpiry.IsZero() || expiry.Before(l.earliestExpiry) {
+		l.earliestExpiry = expiry
+	}
+}
+
 func (l *Limiter) pruneLocked(now time.Time) {
+	var earliest time.Time
 	for k, e := range l.entries {
 		w := e.window
 		if w <= 0 {
 			w = l.window
 		}
-		if now.Sub(e.windowStart) >= w {
+		expiry := e.windowStart.Add(w)
+		if !now.Before(expiry) {
 			delete(l.entries, k)
+			continue
+		}
+		if earliest.IsZero() || expiry.Before(earliest) {
+			earliest = expiry
 		}
 	}
+	l.earliestExpiry = earliest
 }
 
 // ScopeFromObject builds a rate-limiting scope key for a Kubernetes object.
 // It incorporates the object's identity (UID, or namespace/name when UID is
-// unset), its Generation, and a deterministic hash of its annotations so that
-// spec or annotation changes (including experimental feature annotations) reset
-// throttling immediately while steady-state reconciles reuse the same scope.
+// unset), its Generation, and a deterministic hash of its Datadog configuration
+// annotations (via v2alpha1.DatadogAnnotations, excluding transient experiment
+// and fleet signal annotations as well as unrelated third-party annotations) so
+// that spec or feature-annotation changes reset throttling immediately while
+// steady-state reconciles reuse the same scope.
 func ScopeFromObject(obj metav1.Object) string {
 	if obj == nil {
 		return ""
@@ -161,7 +182,7 @@ func ScopeFromObject(obj metav1.Object) string {
 	if id == "" {
 		id = obj.GetNamespace() + "/" + obj.GetName()
 	}
-	return fmt.Sprintf("%s:%d:%016x", id, obj.GetGeneration(), hashAnnotations(obj.GetAnnotations()))
+	return fmt.Sprintf("%s:%d:%016x", id, obj.GetGeneration(), hashAnnotations(v2alpha1.DatadogAnnotations(obj.GetAnnotations())))
 }
 
 func hashAnnotations(annotations map[string]string) uint64 {
@@ -184,6 +205,32 @@ func hashAnnotations(annotations map[string]string) uint64 {
 	return h.Sum64()
 }
 
+// sinkWrapper is an optional structural interface implemented by outer
+// logr.LogSink decorators (such as pkg/trace's spanSink) so loglimit can
+// inspect and update an inner rateLimitingSink while preserving wrapper
+// ordering and call depth.
+type sinkWrapper interface {
+	UnwrapSink() logr.LogSink
+	RewrapSink(logr.LogSink) logr.LogSink
+}
+
+func updateRateLimitingSink(sink logr.LogSink, fn func(*rateLimitingSink) *rateLimitingSink) (logr.LogSink, bool) {
+	if sink == nil {
+		return nil, false
+	}
+	if s, ok := sink.(*rateLimitingSink); ok {
+		return fn(s), true
+	}
+	if w, ok := sink.(sinkWrapper); ok {
+		updated, found := updateRateLimitingSink(w.UnwrapSink(), fn)
+		if !found {
+			return sink, false
+		}
+		return w.RewrapSink(updated), true
+	}
+	return sink, false
+}
+
 // Attach wraps base with a pass-through sink that carries limiter and scope.
 // Normal log calls on the returned logger are unthrottled; call Throttle or
 // ThrottleFor on it (or any child logger derived via WithValues/WithName) to
@@ -192,19 +239,22 @@ func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
 	if limiter == nil || base.GetSink() == nil {
 		return base
 	}
-	// If base already carries a rateLimitingSink, reuse its underlying sink
-	// so we never stack wrappers or double-adjust call depth.
-	if existing, ok := base.GetSink().(*rateLimitingSink); ok {
-		return logr.New(&rateLimitingSink{
+	// If base already carries a rateLimitingSink (directly or behind a
+	// sinkWrapper), reuse its underlying sink so we never stack wrappers or
+	// double-adjust call depth.
+	if updated, ok := updateRateLimitingSink(base.GetSink(), func(existing *rateLimitingSink) *rateLimitingSink {
+		return &rateLimitingSink{
 			inner:   existing.inner,
 			limiter: limiter,
 			scope:   scope,
-		})
+		}
+	}); ok {
+		return base.WithSink(updated)
 	}
 	// Account for the extra stack frame added by rateLimitingSink.Info/Error
 	// between logr.Logger and the already-initialized inner sink.
 	inner := base.WithCallDepth(1).GetSink()
-	return logr.New(&rateLimitingSink{
+	return base.WithSink(&rateLimitingSink{
 		inner:   inner,
 		limiter: limiter,
 		scope:   scope,
@@ -214,6 +264,11 @@ func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
 // Throttle returns a rate-limited view of logger using the attached Limiter's
 // default window. If logger does not have a Limiter attached (e.g. in unit
 // tests using a plain zapr or discard logger), logger is returned unchanged.
+//
+// Call Throttle inline at the log site rather than storing the returned logger
+// on a struct or in a context, because derived loggers (WithValues/WithName)
+// inherit the throttled flag. Error logs are deduplicated by (scope, msg)
+// without inspecting err, so callers should use specific static messages.
 func Throttle(logger logr.Logger) logr.Logger {
 	return ThrottleFor(logger, 0)
 }
@@ -221,38 +276,56 @@ func Throttle(logger logr.Logger) logr.Logger {
 // ThrottleFor returns a rate-limited view of logger using window (or the
 // attached Limiter's default window when window <= 0). If logger does not have
 // a Limiter attached, logger is returned unchanged.
+//
+// Call ThrottleFor inline at the log site rather than storing the returned
+// logger on a struct or in a context. Error logs are deduplicated by
+// (scope, msg) without inspecting err.
 func ThrottleFor(logger logr.Logger, window time.Duration) logr.Logger {
-	s, ok := logger.GetSink().(*rateLimitingSink)
+	updated, ok := updateRateLimitingSink(logger.GetSink(), func(s *rateLimitingSink) *rateLimitingSink {
+		next := *s
+		next.throttled = true
+		next.windowOverride = window
+		return &next
+	})
 	if !ok {
 		return logger
 	}
-	next := *s
-	next.throttled = true
-	next.windowOverride = window
-	return logr.New(&next)
+	return logger.WithSink(updated)
 }
 
 // WithScope returns a copy of logger whose attached Limiter scope is updated to
 // scope. If logger does not have a Limiter attached, logger is returned unchanged.
 func WithScope(logger logr.Logger, scope string) logr.Logger {
-	s, ok := logger.GetSink().(*rateLimitingSink)
+	updated, ok := updateRateLimitingSink(logger.GetSink(), func(s *rateLimitingSink) *rateLimitingSink {
+		next := *s
+		next.scope = scope
+		return &next
+	})
 	if !ok {
 		return logger
 	}
-	next := *s
-	next.scope = scope
-	return logr.New(&next)
+	return logger.WithSink(updated)
 }
 
 // WithObjectScope refines the rate-limiting scope on ctx's logger to
-// ScopeFromObject(obj) so spec and annotation edits reset throttling immediately.
-// If ctx's logger does not have a Limiter attached, ctx is returned unchanged.
+// ScopeFromObject(obj) so spec and Datadog annotation edits reset throttling
+// immediately. If obj is nil or ctx's logger does not have a Limiter attached,
+// ctx is returned unchanged.
 func WithObjectScope(ctx context.Context, obj metav1.Object) context.Context {
-	base := ctrl.LoggerFrom(ctx)
-	if _, ok := base.GetSink().(*rateLimitingSink); !ok {
+	scope := ScopeFromObject(obj)
+	if scope == "" {
 		return ctx
 	}
-	return ctrl.LoggerInto(ctx, WithScope(base, ScopeFromObject(obj)))
+	base := ctrl.LoggerFrom(ctx)
+	updated, ok := updateRateLimitingSink(base.GetSink(), func(s *rateLimitingSink) *rateLimitingSink {
+		next := *s
+		next.scope = scope
+		return &next
+	})
+	if !ok {
+		return ctx
+	}
+	return ctrl.LoggerInto(ctx, base.WithSink(updated))
 }
 
 type rateLimitingSink struct {

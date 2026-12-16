@@ -7,8 +7,11 @@ package controller
 
 import (
 	"context"
+	"runtime"
 	"testing"
 
+	"github.com/DataDog/dd-trace-go/v2/ddtrace/ext"
+	"github.com/DataDog/dd-trace-go/v2/ddtrace/mocktracer"
 	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
+	"github.com/DataDog/datadog-operator/pkg/trace"
 )
 
 func TestReconcileLogConstructor_RateLimiting(t *testing.T) {
@@ -72,4 +76,69 @@ func TestReconcileLogConstructor_RateLimiting(t *testing.T) {
 	ctx = loglimit.WithObjectScope(ctrl.LoggerInto(context.Background(), ctor(reqA)), obj)
 	loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("scoped advisory")
 	assert.Equal(t, 2, logs.FilterMessage("scoped advisory").Len())
+}
+
+func TestReconcileLogConstructor_RateLimitingWithTracing(t *testing.T) {
+	mt := mocktracer.Start()
+	trace.SetEnabled(true)
+	t.Cleanup(func() {
+		trace.SetEnabled(false)
+		mt.Stop()
+	})
+
+	core, logs := observer.New(zapcore.InfoLevel)
+	base := zapr.NewLogger(zap.New(core, zap.AddCaller()))
+	ctor := reconcileLogConstructor(base, agentInternalControllerName)
+
+	req := &reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "datadog", Name: "dda-traced"}}
+	obj := &metav1.ObjectMeta{
+		UID:        types.UID("uid-traced"),
+		Namespace:  "datadog",
+		Name:       "dda-traced",
+		Generation: 1,
+	}
+
+	var expectedFile string
+	var expectedLine int
+	runReconcile := func(reconcileID string) {
+		ctx := ctrl.LoggerInto(context.Background(), ctor(req).WithValues("reconcileID", reconcileID))
+		rootSpan, ctx := trace.StartReconcileSpan(ctx, "DatadogAgentInternal", "datadogagentinternal.reconcile", obj)
+		defer trace.FinishSpan(rootSpan, nil)
+
+		ctx = loglimit.WithObjectScope(ctx, obj)
+		childSpan, ctx := trace.StartSpan(ctx)
+		defer trace.FinishSpan(childSpan, nil)
+
+		var ok bool
+		_, expectedFile, expectedLine, ok = runtime.Caller(0)
+		require.True(t, ok)
+		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("traced advisory") // expectedLine + 2
+	}
+
+	runReconcile("rec-1")
+	runReconcile("rec-2")
+
+	entries := logs.FilterMessage("traced advisory").All()
+	require.Len(t, entries, 1, "repeat inside window must be suppressed even when pkg/trace spanSink is active")
+	assert.Equal(t, expectedFile, entries[0].Caller.File)
+	assert.Equal(t, expectedLine+2, entries[0].Caller.Line)
+
+	// Verify trace/span IDs are present exactly once (no duplicate spanSink stacking).
+	var traceIDCount, spanIDCount int
+	for _, f := range entries[0].Context {
+		switch f.Key {
+		case ext.LogKeyTraceID:
+			traceIDCount++
+		case ext.LogKeySpanID:
+			spanIDCount++
+		}
+	}
+	assert.Equal(t, 1, traceIDCount)
+	assert.Equal(t, 1, spanIDCount)
+	assert.Equal(t, "rec-1", entries[0].ContextMap()["reconcileID"])
+
+	// Generation bump resets throttling immediately even with tracing enabled.
+	obj.Generation = 2
+	runReconcile("rec-3")
+	assert.Equal(t, 2, logs.FilterMessage("traced advisory").Len())
 }

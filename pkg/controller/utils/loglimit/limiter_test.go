@@ -226,6 +226,19 @@ func TestWithObjectScope_IsolatesObjectsAndResetsOnChanges(t *testing.T) {
 	// Unchanged Object A is suppressed again.
 	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
 	assert.Equal(t, 4, logs.Len())
+
+	// Unrelated and transient annotations do not bust the rate-limit scope.
+	objA.Annotations["kubectl.kubernetes.io/last-applied-configuration"] = `{"v":1}`
+	objA.Annotations["experiment.datadoghq.com/status"] = "running"
+	objA.Annotations["fleet.datadoghq.com/pending"] = "op-1"
+	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
+	assert.Equal(t, 4, logs.Len())
+
+	// Nil object preserves the existing scope instead of clobbering it with "".
+	ctxNil := WithObjectScope(ctrl.LoggerInto(context.Background(), Attach(base, lim, "ns/dda-nil")), nil)
+	Throttle(ctrl.LoggerFrom(ctxNil)).Info("nil-obj advisory")
+	Throttle(ctrl.LoggerFrom(ctxNil)).Info("nil-obj advisory")
+	assert.Equal(t, 1, logs.FilterMessage("nil-obj advisory").Len())
 }
 
 func TestThrottle_FallbackWithoutLimiter(t *testing.T) {
@@ -280,13 +293,68 @@ func TestLimiter_BoundedEntriesPruneAndPassThrough(t *testing.T) {
 }
 
 func TestLimiter_DisabledWhenNonPositiveWindow(t *testing.T) {
-	lim := NewLimiter(0, 0)
+	base, logs := newTestLogger(zapcore.InfoLevel)
+
+	for _, tc := range []struct {
+		name string
+		lim  *Limiter
+	}{
+		{name: "NewLimiter(0, 0)", lim: NewLimiter(0, 0)},
+		{name: "zero-value &Limiter{}", lim: &Limiter{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := logs.Len()
+			logger := Attach(base, tc.lim, "scope")
+			Throttle(logger).Info("advisory")
+			Throttle(logger).Info("advisory")
+			ThrottleFor(logger, time.Minute).Info("advisory")
+			ThrottleFor(logger, time.Minute).Info("advisory")
+			assert.Equal(t, 4, logs.Len()-before)
+		})
+	}
+}
+
+func TestThrottleAndScope_PreserveVerbosityLevel(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	base, logs := newTestLogger(zapcore.InfoLevel)
 	logger := Attach(base, lim, "scope")
 
-	Throttle(logger).Info("advisory")
-	Throttle(logger).Info("advisory")
-	assert.Equal(t, 2, logs.Len())
+	// V(1) logs must never be promoted to Info by Throttle, WithScope, or Attach.
+	Throttle(logger.V(1)).Info("debug via Throttle(V(1))")
+	Throttle(logger).V(1).Info("debug via Throttle().V(1)")
+	WithScope(logger.V(1), "scope-2").Info("debug via WithScope(V(1))")
+	Attach(base.V(1), lim, "scope-3").Info("debug via Attach(V(1))")
+
+	assert.Equal(t, 0, logs.Len())
+}
+
+func TestThrottle_ErrorNilDemote(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.DebugLevel)
+	logger := Attach(base, lim, "scope")
+
+	Throttle(logger).Error(nil, "nil error msg")
+	Throttle(logger).Error(nil, "nil error msg")
+
+	require.Equal(t, 2, logs.Len())
+	assert.Equal(t, zapcore.ErrorLevel, logs.All()[0].Level)
+	assert.Equal(t, zapcore.DebugLevel, logs.All()[1].Level)
+	_, hasErr := logs.All()[1].ContextMap()["error"]
+	assert.False(t, hasErr)
+}
+
+func TestAttach_ReattachPreservesCallerLocation(t *testing.T) {
+	lim := NewLimiter(10*time.Minute, 0)
+	base, logs := newTestLogger(zapcore.InfoLevel, zap.AddCaller())
+	logger := Attach(Attach(base, lim, "scope-1"), lim, "scope-2")
+
+	_, expectedFile, line, ok := runtime.Caller(0)
+	require.True(t, ok)
+	Throttle(logger).Info("reattached") // line + 2
+
+	require.Equal(t, 1, logs.Len())
+	assert.Equal(t, expectedFile, logs.All()[0].Caller.File)
+	assert.Equal(t, line+2, logs.All()[0].Caller.Line)
 }
 
 func TestLimiter_ConcurrentAccess(t *testing.T) {
