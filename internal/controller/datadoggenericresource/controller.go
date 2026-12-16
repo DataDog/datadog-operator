@@ -65,7 +65,9 @@ type Reconciler struct {
 	secretResolver       SecretResolver
 
 	// secretFailures holds resources whose last secret resolution failed, for
-	// the retry backoff. It's in memory, so a restart starts the backoff over.
+	// the retry backoff. It's in memory, so a restart or a leader change starts
+	// the backoff over, and an entry for a resource deleted without a reconcile
+	// (its finalizer removed by hand) stays until then.
 	secretFailuresMu sync.Mutex
 	secretFailures   map[types.UID]secretFailure
 }
@@ -295,8 +297,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 			sent, err = r.resolveSecrets(instance)
 			if err != nil {
 				// The cause may include backend output, so it goes to logs only, not status.
-				secretRetryIn = r.secretRetryDelay(instance, now.Time)
-				logArgs := []any{"generic resource Id", instance.Status.Id, "retryIn", secretRetryIn.String()}
+				logArgs := []any{"generic resource Id", instance.Status.Id}
+				if errors.Is(err, resolver.ErrUnresolved) {
+					secretRetryIn = r.secretRetryDelay(instance, now.Time)
+					logArgs = append(logArgs, "retryIn", secretRetryIn.Round(time.Second).String())
+				}
 				if cause := resolver.Cause(err); cause != nil {
 					logArgs = append(logArgs, "cause", cause.Error())
 				}
