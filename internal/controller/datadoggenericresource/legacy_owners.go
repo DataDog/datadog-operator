@@ -167,7 +167,7 @@ func (x *legacyOwnerIndex) owner(ctx context.Context, resourceType v1alpha1.Supp
 	}
 	if !obj.GetDeletionTimestamp().IsZero() {
 		// Its finalizer may still delete the object.
-		return fmt.Sprintf("%s %s manages it and is being deleted. Annotate it with %s=%s so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
+		return fmt.Sprintf("%s %s manages it and is being deleted. Annotate it with %s=%s to prevent its finalizer from deleting the object if it hasn't already; the adoption goes ahead once it is gone", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 	}
 	return fmt.Sprintf("%s %s manages it. Annotate it with %s=%s and delete it so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 }
