@@ -1577,6 +1577,8 @@ func TestDaemonStartPublishesManagedInstallationStateAtomically(t *testing.T) {
 		operationID  string
 		desiredState managedAgentInstallationDesiredState
 		taskState    pbgo.TaskState
+		ddaConfigID  string
+		withoutDDA   bool
 		wantStable   string
 	}{
 		{
@@ -1584,19 +1586,37 @@ func TestDaemonStartPublishesManagedInstallationStateAtomically(t *testing.T) {
 			operationID:  testAddonInstallOperationID,
 			desiredState: managedAgentInstallationDesiredStateInstalled,
 			taskState:    pbgo.TaskState_DONE,
+			ddaConfigID:  testAddonInstallOperationID,
 			wantStable:   testAddonInstallOperationID,
+		},
+		{
+			name:         "completed install after promotion",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_DONE,
+			ddaConfigID:  "promoted-config",
+			wantStable:   "promoted-config",
+		},
+		{
+			name:         "completed install with authoritative empty config",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_DONE,
+			withoutDDA:   true,
 		},
 		{
 			name:         "completed uninstall",
 			operationID:  testAddonUninstallOperationID,
 			desiredState: managedAgentInstallationDesiredStateAbsent,
 			taskState:    pbgo.TaskState_DONE,
+			ddaConfigID:  testAddonInstallOperationID,
 		},
 		{
 			name:         "terminal error",
 			operationID:  testAddonInstallOperationID,
 			desiredState: managedAgentInstallationDesiredStateInstalled,
 			taskState:    pbgo.TaskState_ERROR,
+			ddaConfigID:  testAddonInstallOperationID,
 			wantStable:   testAddonInstallOperationID,
 		},
 		{
@@ -1604,17 +1624,21 @@ func TestDaemonStartPublishesManagedInstallationStateAtomically(t *testing.T) {
 			operationID:  testAddonInstallOperationID,
 			desiredState: managedAgentInstallationDesiredStateInstalled,
 			taskState:    pbgo.TaskState_INVALID_STATE,
+			ddaConfigID:  testAddonInstallOperationID,
 			wantStable:   testAddonInstallOperationID,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+			var objects []client.Object
+			if !test.withoutDDA {
+				objects = append(objects, testFleetManagedDatadogAgent(t, "", test.ddaConfigID))
+			}
 			initial := &pbgo.PackageState{
 				Package:             packageDatadogOperator,
 				StableConfigVersion: remoteconfig.InstallerStateUnknownConfigVersion,
 				ProcessStates:       map[string]string{"agent": "running"},
 			}
-			daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{initial}, dda)
+			daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{initial}, objects...)
 			raw := testManagedAgentInstallationIntent(t, test.operationID, test.desiredState)
 			putManagedAgentInstallationIntentConfigMap(t, kubeClient, raw)
 			command := testManagedAgentInstallationCommand(t, test.operationID, test.desiredState)

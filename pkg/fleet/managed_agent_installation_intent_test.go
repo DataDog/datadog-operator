@@ -1096,7 +1096,7 @@ func TestReadManagedAgentInstallationStateRejectsForeignOwnership(t *testing.T) 
 	require.ErrorContains(t, err, "managed Agent installation state ownership")
 }
 
-func TestRehydrateManagedAgentInstallationDoneStateRestoresTaskAndConfigAtomically(t *testing.T) {
+func TestRehydrateManagedAgentInstallationDoneStateFallsBackToHistoricalConfigAtomically(t *testing.T) {
 	original := &pbgo.PackageState{
 		Package:             packageDatadogOperator,
 		StableConfigVersion: "previous-config",
@@ -1122,8 +1122,17 @@ func TestRehydrateManagedAgentInstallationDoneStateRestoresTaskAndConfigAtomical
 		AcknowledgedOperationID: testAddonInstallOperationID,
 		TaskState:               pbgo.TaskState_DONE,
 	}))
+	d.apiReader = &managedAgentInstallationFaultClient{
+		Client: kubeClient,
+		listError: func(list client.ObjectList) error {
+			if _, ok := list.(*v2alpha1.DatadogAgentList); ok {
+				return errors.New("DatadogAgent list unavailable")
+			}
+			return nil
+		},
+	}
 
-	require.NoError(t, d.rehydrateManagedAgentInstallationState(context.Background()))
+	require.ErrorContains(t, d.rehydrateManagedAgentInstallationState(context.Background()), "DatadogAgent list unavailable")
 
 	require.True(t, d.managedAgentInstallationTaskReserved)
 	require.Len(t, rcClient.stateHistory, 1, "rehydration must publish coupled config and task evidence once")

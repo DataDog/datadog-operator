@@ -340,8 +340,10 @@ func (d *Daemon) publishManagedAgentInstallationInstallerState(rehydration *inst
 		if state.TaskState == pbgo.TaskState_DONE {
 			switch state.DesiredState {
 			case managedAgentInstallationDesiredStateInstalled:
-				pkg.StableConfigVersion = state.OperationID
-				pkg.ExperimentConfigVersion = ""
+				if rehydration == nil {
+					pkg.StableConfigVersion = state.OperationID
+					pkg.ExperimentConfigVersion = ""
+				}
 			case managedAgentInstallationDesiredStateAbsent:
 				pkg.StableConfigVersion = ""
 				pkg.ExperimentConfigVersion = ""
