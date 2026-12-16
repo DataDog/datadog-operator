@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
@@ -43,8 +45,6 @@ const (
 	ddGenericResourceForceSyncPeriodEnvVar = "DD_GENERIC_RESOURCE_FORCE_SYNC_PERIOD"
 )
 
-const secretErrReason = "ResolvingSecretReferences"
-
 var (
 	errCreateSkipped = errors.New("resource changed before create")
 	errPreCreateRead = errors.New("checking DatadogGenericResource before create")
@@ -63,6 +63,17 @@ type Reconciler struct {
 	log                  logr.Logger
 	recorder             record.EventRecorder
 	secretResolver       SecretResolver
+
+	// secretFailures holds resources whose last secret resolution failed, for
+	// the retry backoff. It's in memory, so a restart starts the backoff over.
+	secretFailuresMu sync.Mutex
+	secretFailures   map[types.UID]secretFailure
+}
+
+// secretFailure is when a spec generation started failing secret resolution.
+type secretFailure struct {
+	generation int64
+	since      time.Time
 }
 
 type ReconcilerOptions struct {
@@ -96,6 +107,7 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 		log:                  log,
 		recorder:             recorder,
 		secretResolver:       options.SecretResolver,
+		secretFailures:       map[types.UID]secretFailure{},
 	}
 }
 
@@ -154,6 +166,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 
 	handler := r.getHandler(instance.Spec.Type)
 
+	if !instance.DeletionTimestamp.IsZero() {
+		r.forgetSecretFailure(instance.UID)
+	}
 	final := finalizer.NewFinalizer(logger, r.client, r.deleteResource(logger, auth, handler), r.requeuePeriod, defaultErrRequeuePeriod)
 	if result, err = final.HandleFinalizer(ctx, instance, instance.Status.Id, datadogGenericResourceFinalizer); ctrutils.ShouldReturn(result, err) {
 		return result, err
@@ -172,7 +187,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 
 	if err != nil {
 		logger.Error(err, "error generating hash")
-		updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusUpdateError, "GeneratingGenericResourceSpecHash", err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusUpdateError, "GeneratingGenericResourceSpecHash", err)
 		return r.updateStatusIfNeeded(ctx, instance, status, result)
 	}
 
@@ -212,7 +227,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 					err = hideDecodeErrorBody(err)
 				}
 				logger.Error(err, "error getting custom resource", "custom resource Id", instance.Status.Id, "resource type", instance.Spec.Type)
-				updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusGetError, "GettingCustomResource", err)
+				updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, "GettingCustomResource", err)
 				if notFound {
 					if instance.Spec.ID != "" {
 						// Never replace an adopted resource: the user decides
@@ -233,6 +248,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 				condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
 				status.SyncStatus = v1alpha1.DatadogSyncStatusOK
 				status.LastForceSyncTime = &now
+				r.forgetSecretFailure(instance.UID)
 			} else {
 				shouldUpdate = true
 			}
@@ -264,6 +280,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 
 	adopted := false
 	if shouldAdopt || shouldCreate || shouldUpdate {
+		var secretRetryIn time.Duration
 
 		if shouldAdopt {
 			err = r.adopt(ctx, auth, handler, instance, status, now)
@@ -278,7 +295,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 			sent, err = r.resolveSecrets(instance)
 			if err != nil {
 				// The cause may include backend output, so it goes to logs only, not status.
-				logArgs := []any{"generic resource Id", instance.Status.Id}
+				secretRetryIn = r.secretRetryDelay(instance, now.Time)
+				logArgs := []any{"generic resource Id", instance.Status.Id, "retryIn", secretRetryIn.String()}
 				if cause := resolver.Cause(err); cause != nil {
 					logArgs = append(logArgs, "cause", cause.Error())
 				}
@@ -287,11 +305,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 				if shouldCreate {
 					syncStatus = v1alpha1.DatadogSyncStatusCreateError
 				}
-				setSecretErrStatus(status, now, instance.Generation, syncStatus, err)
-			} else if shouldCreate {
-				err = r.create(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
+				updateErrStatus(status, now, syncStatus, "ResolvingSecretReferences", err)
 			} else {
-				err = r.update(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
+				r.forgetSecretFailure(instance.UID)
+				if shouldCreate {
+					err = r.create(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
+				} else {
+					err = r.update(ctx, auth, handler, instance, sent, status, now, instanceSpecHash)
+				}
 			}
 		}
 
@@ -309,7 +330,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 			if retryAfter, ok := errors.AsType[*retryAfterError](err); ok {
 				result.RequeueAfter = retryAfter.after
 			} else if errors.Is(err, resolver.ErrUnresolved) {
-				result.RequeueAfter = r.secretRetryDelay(status, now)
+				result.RequeueAfter = secretRetryIn
 			} else if ctrutils.IsPermanentAPIError(err) {
 				result.RequeueAfter = r.forceSyncPeriod
 			} else {
@@ -364,6 +385,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, instance *v1alpha1.DatadogGe
 // triggers a reconcile, so there is no need to requeue.
 func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *v1alpha1.DatadogGenericResource, now metav1.Time) (ctrl.Result, error) {
 	logger := ctrl.LoggerFrom(ctx)
+	// Leaving the orphan policy later starts the backoff over.
+	r.forgetSecretFailure(instance.UID)
 	final := finalizer.NewOrphanFinalizer(logger, r.client, r.requeuePeriod, defaultErrRequeuePeriod, r.recorder, nil)
 	if result, err := final.HandleFinalizer(ctx, instance, instance.Status.Id, datadogGenericResourceFinalizer); ctrutils.ShouldReturn(result, err) {
 		return result, err
@@ -420,7 +443,7 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 	err = hideSecrets(err, sent.secretValues)
 	if err != nil {
 		logger.Error(err, "error updating generic resource", "generic resource Id", instance.Status.Id)
-		updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusUpdateError, "UpdatingGenericResource", err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusUpdateError, "UpdatingGenericResource", err)
 		return err
 	}
 
@@ -461,7 +484,7 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 	err = hideSecrets(err, sent.secretValues)
 	if err != nil {
 		logger.Error(err, "error creating resource", "type", instance.Spec.Type)
-		updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusCreateError, "CreatingCustomResource", err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusCreateError, "CreatingCustomResource", err)
 		return err
 	}
 	createdTime := result.CreatedTime
@@ -490,39 +513,32 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 	return nil
 }
 
-// updateErrStatus records the generation on the Error condition, so
-// setSecretErrStatus can tell a spec change from another error in between.
-func updateErrStatus(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, generation int64, syncStatus v1alpha1.DatadogSyncStatus, reason string, err error) {
-	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
-		Type:               string(condition.DatadogConditionTypeError),
-		Status:             metav1.ConditionTrue,
-		ObservedGeneration: generation,
-		LastTransitionTime: now,
-		Reason:             reason,
-		Message:            err.Error(),
-	})
+func updateErrStatus(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, syncStatus v1alpha1.DatadogSyncStatus, reason string, err error) {
+	condition.UpdateFailureStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeError, reason, err)
 	status.SyncStatus = syncStatus
 }
 
-// setSecretErrStatus reports a secret resolution failure. The Error condition
-// keeps its LastTransitionTime while it stays True, which secretRetryDelay uses
-// as the start of the failure.
-func setSecretErrStatus(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time, generation int64, syncStatus v1alpha1.DatadogSyncStatus, err error) {
-	if c := meta.FindStatusCondition(status.Conditions, string(condition.DatadogConditionTypeError)); c != nil && c.ObservedGeneration != generation {
-		// A spec change restarts the backoff, so this also resets LastTransitionTime.
-		condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeError)
+// secretRetryDelay records a secret resolution failure and returns the delay
+// before the next attempt. It waits as long as the current spec generation has
+// been failing, so the delay roughly doubles from the requeue period up to
+// maxSecretRetryPeriod. A spec change starts over.
+func (r *Reconciler) secretRetryDelay(instance *v1alpha1.DatadogGenericResource, now time.Time) time.Duration {
+	r.secretFailuresMu.Lock()
+	defer r.secretFailuresMu.Unlock()
+	f, ok := r.secretFailures[instance.UID]
+	if !ok || f.generation != instance.Generation {
+		f = secretFailure{generation: instance.Generation, since: now}
+		r.secretFailures[instance.UID] = f
 	}
-	updateErrStatus(status, now, generation, syncStatus, secretErrReason, err)
+	return max(r.requeuePeriod, min(now.Sub(f.since), maxSecretRetryPeriod))
 }
 
-// secretRetryDelay waits as long as the resource has been failing, so the delay
-// roughly doubles from the requeue period up to maxSecretRetryPeriod.
-func (r *Reconciler) secretRetryDelay(status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time) time.Duration {
-	var failing time.Duration
-	if c := meta.FindStatusCondition(status.Conditions, string(condition.DatadogConditionTypeError)); c != nil {
-		failing = now.Sub(c.LastTransitionTime.Time)
-	}
-	return max(r.requeuePeriod, min(failing, maxSecretRetryPeriod))
+// forgetSecretFailure resets the backoff once secrets resolve, the remote
+// resource needs no update, or the resource is deleted or orphaned.
+func (r *Reconciler) forgetSecretFailure(uid types.UID) {
+	r.secretFailuresMu.Lock()
+	defer r.secretFailuresMu.Unlock()
+	delete(r.secretFailures, uid)
 }
 
 // untilForceSync returns the delay to the next force sync. An overdue force

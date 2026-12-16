@@ -19,7 +19,6 @@ import (
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
@@ -461,44 +460,48 @@ func TestSecretsForceSyncWithinCacheTTL(t *testing.T) {
 	assert.Equal(t, 1, backend.runs)
 }
 
+// failingFor moves the start of every tracked secret failure back by d.
+func (e *secretsTestEnv) failingFor(d time.Duration) {
+	e.r.secretFailuresMu.Lock()
+	defer e.r.secretFailuresMu.Unlock()
+	for uid, f := range e.r.secretFailures {
+		f.since = time.Now().Add(-d)
+		e.r.secretFailures[uid] = f
+	}
+}
+
+func (e *secretsTestEnv) trackedFailures() int {
+	e.r.secretFailuresMu.Lock()
+	defer e.r.secretFailuresMu.Unlock()
+	return len(e.r.secretFailures)
+}
+
 func TestSecretsResolutionFailureBacksOff(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
 	env.resolver.err = errUnresolved
 	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter, "the first retry uses the requeue period")
+	assert.Contains(t, env.logs.String(), `"retryIn":"1m0s"`, "the log says when the next attempt is")
 
-	// failingFor moves the start of the failure back by d.
-	failingFor := func(d time.Duration) {
-		obj := env.get(t)
-		c := meta.FindStatusCondition(obj.Status.Conditions, "Error")
-		require.NotNil(t, c)
-		c.LastTransitionTime = metav1.NewTime(time.Now().Add(-d))
-		require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
-	}
-
-	failingFor(4 * time.Minute)
+	env.failingFor(4 * time.Minute)
 	assert.InDelta(t, 4*time.Minute, env.reconcile(t).RequeueAfter, float64(2*time.Second), "the delay grows with the failure")
 	assert.Contains(t, errorMessage(env.get(t)), unresolvedMsg, "each attempt still reports the failure")
 
-	failingFor(2 * time.Hour)
+	env.failingFor(2 * time.Hour)
 	assert.Equal(t, maxSecretRetryPeriod, env.reconcile(t).RequeueAfter, "the delay is capped")
 
-	// A spec change restarts the backoff. The fake client doesn't bump the generation.
+	// A spec change starts over. The fake client doesn't bump the generation.
 	obj := env.get(t)
 	obj.Spec.JsonSpec = `{"other": "` + secretRef + `"}`
 	obj.Generation++
 	require.NoError(t, env.r.client.Update(env.ctx, obj))
 	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 
-	// A success clears the failure, so the next one starts over.
-	failingFor(2 * time.Hour)
+	// A success forgets the failure.
+	env.failingFor(2 * time.Hour)
 	env.resolver.err = nil
 	env.reconcile(t)
+	assert.Zero(t, env.trackedFailures())
 	assert.Empty(t, errorMessage(env.get(t)))
-	env.resolver.err = errUnresolved
-	obj = env.get(t)
-	obj.Spec.JsonSpec = specWithRef
-	require.NoError(t, env.r.client.Update(env.ctx, obj))
-	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 }
 
 func TestSecretsResolutionFailureBacksOffAfterNotFound(t *testing.T) {
@@ -514,12 +517,32 @@ func TestSecretsResolutionFailureBacksOffAfterNotFound(t *testing.T) {
 	env.resolver.err = errUnresolved
 	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 
-	obj = env.get(t)
-	c := meta.FindStatusCondition(obj.Status.Conditions, "Error")
-	require.NotNil(t, c)
-	c.LastTransitionTime = metav1.NewTime(time.Now().Add(-4 * time.Minute))
-	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
-
+	env.failingFor(4 * time.Minute)
 	assert.InDelta(t, 4*time.Minute, env.reconcile(t).RequeueAfter, float64(2*time.Second), "the 404 in between must not restart the backoff")
-	assert.Zero(t, mockCreateCalls-1, "nothing is recreated while the secret can't be resolved")
+	assert.Equal(t, 1, mockCreateCalls, "nothing is recreated while the secret can't be resolved")
+}
+
+func TestSecretsFailureForgottenOnDeleteAndOrphan(t *testing.T) {
+	t.Run("delete", func(t *testing.T) {
+		env := newSecretsTestEnv(t, specWithRef)
+		env.resolver.err = errUnresolved
+		env.reconcile(t)
+		require.Equal(t, 1, env.trackedFailures())
+
+		require.NoError(t, env.r.client.Delete(env.ctx, env.get(t)))
+		env.reconcile(t)
+		assert.Zero(t, env.trackedFailures())
+	})
+	t.Run("orphan", func(t *testing.T) {
+		env := newSecretsTestEnv(t, specWithRef)
+		env.resolver.err = errUnresolved
+		env.reconcile(t)
+		require.Equal(t, 1, env.trackedFailures())
+
+		obj := env.get(t)
+		obj.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		require.NoError(t, env.r.client.Update(env.ctx, obj))
+		env.reconcile(t)
+		assert.Zero(t, env.trackedFailures())
+	})
 }

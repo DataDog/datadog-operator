@@ -130,12 +130,12 @@ func specHash(spec *v1alpha1.DatadogGenericResourceSpec) (string, error) {
 func checkSpecID(instance *v1alpha1.DatadogGenericResource, status *v1alpha1.DatadogGenericResourceStatus, now metav1.Time) bool {
 	if instance.Spec.ID != "" {
 		if reason, err := validateSpecID(instance.Spec.Type, instance.Spec.ID); err != nil {
-			updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusValidateError, reason, err)
+			updateErrStatus(status, now, v1alpha1.DatadogSyncStatusValidateError, reason, err)
 			return false
 		}
 		if instance.Status.Id != "" && instance.Status.Id != instance.Spec.ID {
 			err := fmt.Errorf("spec.id %q doesn't match the managed resource %q: spec.id can't be changed once the resource is managed; revert it, or delete and recreate the DatadogGenericResource", instance.Spec.ID, instance.Status.Id)
-			updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusValidateError, reasonIDMismatch, err)
+			updateErrStatus(status, now, v1alpha1.DatadogSyncStatusValidateError, reasonIDMismatch, err)
 			return false
 		}
 	}
@@ -197,11 +197,11 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 	}
 
 	if owner, err := r.conflictingOwner(ctx, instance); err != nil {
-		updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionGetError, err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionGetError, err)
 		return err
 	} else if owner != "" {
 		err := fmt.Errorf("can't adopt %s %s: %s", instance.Spec.Type, id, owner)
-		updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionConflict, err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionConflict, err)
 		return &retryAfterError{err: err, after: r.forceSyncPeriod}
 	}
 
@@ -225,7 +225,7 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 			reason = reasonAdoptionForbidden
 		}
 		logger.Error(err, "error getting the resource to adopt", "id", id, "type", instance.Spec.Type)
-		updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusGetError, reason, err)
+		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reason, err)
 		return err
 	}
 
@@ -297,7 +297,7 @@ func setAdoptedResourceNotFound(status *v1alpha1.DatadogGenericResourceStatus, n
 	status.RemoteDefinitionHash = ""
 	status.Etag = ""
 	err = fmt.Errorf("%s %s no longer exists in Datadog and is not recreated while spec.id is set; restore it, or remove spec.id to let the Operator create a new one: %w", instance.Spec.Type, instance.Spec.ID, err)
-	updateErrStatus(status, now, instance.Generation, v1alpha1.DatadogSyncStatusGetError, reasonAdoptedResourceNotFound, err)
+	updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptedResourceNotFound, err)
 }
 
 // apiStatusCode returns the HTTP status code of a Datadog API error, or 0.
