@@ -2082,6 +2082,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP
@@ -4824,6 +4828,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP
@@ -7916,6 +7924,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP
@@ -10781,6 +10793,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP
@@ -13541,6 +13557,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP
@@ -16694,6 +16714,10 @@ spec:
                           service:
                             properties:
                               trafficDistribution:
+                                enum:
+                                  - PreferClose
+                                  - PreferSameZone
+                                  - PreferSameNode
                                 type: string
                               type:
                                 default: ClusterIP
@@ -19585,6 +19609,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP
@@ -22679,6 +22707,10 @@ spec:
                         service:
                           properties:
                             trafficDistribution:
+                              enum:
+                                - PreferClose
+                                - PreferSameZone
+                                - PreferSameNode
                               type: string
                             type:
                               default: ClusterIP

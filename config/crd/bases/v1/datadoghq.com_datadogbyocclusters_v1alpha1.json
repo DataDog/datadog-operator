@@ -3287,6 +3287,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {
@@ -7634,6 +7639,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {
@@ -12562,6 +12572,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {
@@ -17113,6 +17128,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {
@@ -21489,6 +21509,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {
@@ -26505,6 +26530,11 @@
                     "additionalProperties": false,
                     "properties": {
                       "trafficDistribution": {
+                        "enum": [
+                          "PreferClose",
+                          "PreferSameZone",
+                          "PreferSameNode"
+                        ],
                         "type": "string"
                       },
                       "type": {
@@ -31096,6 +31126,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {
@@ -36027,6 +36062,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
                       "type": "string"
                     },
                     "type": {

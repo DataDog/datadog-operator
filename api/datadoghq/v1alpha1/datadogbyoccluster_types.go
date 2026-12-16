@@ -469,6 +469,7 @@ type DatadogBYOCClusterServiceSpec struct {
 
 	// TrafficDistribution sets the trafficDistribution of the Service, for example PreferSameZone, or PreferClose
 	// before Kubernetes 1.34. Only set it when the clients are spread across zones like the component Pods.
+	// +kubebuilder:validation:Enum=PreferClose;PreferSameZone;PreferSameNode
 	// +optional
 	TrafficDistribution *string `json:"trafficDistribution,omitempty"`
 }
