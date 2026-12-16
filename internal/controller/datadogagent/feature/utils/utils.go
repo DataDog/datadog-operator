@@ -159,58 +159,52 @@ func AgentSupportsADPDogstatsdDelegation(ddaSpec *v2alpha1.DatadogAgentSpec) boo
 	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), ADPDogstatsdDelegationMinVersion, nil)
 }
 
-// DataPlaneDecision is the outcome of ResolveDataPlane, with the steps that led to it.
-type DataPlaneDecision struct {
-	// Allowed is true if the Data Plane may run: it is explicitly enabled, or the Operator-level default applies to
-	// the selected Agent version.
-	Allowed bool
-	// Required is true if something needs the Data Plane regardless of its pipelines: an explicit enable, or a
-	// feature that depends on it.
-	Required bool
-	// Enabled is the final answer.
-	Enabled bool
-	// Reason explains Enabled, for logs and tests.
-	Reason string
-}
-
 // IsDataPlaneEnabled returns true if the Data Plane is enabled. See ResolveDataPlane.
 func IsDataPlaneEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) bool {
-	return ResolveDataPlane(dda, ddaSpec, defaultEnabled).Enabled
+	enabled, _ := ResolveDataPlane(dda, ddaSpec, defaultEnabled)
+	return enabled
 }
 
-// ResolveDataPlane decides whether the Data Plane is enabled.
+// ResolveDataPlane decides whether the Data Plane is enabled, and returns the reason for logs and tests.
 //
-// An explicit setting wins: the CRD (`spec.features.dataPlane.enabled`) takes precedence over the legacy annotation.
-// Otherwise the Operator-level default applies to Agent versions that support it, and the Data Plane is enabled if a
-// feature requires it or if it has at least one active pipeline. Without one, the Data Plane would exit on startup and
-// restart repeatedly.
-func ResolveDataPlane(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) DataPlaneDecision {
+// The decision has three steps:
+//  1. An explicit setting wins: the CRD (`spec.features.dataPlane.enabled`) takes precedence over the legacy
+//     annotation.
+//  2. Otherwise the Data Plane is only allowed through the Operator-level default, for Agent versions that support it.
+//  3. When allowed, it is enabled if a feature requires it (see dataPlaneRequired) or if it has at least one active
+//     pipeline (see dataPlaneHasActivePipeline). Without one, the Data Plane would exit on startup and restart
+//     repeatedly.
+func ResolveDataPlane(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) (bool, string) {
+	// Step 1: explicit settings.
 	if ddaSpec.Features != nil && ddaSpec.Features.DataPlane != nil && ddaSpec.Features.DataPlane.Enabled != nil {
 		if *ddaSpec.Features.DataPlane.Enabled {
-			return DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: "enabled by spec.features.dataPlane.enabled"}
+			return true, "enabled by spec.features.dataPlane.enabled"
 		}
-		return DataPlaneDecision{Reason: "disabled by spec.features.dataPlane.enabled"}
+		return false, "disabled by spec.features.dataPlane.enabled"
 	}
 	if HasFeatureDisableAnnotation(dda, EnableADPAnnotation) {
-		return DataPlaneDecision{Reason: "disabled by the " + EnableADPAnnotation + " annotation"}
+		return false, "disabled by the " + EnableADPAnnotation + " annotation"
 	}
 	if HasFeatureEnableAnnotation(dda, EnableADPAnnotation) {
-		return DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: "enabled by the " + EnableADPAnnotation + " annotation"}
+		return true, "enabled by the " + EnableADPAnnotation + " annotation"
 	}
 
+	// Step 2: the Operator-level default must apply.
 	if !defaultEnabled {
-		return DataPlaneDecision{Reason: "the Operator-level default is disabled"}
+		return false, "the Operator-level default is disabled"
 	}
 	if !AgentSupportsDefaultDataPlane(ddaSpec) {
-		return DataPlaneDecision{Reason: "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later"}
+		return false, "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later"
 	}
+
+	// Step 3: something must need the Data Plane.
 	if reason, required := dataPlaneRequired(dda); required {
-		return DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: reason}
+		return true, reason
 	}
 	if !dataPlaneHasActivePipeline(dda, ddaSpec) {
-		return DataPlaneDecision{Allowed: true, Reason: "no active pipeline"}
+		return false, "no active pipeline"
 	}
-	return DataPlaneDecision{Allowed: true, Enabled: true, Reason: "Operator-level default with an active pipeline"}
+	return true, "Operator-level default with an active pipeline"
 }
 
 // dataPlaneRequired reports whether a feature depends on the Data Plane, and which one.

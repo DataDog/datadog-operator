@@ -230,7 +230,8 @@ func TestResolveDataPlane(t *testing.T) {
 		annotations    map[string]string
 		spec           *v2alpha1.DatadogAgentSpec
 		defaultEnabled bool
-		want           DataPlaneDecision
+		wantEnabled    bool
+		wantReason     string
 	}{
 		{
 			name: "explicit enable is required even without an active pipeline",
@@ -239,49 +240,52 @@ func TestResolveDataPlane(t *testing.T) {
 				spec.Features.DataPlane.Enabled = ptr.To(true)
 				return spec
 			}(),
-			want: DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: "enabled by spec.features.dataPlane.enabled"},
+			wantEnabled: true,
+			wantReason:  "enabled by spec.features.dataPlane.enabled",
 		},
 		{
 			name:           "explicit disable wins over the default",
 			spec:           &v2alpha1.DatadogAgentSpec{Features: &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: ptr.To(false)}}},
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Reason: "disabled by spec.features.dataPlane.enabled"},
+			wantReason:     "disabled by spec.features.dataPlane.enabled",
 		},
 		{
-			name: "default disabled",
-			spec: &v2alpha1.DatadogAgentSpec{},
-			want: DataPlaneDecision{Reason: "the Operator-level default is disabled"},
+			name:       "default disabled",
+			spec:       &v2alpha1.DatadogAgentSpec{},
+			wantReason: "the Operator-level default is disabled",
 		},
 		{
 			name:           "default with an unsupported Agent version",
 			spec:           newDatadogAgentSpecWithNodeAgentVersion("7.83.0"),
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Reason: "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later"},
+			wantReason:     "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later",
 		},
 		{
 			name:           "default with the DogStatsD pipeline",
 			spec:           &v2alpha1.DatadogAgentSpec{},
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Allowed: true, Enabled: true, Reason: "Operator-level default with an active pipeline"},
+			wantEnabled:    true,
+			wantReason:     "Operator-level default with an active pipeline",
 		},
 		{
 			name:           "default with DogStatsD disabled in the Core Agent has no active pipeline",
 			spec:           withNodeAgentEnv(useDogstatsd("false")),
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Allowed: true, Reason: "no active pipeline"},
+			wantReason:     "no active pipeline",
 		},
 		{
 			name:           "default with the Data Plane DogStatsD pipeline disabled has no active pipeline",
 			spec:           withDataPlaneDogstatsd(false),
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Allowed: true, Reason: "no active pipeline"},
+			wantReason:     "no active pipeline",
 		},
 		{
 			name:           "default is required by the check runner with DogStatsD disabled",
 			annotations:    checkRunner,
 			spec:           withNodeAgentEnv(useDogstatsd("false")),
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Allowed: true, Required: true, Enabled: true, Reason: "required by the check runner (" + EnableCheckRunnerAnnotation + ")"},
+			wantEnabled:    true,
+			wantReason:     "required by the check runner (" + EnableCheckRunnerAnnotation + ")",
 		},
 		{
 			name:        "check runner doesn't override an unsupported Agent version",
@@ -292,19 +296,21 @@ func TestResolveDataPlane(t *testing.T) {
 				return spec
 			}(),
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Reason: "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later"},
+			wantReason:     "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later",
 		},
 		{
 			name:           "legacy disable annotation wins over the check runner",
 			annotations:    map[string]string{EnableCheckRunnerAnnotation: "true", EnableADPAnnotation: "false"},
 			spec:           &v2alpha1.DatadogAgentSpec{},
 			defaultEnabled: true,
-			want:           DataPlaneDecision{Reason: "disabled by the " + EnableADPAnnotation + " annotation"},
+			wantReason:     "disabled by the " + EnableADPAnnotation + " annotation",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Annotations: tt.annotations}}
-			assert.Equal(t, tt.want, ResolveDataPlane(dda, tt.spec, tt.defaultEnabled))
+			enabled, reason := ResolveDataPlane(dda, tt.spec, tt.defaultEnabled)
+			assert.Equal(t, tt.wantEnabled, enabled)
+			assert.Equal(t, tt.wantReason, reason)
 		})
 	}
 }
