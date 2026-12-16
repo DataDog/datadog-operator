@@ -299,7 +299,7 @@ spec:
 : ExternalMetricsServer configuration. See [link](https://github.com/DataDog/datadog-operator/blob/main/docs/configuration.v2alpha1.md) for more information.
 
 `features.gpu.driverEvents.enabled`
-: Enables the collection of GPU driver events from the kernel log. System Probe reads them from the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Applies to NVIDIA GPUs only. Ignored on GKE Autopilot. Default: false
+: Enables the collection of GPU driver events from the kernel log. System Probe reads them from the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on GKE Autopilot. Default: false
 
 `features.gpu.enabled`
 : Enables GPU monitoring core check. Default: false

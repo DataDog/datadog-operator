@@ -1204,8 +1204,8 @@ func Test_GPUMonitoringFeature_AMDPrivilegedSkipsNVIDIASystemProbe(t *testing.T)
 	}
 }
 
-// Test_GPUMonitoringFeature_DriverEventsSupport checks that driver events are only enabled for
-// NVIDIA GPUs with privileged mode, and never on GKE Autopilot, matching the Helm chart.
+// Test_GPUMonitoringFeature_DriverEventsSupport checks that driver events are only enabled with
+// privileged mode, for any vendor, and never on GKE Autopilot.
 func Test_GPUMonitoringFeature_DriverEventsSupport(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -1216,7 +1216,7 @@ func Test_GPUMonitoringFeature_DriverEventsSupport(t *testing.T) {
 	}{
 		{name: "nvidia privileged", vendor: v2alpha1.GPUVendorNVIDIA, privileged: true, want: true},
 		{name: "nvidia not privileged", vendor: v2alpha1.GPUVendorNVIDIA},
-		{name: "amd privileged", vendor: v2alpha1.GPUVendorAMD, privileged: true},
+		{name: "amd privileged", vendor: v2alpha1.GPUVendorAMD, privileged: true, want: true},
 		{name: "nvidia privileged on GKE Autopilot", vendor: v2alpha1.GPUVendorNVIDIA, privileged: true, autopilot: true},
 	}
 	for _, tt := range tests {

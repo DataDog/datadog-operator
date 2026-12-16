@@ -1943,10 +1943,10 @@
               "properties": {
                 "driverEvents": {
                   "additionalProperties": false,
-                  "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Applies to NVIDIA GPUs only. Ignored on GKE Autopilot.",
+                  "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.",
                   "properties": {
                     "enabled": {
-                      "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Applies to NVIDIA GPUs only.\nIgnored on GKE Autopilot.\nDefault: false",
+                      "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on\nGKE Autopilot.\nDefault: false",
                       "type": "boolean"
                     }
                   },
@@ -11008,10 +11008,10 @@
                   "properties": {
                     "driverEvents": {
                       "additionalProperties": false,
-                      "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Applies to NVIDIA GPUs only. Ignored on GKE Autopilot.",
+                      "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.",
                       "properties": {
                         "enabled": {
-                          "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Applies to NVIDIA GPUs only.\nIgnored on GKE Autopilot.\nDefault: false",
+                          "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on\nGKE Autopilot.\nDefault: false",
                           "type": "boolean"
                         }
                       },

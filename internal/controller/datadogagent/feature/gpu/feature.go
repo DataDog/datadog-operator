@@ -154,8 +154,8 @@ func (f *gpuFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 }
 
 // driverEventsSupported reports whether GPU driver events can be enabled. They are read by System Probe,
-// so they need privilegedMode. They are NVIDIA-only (XIDs, NVLink faults), and GKE Autopilot's
-// WorkloadAllowlist allows neither the SYSLOG capability nor the /dev/kmsg hostPath.
+// so they need privilegedMode. GKE Autopilot's WorkloadAllowlist allows neither the SYSLOG
+// capability nor the /dev/kmsg hostPath.
 func (f *gpuFeature) driverEventsSupported(dda metav1.Object, gpu *v2alpha1.GPUFeatureConfig) bool {
 	if gpu.DriverEvents == nil || !apiutils.BoolValue(gpu.DriverEvents.Enabled) {
 		return false
@@ -165,8 +165,6 @@ func (f *gpuFeature) driverEventsSupported(dda metav1.Object, gpu *v2alpha1.GPUF
 		f.logger.Info("Warning: features.gpu.driverEvents.enabled requires features.gpu.privilegedMode, as the events are read by System Probe; not enabling GPU driver events")
 	case experimental.IsAutopilotEnabled(dda):
 		f.logger.Info("Warning: features.gpu.driverEvents.enabled is not supported on GKE Autopilot; not enabling GPU driver events")
-	case !f.nvidiaNodes():
-		f.logger.Info(fmt.Sprintf("Warning: features.gpu.driverEvents.enabled is only supported for NVIDIA GPUs, not %s; not enabling GPU driver events", f.vendor))
 	default:
 		return true
 	}

@@ -1469,7 +1469,7 @@ func schema_datadog_operator_api_datadoghq_v2alpha1_GPUDriverEventsConfig(ref co
 				Properties: map[string]spec.Schema{
 					"enabled": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Applies to NVIDIA GPUs only. Ignored on GKE Autopilot. Default: false",
+							Description: "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on GKE Autopilot. Default: false",
 							Type:        []string{"boolean"},
 							Format:      "",
 						},
