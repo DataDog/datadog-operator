@@ -234,6 +234,12 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 
 	setDeprecatedConfigStatus(agentdeployment, newStatus, now)
 
+	// Clean up the conditions set by the removed operator metrics forwarder so
+	// objects upgraded from a release that still ran it don't keep advertising
+	// stale forwarding status (e.g. ActiveDatadogMetrics=True). No-op once gone.
+	condition.DeleteDatadogAgentStatusCondition(newStatus, common.LegacyMetricsForwarderActiveConditionType)
+	condition.DeleteDatadogAgentStatusCondition(newStatus, common.LegacyMetricsForwarderErrorConditionType)
+
 	if !IsEqualStatus(&agentdeployment.Status, newStatus) {
 		updateAgentDeployment := agentdeployment.DeepCopy()
 		updateAgentDeployment.Status = *newStatus

@@ -217,6 +217,12 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 		condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.DatadogAgentReconcileErrorConditionType, metav1.ConditionTrue, "DatadogAgent_reconcile_error", currentError.Error(), false)
 	}
 
+	// Clean up the conditions set by the removed operator metrics forwarder so
+	// objects upgraded from a release that still ran it don't keep advertising
+	// stale forwarding status (e.g. ActiveDatadogMetrics=True). No-op once gone.
+	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.LegacyMetricsForwarderActiveConditionType)
+	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.LegacyMetricsForwarderErrorConditionType)
+
 	if !IsEqualStatus(&agentdeployment.Status, newStatus) {
 		updateAgentDeployment := agentdeployment.DeepCopy()
 		updateAgentDeployment.Status = *newStatus
