@@ -1,0 +1,562 @@
+annotations:
+  agent.datadoghq.com/agentspechash: 08c1bbd772458b1cb62a2dc1e065f303
+labels:
+  agent.datadoghq.com/component: agent
+  agent.datadoghq.com/name: dda-foo
+  app.kubernetes.io/component: agent
+  app.kubernetes.io/instance: dda-foo-agent
+  app.kubernetes.io/managed-by: datadog-operator
+  app.kubernetes.io/name: datadog-agent-deployment
+  app.kubernetes.io/part-of: ns--1-dda--foo
+  app.kubernetes.io/version: ""
+spec:
+  selector:
+    matchLabels:
+      agent.datadoghq.com/component: agent
+      app.kubernetes.io/instance: dda-foo-agent
+  template:
+    metadata:
+      annotations:
+        container.apparmor.security.beta.kubernetes.io/system-probe: unconfined
+      labels:
+        agent.datadoghq.com/component: agent
+        agent.datadoghq.com/name: dda-foo
+        app.kubernetes.io/component: agent
+        app.kubernetes.io/instance: dda-foo-agent
+        app.kubernetes.io/managed-by: datadog-operator
+        app.kubernetes.io/name: datadog-agent-deployment
+        app.kubernetes.io/part-of: ns--1-dda--foo
+        app.kubernetes.io/version: ""
+    spec:
+      containers:
+      - command:
+        - agent
+        - run
+        env:
+        - name: DD_HEALTH_PORT
+          value: "5555"
+        - name: DD_CONTAINER_IMAGE_ENABLED
+          value: "true"
+        - name: KUBERNETES
+          value: "yes"
+        - name: DD_CLUSTER_AGENT_ENABLED
+          value: "true"
+        - name: DD_CLUSTER_AGENT_KUBERNETES_SERVICE_NAME
+          value: dda-foo-cluster-agent
+        - name: DD_KUBERNETES_USE_ENDPOINT_SLICES
+          value: "true"
+        - name: DD_CLUSTER_AGENT_TOKEN_NAME
+          value: dda-foo-token
+        - name: DD_AUTH_TOKEN_FILE_PATH
+          value: /etc/datadog-agent/auth/token
+        - name: DD_KUBERNETES_KUBELET_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: DD_REMOTE_AGENT_CONFIGSTREAM_CONSUMER_ENABLED
+          value: "false"
+        - name: DD_SITE
+          value: datadoghq.com
+        - name: DD_LOG_LEVEL
+          value: info
+        - name: DD_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: api-key
+              name: datadog-secret
+        - name: DD_CLUSTER_AGENT_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: dda-foo-token
+        - name: DD_LANGUAGE_DETECTION_REPORTING_ENABLED
+          value: "false"
+        - name: DD_EXTRA_CONFIG_PROVIDERS
+          value: clusterchecks endpointschecks
+        - name: DD_RUNTIME_SECURITY_CONFIG_ENABLED
+          value: "true"
+        - name: DD_RUNTIME_SECURITY_CONFIG_SOCKET
+          value: /var/run/sysprobe/runtime-security.sock
+        - name: DD_AGENT_IPC_USE_SOCKET
+          value: "true"
+        - name: DD_AGENT_IPC_CONFIG_REFRESH_INTERVAL
+          value: "60"
+        - name: DD_DOGSTATSD_NON_LOCAL_TRAFFIC
+          value: "true"
+        - name: DD_DOGSTATSD_SOCKET
+          value: /var/run/datadog/dsd.socket
+        - name: DD_IGNORE_AUTOCONF
+          value: kubernetes_state
+        - name: DD_PROCESS_CONFIG_RUN_IN_CORE_AGENT_ENABLED
+          value: "true"
+        - name: DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED
+          value: "true"
+        - name: DD_SYSTEM_PROBE_NETWORK_ENABLED
+          value: "true"
+        - name: DD_SYSTEM_PROBE_ENABLED
+          value: "true"
+        - name: DD_SYSPROBE_SOCKET
+          value: /var/run/sysprobe/sysprobe.sock
+        - name: DD_COLLECT_DNS_STATS
+          value: "true"
+        - name: DD_SYSTEM_PROBE_CONFIG_ENABLE_CONNTRACK
+          value: "true"
+        - name: DD_NETWORK_CONFIG_DIRECT_SEND
+          value: "true"
+        - name: DD_ORCHESTRATOR_EXPLORER_ENABLED
+          value: "true"
+        - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
+          value: "true"
+        - name: DD_PROCESS_CONFIG_PROCESS_DISCOVERY_ENABLED
+          value: "true"
+        - name: DD_REMOTE_CONFIGURATION_ENABLED
+          value: "true"
+        - name: DD_DISCOVERY_ENABLED
+          value: "true"
+        - name: DD_SYSTEM_PROBE_SERVICE_MONITORING_ENABLED
+          value: "true"
+        image: registry.datadoghq.com/agent:7.88.0
+        livenessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /live
+            port: 5555
+          initialDelaySeconds: 15
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        name: agent
+        ports:
+        - containerPort: 8125
+          name: dogstatsdport
+          protocol: UDP
+        readinessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /ready
+            port: 5555
+          initialDelaySeconds: 15
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        resources: {}
+        securityContext:
+          readOnlyRootFilesystem: true
+        startupProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /startup
+            port: 5555
+          initialDelaySeconds: 15
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 5
+        volumeMounts:
+        - mountPath: /var/log/datadog
+          name: logdatadog
+        - mountPath: /etc/datadog-agent/auth
+          name: datadog-agent-auth
+        - mountPath: /etc/datadog-agent/install_info
+          name: installinfo
+          readOnly: true
+          subPath: install_info
+        - mountPath: /etc/datadog-agent
+          name: config
+        - mountPath: /host/proc
+          name: procdir
+          readOnly: true
+        - mountPath: /host/sys/fs/cgroup
+          name: cgroups
+          readOnly: true
+        - mountPath: /host/etc/os-release
+          name: os-release-file
+          readOnly: true
+        - mountPath: /var/run/datadog
+          name: dsdsocket
+        - mountPath: /host/var/run
+          name: runtimesocketdir
+          readOnly: true
+        - mountPath: /opt/datadog-agent/run
+          name: datadogrun
+        - mountPath: /tmp
+          name: tmpdir
+        - mountPath: /var/run/sysprobe
+          name: sysprobe-socket-dir
+          readOnly: true
+        - mountPath: /host/etc/passwd
+          name: passwd
+          readOnly: true
+      - command:
+        - trace-loader
+        - /etc/datadog-agent/datadog.yaml
+        - trace-agent
+        - --config=/etc/datadog-agent/datadog.yaml
+        env:
+        - name: DD_INSTRUMENTATION_INSTALL_ID
+          valueFrom:
+            configMapKeyRef:
+              key: install_id
+              name: datadog-apm-telemetry-kpi
+        - name: DD_INSTRUMENTATION_INSTALL_TIME
+          valueFrom:
+            configMapKeyRef:
+              key: install_time
+              name: datadog-apm-telemetry-kpi
+        - name: DD_INSTRUMENTATION_INSTALL_TYPE
+          valueFrom:
+            configMapKeyRef:
+              key: install_type
+              name: datadog-apm-telemetry-kpi
+        - name: KUBERNETES
+          value: "yes"
+        - name: DD_CLUSTER_AGENT_ENABLED
+          value: "true"
+        - name: DD_CLUSTER_AGENT_KUBERNETES_SERVICE_NAME
+          value: dda-foo-cluster-agent
+        - name: DD_KUBERNETES_USE_ENDPOINT_SLICES
+          value: "true"
+        - name: DD_CLUSTER_AGENT_TOKEN_NAME
+          value: dda-foo-token
+        - name: DD_AUTH_TOKEN_FILE_PATH
+          value: /etc/datadog-agent/auth/token
+        - name: DD_KUBERNETES_KUBELET_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_REMOTE_AGENT_CONFIGSTREAM_CONSUMER_ENABLED
+          value: "false"
+        - name: DD_SITE
+          value: datadoghq.com
+        - name: DD_LOG_LEVEL
+          value: info
+        - name: DD_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: api-key
+              name: datadog-secret
+        - name: DD_CLUSTER_AGENT_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: dda-foo-token
+        - name: DD_APM_ENABLED
+          value: "true"
+        - name: DD_APM_RECEIVER_SOCKET
+          value: /var/run/datadog/apm.socket
+        - name: DD_DOGSTATSD_SOCKET
+          value: /var/run/datadog/dsd.socket
+        - name: DD_REMOTE_CONFIGURATION_ENABLED
+          value: "true"
+        image: registry.datadoghq.com/agent:7.88.0
+        livenessProbe:
+          initialDelaySeconds: 15
+          periodSeconds: 15
+          tcpSocket:
+            port: 8126
+          timeoutSeconds: 5
+        name: trace-agent
+        ports:
+        - containerPort: 8126
+          name: traceport
+          protocol: TCP
+        resources: {}
+        securityContext:
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /var/log/datadog
+          name: logdatadog
+        - mountPath: /host/proc
+          name: procdir
+          readOnly: true
+        - mountPath: /host/sys/fs/cgroup
+          name: cgroups
+          readOnly: true
+        - mountPath: /etc/datadog-agent/auth
+          name: datadog-agent-auth
+          readOnly: true
+        - mountPath: /etc/datadog-agent
+          name: config
+        - mountPath: /var/run/datadog
+          name: apmsocket
+        - mountPath: /host/var/run
+          name: runtimesocketdir
+          readOnly: true
+        - mountPath: /opt/datadog-agent/run
+          name: datadogrun
+        - mountPath: /tmp
+          name: tmpdir
+      - command:
+        - system-probe
+        - --config=/etc/datadog-agent/system-probe.yaml
+        env:
+        - name: KUBERNETES
+          value: "yes"
+        - name: DD_CLUSTER_AGENT_ENABLED
+          value: "true"
+        - name: DD_CLUSTER_AGENT_KUBERNETES_SERVICE_NAME
+          value: dda-foo-cluster-agent
+        - name: DD_KUBERNETES_USE_ENDPOINT_SLICES
+          value: "true"
+        - name: DD_CLUSTER_AGENT_TOKEN_NAME
+          value: dda-foo-token
+        - name: DD_AUTH_TOKEN_FILE_PATH
+          value: /etc/datadog-agent/auth/token
+        - name: DD_KUBERNETES_KUBELET_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_REMOTE_AGENT_CONFIGSTREAM_CONSUMER_ENABLED
+          value: "false"
+        - name: DD_SITE
+          value: datadoghq.com
+        - name: DD_LOG_LEVEL
+          value: info
+        - name: DD_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: api-key
+              name: datadog-secret
+        - name: DD_CLUSTER_AGENT_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: token
+              name: dda-foo-token
+        - name: DD_RUNTIME_SECURITY_CONFIG_ENABLED
+          value: "true"
+        - name: DD_RUNTIME_SECURITY_CONFIG_SOCKET
+          value: /var/run/sysprobe/runtime-security.sock
+        - name: DD_RUNTIME_SECURITY_CONFIG_DIRECT_SEND_FROM_SYSTEM_PROBE
+          value: "true"
+        - name: DD_AGENT_IPC_USE_SOCKET
+          value: "true"
+        - name: DD_AGENT_IPC_CONFIG_REFRESH_INTERVAL
+          value: "60"
+        - name: DD_RUNTIME_SECURITY_CONFIG_NETWORK_ENABLED
+          value: "true"
+        - name: DD_RUNTIME_SECURITY_CONFIG_ACTIVITY_DUMP_ENABLED
+          value: "true"
+        - name: DD_RUNTIME_SECURITY_CONFIG_REMOTE_CONFIGURATION_ENABLED
+          value: "true"
+        - name: DD_RUNTIME_SECURITY_CONFIG_POLICIES_DIR
+          value: /etc/datadog-agent/runtime-security.d
+        - name: DD_DOGSTATSD_SOCKET
+          value: /var/run/datadog/dsd.socket
+        - name: DD_SYSTEM_PROBE_NETWORK_ENABLED
+          value: "true"
+        - name: DD_SYSTEM_PROBE_ENABLED
+          value: "true"
+        - name: DD_SYSPROBE_SOCKET
+          value: /var/run/sysprobe/sysprobe.sock
+        - name: DD_COLLECT_DNS_STATS
+          value: "true"
+        - name: DD_SYSTEM_PROBE_CONFIG_ENABLE_CONNTRACK
+          value: "true"
+        - name: DD_NETWORK_CONFIG_DIRECT_SEND
+          value: "true"
+        - name: DD_REMOTE_CONFIGURATION_ENABLED
+          value: "true"
+        - name: DD_DISCOVERY_ENABLED
+          value: "true"
+        - name: DD_DISCOVERY_USE_SYSTEM_PROBE_LITE
+          value: "true"
+        - name: DD_SYSTEM_PROBE_SERVICE_MONITORING_ENABLED
+          value: "true"
+        image: registry.datadoghq.com/agent:7.88.0
+        name: system-probe
+        resources: {}
+        securityContext:
+          capabilities:
+            add:
+            - CHOWN
+            - DAC_READ_SEARCH
+            - IPC_LOCK
+            - KILL
+            - NET_ADMIN
+            - NET_BROADCAST
+            - NET_RAW
+            - SYS_ADMIN
+            - SYS_PTRACE
+            - SYS_RESOURCE
+          readOnlyRootFilesystem: true
+          seccompProfile:
+            localhostProfile: system-probe
+            type: Localhost
+        volumeMounts:
+        - mountPath: /var/log/datadog
+          name: logdatadog
+        - mountPath: /etc/datadog-agent/auth
+          name: datadog-agent-auth
+          readOnly: true
+        - mountPath: /etc/datadog-agent
+          name: config
+        - mountPath: /host/proc
+          name: procdir
+          readOnly: true
+        - mountPath: /opt/datadog-agent/run
+          name: datadogrun
+        - mountPath: /tmp
+          name: tmpdir
+        - mountPath: /var/run/datadog
+          name: dsdsocket
+        - mountPath: /sys/kernel/debug
+          name: debugfs
+        - mountPath: /var/run/sysprobe
+          name: sysprobe-socket-dir
+        - mountPath: /etc/passwd
+          name: passwd
+          readOnly: true
+        - mountPath: /etc/group
+          name: group
+          readOnly: true
+        - mountPath: /host/etc/os-release
+          name: os-release-file
+          readOnly: true
+        - mountPath: /host/sys/fs/cgroup
+          name: cgroups
+          readOnly: true
+        - mountPath: /host/root
+          name: hostroot
+          readOnly: true
+      hostPID: true
+      initContainers:
+      - args:
+        - cp -vnr /etc/datadog-agent /opt
+        command:
+        - bash
+        - -c
+        image: registry.datadoghq.com/agent:7.88.0
+        name: init-volume
+        resources: {}
+        volumeMounts:
+        - mountPath: /opt/datadog-agent
+          name: config
+      - args:
+        - for script in $(find /etc/cont-init.d/ -type f -name '*.sh' | sort) ; do
+          bash $script ; done
+        command:
+        - bash
+        - -c
+        env:
+        - name: DD_HEALTH_PORT
+          value: "5555"
+        - name: DD_CONTAINER_IMAGE_ENABLED
+          value: "true"
+        - name: KUBERNETES
+          value: "yes"
+        - name: DD_CLUSTER_AGENT_ENABLED
+          value: "true"
+        - name: DD_CLUSTER_AGENT_KUBERNETES_SERVICE_NAME
+          value: dda-foo-cluster-agent
+        - name: DD_KUBERNETES_USE_ENDPOINT_SLICES
+          value: "true"
+        - name: DD_CLUSTER_AGENT_TOKEN_NAME
+          value: dda-foo-token
+        - name: DD_AUTH_TOKEN_FILE_PATH
+          value: /etc/datadog-agent/auth/token
+        - name: DD_KUBERNETES_KUBELET_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_DISCOVERY_ENABLED
+          value: "true"
+        image: registry.datadoghq.com/agent:7.88.0
+        name: init-config
+        resources: {}
+        volumeMounts:
+        - mountPath: /var/log/datadog
+          name: logdatadog
+        - mountPath: /checks.d
+          name: checksd
+          readOnly: true
+        - mountPath: /etc/datadog-agent/auth
+          name: datadog-agent-auth
+        - mountPath: /conf.d
+          name: confd
+          readOnly: true
+        - mountPath: /etc/datadog-agent
+          name: config
+        - mountPath: /host/proc
+          name: procdir
+          readOnly: true
+        - mountPath: /host/var/run
+          name: runtimesocketdir
+          readOnly: true
+      - command:
+        - cp
+        - /etc/config/system-probe-seccomp.json
+        - /host/var/lib/kubelet/seccomp/system-probe
+        image: registry.datadoghq.com/agent:7.88.0
+        name: seccomp-setup
+        resources: {}
+        volumeMounts:
+        - mountPath: /etc/config
+          name: datadog-agent-security
+          readOnly: true
+        - mountPath: /host/var/lib/kubelet/seccomp
+          name: seccomp-root
+      securityContext:
+        runAsUser: 0
+      serviceAccountName: dda-foo-agent
+      volumes:
+      - emptyDir: {}
+        name: logdatadog
+      - emptyDir: {}
+        name: datadog-agent-auth
+      - configMap:
+          name: dda-foo-install-info
+        name: installinfo
+      - emptyDir: {}
+        name: checksd
+      - emptyDir: {}
+        name: confd
+      - emptyDir: {}
+        name: config
+      - hostPath:
+          path: /proc
+        name: procdir
+      - hostPath:
+          path: /sys/fs/cgroup
+        name: cgroups
+      - hostPath:
+          path: /etc/os-release
+        name: os-release-file
+      - hostPath:
+          path: /var/run/datadog
+          type: DirectoryOrCreate
+        name: dsdsocket
+      - hostPath:
+          path: /var/run
+        name: runtimesocketdir
+      - emptyDir: {}
+        name: datadogrun
+      - emptyDir: {}
+        name: tmpdir
+      - configMap:
+          name: dda-foo-system-probe-seccomp
+        name: datadog-agent-security
+      - hostPath:
+          path: /var/lib/kubelet/seccomp
+        name: seccomp-root
+      - hostPath:
+          path: /var/run/datadog
+          type: DirectoryOrCreate
+        name: apmsocket
+      - hostPath:
+          path: /sys/kernel/debug
+        name: debugfs
+      - emptyDir: {}
+        name: sysprobe-socket-dir
+      - hostPath:
+          path: /etc/passwd
+        name: passwd
+      - hostPath:
+          path: /etc/group
+        name: group
+      - hostPath:
+          path: /
+        name: hostroot
+  updateStrategy: {}

@@ -1,0 +1,56 @@
+// Golden generator for TestSystemProbeSplit_AnnotationOff_MatchesMain. Run it on an origin/main
+// checkout, never on the system-probe branch; it only uses helpers that exist on main.
+// See the regeneration steps in reconcile_system_probe_test.go.
+
+package datadogagentinternal
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/yaml"
+
+	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
+)
+
+func TestZZGolden(t *testing.T) {
+	ddai := &datadoghqv1alpha1.DatadogAgentInternal{
+		TypeMeta:   metav1.TypeMeta{Kind: "DatadogAgentInternal", APIVersion: "datadoghq.com/v1alpha1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "dda-foo", Namespace: "ns-1", UID: "ddai-uid"},
+		Spec: datadoghqv2alpha1.DatadogAgentSpec{
+			Global: &datadoghqv2alpha1.GlobalConfig{Credentials: &datadoghqv2alpha1.DatadogCredentials{
+				APISecret: &datadoghqv2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
+			}},
+			Features: &datadoghqv2alpha1.DatadogFeatures{
+				NPM: &datadoghqv2alpha1.NPMFeatureConfig{Enabled: ptr.To(true)},
+				USM: &datadoghqv2alpha1.USMFeatureConfig{Enabled: ptr.To(true)},
+				CWS: &datadoghqv2alpha1.CWSFeatureConfig{Enabled: ptr.To(true)},
+			},
+			Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
+				datadoghqv2alpha1.NodeAgentComponentName: {Image: &datadoghqv2alpha1.AgentImageConfig{Tag: "7.88.0"}},
+			},
+		},
+	}
+	defaults.DefaultDatadogAgentSpec(&ddai.Spec)
+	r := newRolloutTestReconciler(false)
+	ctx := context.Background()
+	configured, enabled, required, _ := feature.BuildFeatures(ddai, &ddai.Spec, nil, r.reconcilerOptionsToFeatureOptions(ctx, ddai))
+	_, managers := r.setupDependencies(ctx, ddai)
+	status := &datadoghqv1alpha1.DatadogAgentInternalStatus{}
+	_, err := r.reconcileV2Agent(ctx, required, append(configured, enabled...), ddai, managers, status, "", map[string][]string{})
+	require.NoError(t, err)
+	ds := &appsv1.DaemonSet{}
+	require.NoError(t, r.client.Get(ctx, types.NamespacedName{Namespace: "ns-1", Name: "dda-foo-agent"}, ds))
+	out, err := yaml.Marshal(map[string]any{"labels": ds.Labels, "annotations": ds.Annotations, "spec": ds.Spec})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(os.Getenv("GOLDEN_OUT"), out, 0o644))
+}

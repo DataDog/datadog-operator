@@ -50,6 +50,10 @@ const (
 	ClusterAgentReconcileConditionType = "ClusterAgentReconcile"
 	// AgentReconcileConditionType ReconcileConditionType for Agent component
 	AgentReconcileConditionType = "AgentReconcile"
+	// SystemProbeDaemonSetReconcileConditionType reports the experimental system-probe DaemonSet reconcile.
+	SystemProbeDaemonSetReconcileConditionType = "SystemProbeDaemonSetReconcile"
+	// SystemProbeDaemonSetSkippedConditionType reports why the experimental system-probe DaemonSet was not created.
+	SystemProbeDaemonSetSkippedConditionType = "SystemProbeDaemonSetSkipped"
 	// ClusterChecksRunnerReconcileConditionType ReconcileConditionType for Cluster Checks Runner component
 	ClusterChecksRunnerReconcileConditionType = "ClusterChecksRunnerReconcile"
 	// OtelAgentGatewayReconcileConditionType ReconcileConditionType for OTel Agent Gateway component

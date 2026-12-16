@@ -55,6 +55,8 @@ const (
 
 	// DefaultAgentResourceSuffix use as suffix for agent resource naming
 	DefaultAgentResourceSuffix = "agent"
+	// DefaultSystemProbeResourceSuffix is the component of the experimental system-probe DaemonSet
+	DefaultSystemProbeResourceSuffix = "system-probe"
 	// DefaultClusterAgentResourceSuffix use as suffix for cluster-agent resource naming
 	DefaultClusterAgentResourceSuffix = "cluster-agent"
 	// DefaultClusterChecksRunnerResourceSuffix use as suffix for cluster-checks-runner resource naming
