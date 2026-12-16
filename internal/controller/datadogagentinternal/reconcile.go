@@ -66,8 +66,6 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 	conditionMessages := make(map[string][]string)
 
 	configuredFeatures, enabledFeatures, requiredComponents, unsupportedFeatures := feature.BuildFeatures(instance, &instance.Spec, instance.Status.RemoteConfigConfiguration, r.reconcilerOptionsToFeatureOptions(ctx, instance))
-	// update list of enabled features for metrics forwarder
-	r.updateMetricsForwardersFeatures(instance, enabledFeatures)
 
 	// Provider-support gate. An enabled feature the provider rejects blocks the whole reconcile
 	// (mirrors Helm's install-time fail) before any dependency/resource is created; a degraded
@@ -219,8 +217,6 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 		condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.DatadogAgentReconcileErrorConditionType, metav1.ConditionTrue, "DatadogAgent_reconcile_error", currentError.Error(), false)
 	}
 
-	r.setMetricsForwarderStatus(ctx, agentdeployment, newStatus)
-
 	if !IsEqualStatus(&agentdeployment.Status, newStatus) {
 		updateAgentDeployment := agentdeployment.DeepCopy()
 		updateAgentDeployment.Status = *newStatus
@@ -236,34 +232,4 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 	}
 
 	return result, currentError
-}
-
-// setMetricsForwarderStatus sets the metrics forwarder status condition if enabled
-func (r *Reconciler) setMetricsForwarderStatus(ctx context.Context, agentdeployment *v1alpha1.DatadogAgentInternal, newStatus *v1alpha1.DatadogAgentInternalStatus) {
-	if r.options.OperatorMetricsEnabled {
-		if forwarderCondition := r.forwarders.MetricsForwarderStatusForObj(agentdeployment); forwarderCondition != nil {
-			condition.UpdateDatadogAgentInternalStatusConditions(
-				newStatus,
-				forwarderCondition.LastUpdateTime,
-				forwarderCondition.ConditionType,
-				condition.GetMetav1ConditionStatus(forwarderCondition.Status),
-				forwarderCondition.Reason,
-				forwarderCondition.Message,
-				true,
-			)
-		} else {
-			ctrl.LoggerFrom(ctx).V(1).Info("metrics conditions status could not be set")
-		}
-	}
-}
-
-func (r *Reconciler) updateMetricsForwardersFeatures(dda *v1alpha1.DatadogAgentInternal, features []feature.Feature) {
-	if r.forwarders != nil {
-		featureIDs := make([]string, len(features))
-		for i, f := range features {
-			featureIDs[i] = string(f.ID())
-		}
-
-		r.forwarders.SetEnabledFeatures(dda, featureIDs)
-	}
 }

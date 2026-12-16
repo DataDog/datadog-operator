@@ -29,9 +29,9 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/global"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
@@ -263,7 +263,7 @@ func (r *Reconciler) deleteV2DaemonSet(ctx context.Context, ddai *datadoghqv1alp
 		return err
 	}
 	ctrl.LoggerFrom(ctx).WithValues("object.kind", "DaemonSet", "object.namespace", ds.Namespace, "object.name", ds.Name).Info("Deleted DaemonSet")
-	event := buildEventInfo(ds.Name, ds.Namespace, kubernetes.DaemonSetKind, datadog.DeletionEvent)
+	event := buildEventInfo(ds.Name, ds.Namespace, kubernetes.DaemonSetKind, utils.DeletionEvent)
 	r.recordEvent(ddai, event)
 	newStatus.Agent = nil
 

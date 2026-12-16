@@ -10,11 +10,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 )
 
 func TestDatadogResourcePredicate(t *testing.T) {
@@ -42,36 +40,4 @@ func TestDatadogResourcePredicate(t *testing.T) {
 	}
 	assert.True(t, datadogResourcePredicate().Create(event.CreateEvent{Object: obj(1, nil)}))
 	assert.True(t, datadogResourcePredicate().Delete(event.DeleteEvent{Object: obj(1, orphan)}))
-}
-
-type registerSpyForwardersManager struct {
-	datadog.MetricsForwardersManager
-	registered int
-}
-
-func (s *registerSpyForwardersManager) Register(client.Object) {
-	s.registered++
-}
-
-func TestMonitorMetricsForwarderPredicate(t *testing.T) {
-	t.Run("registers forwarder for managed monitor", func(t *testing.T) {
-		spy := &registerSpyForwardersManager{}
-		pred := monitorMetricsForwarderPredicate(spy)
-		mon := &v1alpha1.DatadogMonitor{ObjectMeta: metav1.ObjectMeta{Name: "m"}}
-		assert.True(t, pred.Create(event.CreateEvent{Object: mon}))
-		assert.Equal(t, 1, spy.registered)
-	})
-
-	t.Run("skips registration for orphaned monitor", func(t *testing.T) {
-		spy := &registerSpyForwardersManager{}
-		pred := monitorMetricsForwarderPredicate(spy)
-		mon := &v1alpha1.DatadogMonitor{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "m",
-				Annotations: map[string]string{v1alpha1.ManagementPolicyAnnotationKey: v1alpha1.ManagementPolicyOrphan},
-			},
-		}
-		assert.True(t, pred.Create(event.CreateEvent{Object: mon}))
-		assert.Equal(t, 0, spy.registered)
-	})
 }

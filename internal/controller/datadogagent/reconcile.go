@@ -234,8 +234,6 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 
 	setDeprecatedConfigStatus(agentdeployment, newStatus, now)
 
-	r.setMetricsForwarderStatus(ctx, agentdeployment, newStatus)
-
 	if !IsEqualStatus(&agentdeployment.Status, newStatus) {
 		updateAgentDeployment := agentdeployment.DeepCopy()
 		updateAgentDeployment.Status = *newStatus
@@ -255,25 +253,6 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 	}
 
 	return result, currentError
-}
-
-// setMetricsForwarderStatus sets the metrics forwarder status condition if enabled
-func (r *Reconciler) setMetricsForwarderStatus(ctx context.Context, agentdeployment *datadoghqv2alpha1.DatadogAgent, newStatus *datadoghqv2alpha1.DatadogAgentStatus) {
-	if r.options.OperatorMetricsEnabled {
-		if forwarderCondition := r.forwarders.MetricsForwarderStatusForObj(agentdeployment); forwarderCondition != nil {
-			condition.UpdateDatadogAgentStatusConditions(
-				newStatus,
-				forwarderCondition.LastUpdateTime,
-				forwarderCondition.ConditionType,
-				condition.GetMetav1ConditionStatus(forwarderCondition.Status),
-				forwarderCondition.Reason,
-				forwarderCondition.Message,
-				true,
-			)
-		} else {
-			ctrl.LoggerFrom(ctx).V(1).Info("metrics conditions status could not be set")
-		}
-	}
 }
 
 func (r *Reconciler) getNodeList(ctx context.Context) ([]corev1.Node, error) {

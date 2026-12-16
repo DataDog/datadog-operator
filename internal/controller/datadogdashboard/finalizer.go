@@ -13,7 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/DataDog/datadog-operator/internal/controller/finalizer"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 )
 
 const (
@@ -30,7 +30,7 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context) fi
 			}
 			logger.Info("Successfully finalized DatadogDashboard", "dashboard ID", fmt.Sprint(datadogID))
 		}
-		event := buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), datadog.DeletionEvent)
+		event := buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), utils.DeletionEvent)
 		r.recordEvent(k8sObj, event)
 		return nil
 	}
