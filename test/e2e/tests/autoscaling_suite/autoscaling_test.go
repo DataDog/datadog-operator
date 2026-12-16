@@ -398,6 +398,9 @@ func (s *autoscalingSuite) testInstall(extraArgs ...string) {
 	// Run install
 	args := append([]string{"autoscaling", "cluster", "install", "--cluster-name", s.clusterName}, extraArgs...)
 	output, err := s.runKubectlDatadog(ctx, args...)
+	if err != nil {
+		s.logInstallDiagnostics()
+	}
 	require.NoErrorf(t, err, "Install command failed. Output:\n%s", output)
 	t.Logf("Install output:\n%s", output)
 
@@ -417,6 +420,9 @@ func (s *autoscalingSuite) testUpdate(extraArgs ...string) {
 	// Run update
 	args := append([]string{"autoscaling", "cluster", "update", "--cluster-name", s.clusterName}, extraArgs...)
 	output, err := s.runKubectlDatadog(ctx, args...)
+	if err != nil {
+		s.logInstallDiagnostics()
+	}
 	require.NoErrorf(t, err, "Update command failed. Output:\n%s", output)
 	t.Logf("Update output:\n%s", output)
 
