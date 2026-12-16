@@ -22,6 +22,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
+	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -78,6 +79,56 @@ func Test_privateActionRunnerFeature_Configure(t *testing.T) {
 				nil,
 			)
 			tt.wantFunc(t, reqComp)
+		})
+	}
+}
+
+func Test_privateActionRunnerFeature_MirrorNodePARSetting(t *testing.T) {
+	tests := []struct {
+		name           string
+		annotation     string
+		configData     string
+		featureEnabled *bool
+		want           string
+	}{
+		{name: "default config", annotation: "true", want: "true"},
+		{name: "enabled in custom config", annotation: "true", configData: "private_action_runner: {enabled: true}", want: "true"},
+		{name: "disabled in custom config", annotation: "true", configData: "private_action_runner: {enabled: false}", want: "false"},
+		{name: "quoted enablement", annotation: "true", configData: `private_action_runner: {enabled: "true"}`, want: "true"},
+		{name: "enablement omitted from custom config", annotation: "true", configData: "private_action_runner: {self_enroll: true}"},
+		{name: "feature disabled", annotation: "false", configData: "private_action_runner: {enabled: true}"},
+		{name: "spec enables node PAR", featureEnabled: new(true), want: "true"},
+		{name: "spec disables node PAR", featureEnabled: new(false), want: "false"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			annotations := map[string]string{
+				featureutils.EnablePrivateActionRunnerAnnotation:      tt.annotation,
+				featureutils.EnablePrivateActionRunnerSplitAnnotation: "false",
+			}
+			if tt.configData != "" {
+				annotations[featureutils.PrivateActionRunnerConfigDataAnnotation] = tt.configData
+			}
+			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "test-dda", Annotations: annotations}}
+			if tt.featureEnabled != nil {
+				dda.Spec.Features = &v2alpha1.DatadogFeatures{
+					PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{
+						NodeAgent: &v2alpha1.PrivateActionRunnerComponentConfig{Enabled: tt.featureEnabled},
+					},
+				}
+			}
+			f := buildPrivateActionRunnerFeature(nil)
+			f.Configure(dda, &dda.Spec, nil)
+
+			managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
+			require.NoError(t, f.ManageNodeAgent(managers))
+			env := managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
+			if tt.want == "" {
+				assert.Empty(t, env)
+			} else {
+				assert.Equal(t, []*corev1.EnvVar{{Name: DDPAREnabled, Value: tt.want}}, env)
+			}
 		})
 	}
 }
@@ -224,9 +275,11 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 	assert.True(t, runMountFound)
 
 	coreEnvs := managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
-	assert.Contains(t, coreEnvs, &corev1.EnvVar{Name: DDPAREnabled, Value: "true"})
-	assert.Contains(t, coreEnvs, &corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"})
-	assert.Contains(t, coreEnvs, &corev1.EnvVar{Name: DDPARTaskConcurrency, Value: "7"})
+	assert.ElementsMatch(t, []*corev1.EnvVar{
+		{Name: DDPAREnabled, Value: "true"},
+		{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"},
+		{Name: DDPARTaskConcurrency, Value: "7"},
+	}, coreEnvs)
 
 	envs := managers.EnvVarMgr.EnvVarsByC[apicommon.PrivateActionRunnerContainerName]
 	assert.Contains(t, envs, &corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"})

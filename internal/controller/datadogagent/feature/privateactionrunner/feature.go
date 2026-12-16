@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/go-logr/logr"
+	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -423,6 +424,20 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 					},
 				}
 				break
+			}
+		}
+	} else {
+		var config struct {
+			PrivateActionRunner struct {
+				Enabled *string `yaml:"enabled"`
+			} `yaml:"private_action_runner"`
+		}
+		if err := yaml.Unmarshal([]byte(f.nodeConfigData), &config); err == nil && config.PrivateActionRunner.Enabled != nil {
+			if enabled, err := strconv.ParseBool(*config.PrivateActionRunner.Enabled); err == nil {
+				managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+					Name:  DDPAREnabled,
+					Value: strconv.FormatBool(enabled),
+				})
 			}
 		}
 	}
