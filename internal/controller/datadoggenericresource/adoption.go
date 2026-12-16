@@ -213,6 +213,7 @@ func (r *Reconciler) adopt(ctx context.Context, auth context.Context, handler Re
 	// period rather than the force sync period: during a migration, the legacy
 	// CR is expected to go away shortly.
 	if owner, err := r.legacyOwners.owner(ctx, instance.Spec.Type, id); err != nil {
+		logger.Error(err, "error checking legacy resources for adoption", "id", id, "type", instance.Spec.Type)
 		updateErrStatus(status, now, v1alpha1.DatadogSyncStatusGetError, reasonAdoptionLegacyCheckError, err)
 		return &retryAfterError{err: err, after: r.requeuePeriod}
 	} else if owner != "" {
