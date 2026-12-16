@@ -766,6 +766,12 @@ rules:
   - get
   - update
 - apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - patch
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
