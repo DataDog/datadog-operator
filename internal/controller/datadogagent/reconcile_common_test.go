@@ -27,6 +27,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 	_ = v2alpha1.AddToScheme(sch)
 
 	now := metav1.NewTime(time.Now())
+	waitingSince := metav1.NewTime(now.Add(-time.Hour).Truncate(time.Second))
 
 	tests := []struct {
 		name           string
@@ -128,7 +129,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 			},
 		},
 		{
-			name:   "Default DDAI core runner group waiting is surfaced on the DDA",
+			name:   "Default DDAI core runner group condition is copied to the DDA with its transition time",
 			status: v2alpha1.DatadogAgentStatus{},
 			existingDDAI: v1alpha1.DatadogAgentInternal{
 				ObjectMeta: metav1.ObjectMeta{
@@ -138,10 +139,11 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 				Status: v1alpha1.DatadogAgentInternalStatus{
 					Conditions: []metav1.Condition{
 						{
-							Type:    common.CoreClusterChecksRunnerGroupActiveConditionType,
-							Status:  metav1.ConditionFalse,
-							Reason:  "WaitingForAvailableRunner",
-							Message: "waiting",
+							Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+							Status:             metav1.ConditionFalse,
+							Reason:             "WaitingForAvailableRunner",
+							Message:            "waiting",
+							LastTransitionTime: waitingSince,
 						},
 					},
 				},
@@ -151,7 +153,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 					{
 						Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
 						Status:             metav1.ConditionFalse,
-						LastTransitionTime: now,
+						LastTransitionTime: waitingSince,
 						Reason:             "WaitingForAvailableRunner",
 						Message:            "waiting",
 					},
