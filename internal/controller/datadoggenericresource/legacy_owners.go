@@ -160,16 +160,15 @@ func (x *legacyOwnerIndex) owner(ctx context.Context, resourceType v1alpha1.Supp
 		return "", nil
 	}
 	if v1alpha1.IsOrphaned(obj) {
-		if !obj.GetDeletionTimestamp().IsZero() {
-			return fmt.Sprintf("%s %s is orphaned and is being deleted; the adoption goes ahead once it is gone", lk.kind, key), nil
-		}
-		return fmt.Sprintf("%s %s is orphaned. Delete it; the adoption then goes ahead", lk.kind, key), nil
+		// Keep the index entry: if the orphan annotation is later removed
+		// (for example after rolling back), a future adoption must see it again.
+		return "", nil
 	}
 	if !obj.GetDeletionTimestamp().IsZero() {
 		// Its finalizer may still delete the object.
-		return fmt.Sprintf("%s %s manages it and is being deleted. Annotate it with %s=%s to prevent its finalizer from deleting the object if it hasn't already; the adoption goes ahead once it is gone", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
+		return fmt.Sprintf("%s %s manages it and is being deleted. Annotate it with %s=%s to prevent its finalizer from deleting the object if it hasn't already; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 	}
-	return fmt.Sprintf("%s %s manages it. Annotate it with %s=%s and delete it so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
+	return fmt.Sprintf("%s %s manages it. Annotate it with %s=%s so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 }
 
 // lookup returns the indexed legacy CR for id, building the kind's index once
