@@ -1,0 +1,350 @@
+// Unless explicitly stated otherwise all files in this repository are licensed
+// under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2016-present Datadog, Inc.
+
+// Package loglimit provides opt-in, per-object, sliding-window rate limiting on
+// top of standard logr context loggers.
+//
+// In Kubernetes controllers that reconcile periodically (e.g. every 15s),
+// important configuration advisories are often demoted to debug (V(1)) to avoid
+// log spam. With this package, a controller attaches a Limiter once to its
+// request logger via Attach (pass-through by default), and any downstream caller
+// (reconcilers, features, overrides, global helpers) can opt a specific log
+// call into rate limiting using the same logr.Logger:
+//
+//	loglimit.Throttle(logger).Info("feature needs a newer Agent", "version", v)
+//
+// Semantics for throttled calls:
+//
+//   - The first sighting for a given (scope, message) logs at Info (or Error).
+//   - Subsequent sightings inside the window are demoted to V(1) (debug), so
+//     they remain visible when debug logging is enabled.
+//   - Once the window elapses, the next sighting logs at Info/Error again with
+//     a "suppressed" count of skipped repeats from the prior window.
+//   - When WithObjectScope is used, spec (Generation) or annotation changes
+//     produce a new scope and re-emit immediately.
+package loglimit
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/go-logr/logr"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
+)
+
+const (
+	// DefaultWindow is the default sliding-window duration for rate-limited logs.
+	DefaultWindow = 10 * time.Minute
+
+	// DefaultMaxEntries bounds the number of tracked (scope, message) entries in a Limiter.
+	DefaultMaxEntries = 4096
+)
+
+type limitKey struct {
+	scope   string
+	isError bool
+	msg     string
+}
+
+type limitEntry struct {
+	windowStart time.Time
+	window      time.Duration
+	suppressed  uint32
+}
+
+// Limiter tracks per-(scope, message) sightings over a sliding time window with
+// bounded memory. It is safe for concurrent use.
+//
+// A nil Limiter or one created with a non-positive window acts as a pass-through
+// (every log is allowed immediately).
+type Limiter struct {
+	window     time.Duration
+	maxEntries int
+	now        func() time.Time
+
+	mu      sync.Mutex
+	entries map[limitKey]*limitEntry
+}
+
+// NewLimiter returns a Limiter with the given sliding window and entry cap.
+// A non-positive window disables rate limiting; a non-positive maxEntries falls
+// back to DefaultMaxEntries.
+func NewLimiter(window time.Duration, maxEntries int) *Limiter {
+	if maxEntries <= 0 {
+		maxEntries = DefaultMaxEntries
+	}
+	return &Limiter{
+		window:     window,
+		maxEntries: maxEntries,
+		now:        time.Now,
+		entries:    make(map[limitKey]*limitEntry),
+	}
+}
+
+// allow records a sighting of (scope, isError, msg) and reports whether it
+// should be suppressed, along with how many prior sightings were suppressed in
+// the elapsed window when rolling over.
+func (l *Limiter) allow(scope string, isError bool, msg string, windowOverride time.Duration) (suppressed bool, priorSuppressed uint32) {
+	if l == nil {
+		return false, 0
+	}
+	window := l.window
+	if windowOverride > 0 {
+		window = windowOverride
+	}
+	if window <= 0 {
+		return false, 0
+	}
+
+	now := l.now()
+	key := limitKey{scope: scope, isError: isError, msg: msg}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if e, ok := l.entries[key]; ok {
+		if now.Sub(e.windowStart) >= window {
+			prior := e.suppressed
+			e.windowStart = now
+			e.window = window
+			e.suppressed = 0
+			return false, prior
+		}
+		e.suppressed++
+		return true, 0
+	}
+
+	if len(l.entries) >= l.maxEntries {
+		l.pruneLocked(now)
+		if len(l.entries) >= l.maxEntries {
+			// Cap still full with active entries: pass through rather than grow unboundedly.
+			return false, 0
+		}
+	}
+
+	l.entries[key] = &limitEntry{
+		windowStart: now,
+		window:      window,
+	}
+	return false, 0
+}
+
+func (l *Limiter) pruneLocked(now time.Time) {
+	for k, e := range l.entries {
+		w := e.window
+		if w <= 0 {
+			w = l.window
+		}
+		if now.Sub(e.windowStart) >= w {
+			delete(l.entries, k)
+		}
+	}
+}
+
+// ScopeFromObject builds a rate-limiting scope key for a Kubernetes object.
+// It incorporates the object's identity (UID, or namespace/name when UID is
+// unset), its Generation, and a deterministic hash of its annotations so that
+// spec or annotation changes (including experimental feature annotations) reset
+// throttling immediately while steady-state reconciles reuse the same scope.
+func ScopeFromObject(obj metav1.Object) string {
+	if obj == nil {
+		return ""
+	}
+	id := string(obj.GetUID())
+	if id == "" {
+		id = obj.GetNamespace() + "/" + obj.GetName()
+	}
+	return fmt.Sprintf("%s:%d:%016x", id, obj.GetGeneration(), hashAnnotations(obj.GetAnnotations()))
+}
+
+func hashAnnotations(annotations map[string]string) uint64 {
+	if len(annotations) == 0 {
+		return 0
+	}
+	keys := make([]string, 0, len(annotations))
+	for k := range annotations {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	h := fnv.New64a()
+	for _, k := range keys {
+		_, _ = h.Write([]byte(k))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(annotations[k]))
+		_, _ = h.Write([]byte{0})
+	}
+	return h.Sum64()
+}
+
+// Attach wraps base with a pass-through sink that carries limiter and scope.
+// Normal log calls on the returned logger are unthrottled; call Throttle or
+// ThrottleFor on it (or any child logger derived via WithValues/WithName) to
+// opt a log call into rate limiting.
+func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
+	if limiter == nil || base.GetSink() == nil {
+		return base
+	}
+	// If base already carries a rateLimitingSink, reuse its underlying sink
+	// so we never stack wrappers or double-adjust call depth.
+	if existing, ok := base.GetSink().(*rateLimitingSink); ok {
+		return logr.New(&rateLimitingSink{
+			inner:   existing.inner,
+			limiter: limiter,
+			scope:   scope,
+		})
+	}
+	// Account for the extra stack frame added by rateLimitingSink.Info/Error
+	// between logr.Logger and the already-initialized inner sink.
+	inner := base.WithCallDepth(1).GetSink()
+	return logr.New(&rateLimitingSink{
+		inner:   inner,
+		limiter: limiter,
+		scope:   scope,
+	})
+}
+
+// Throttle returns a rate-limited view of logger using the attached Limiter's
+// default window. If logger does not have a Limiter attached (e.g. in unit
+// tests using a plain zapr or discard logger), logger is returned unchanged.
+func Throttle(logger logr.Logger) logr.Logger {
+	return ThrottleFor(logger, 0)
+}
+
+// ThrottleFor returns a rate-limited view of logger using window (or the
+// attached Limiter's default window when window <= 0). If logger does not have
+// a Limiter attached, logger is returned unchanged.
+func ThrottleFor(logger logr.Logger, window time.Duration) logr.Logger {
+	s, ok := logger.GetSink().(*rateLimitingSink)
+	if !ok {
+		return logger
+	}
+	next := *s
+	next.throttled = true
+	next.windowOverride = window
+	return logr.New(&next)
+}
+
+// WithScope returns a copy of logger whose attached Limiter scope is updated to
+// scope. If logger does not have a Limiter attached, logger is returned unchanged.
+func WithScope(logger logr.Logger, scope string) logr.Logger {
+	s, ok := logger.GetSink().(*rateLimitingSink)
+	if !ok {
+		return logger
+	}
+	next := *s
+	next.scope = scope
+	return logr.New(&next)
+}
+
+// WithObjectScope refines the rate-limiting scope on ctx's logger to
+// ScopeFromObject(obj) so spec and annotation edits reset throttling immediately.
+// If ctx's logger does not have a Limiter attached, ctx is returned unchanged.
+func WithObjectScope(ctx context.Context, obj metav1.Object) context.Context {
+	base := ctrl.LoggerFrom(ctx)
+	if _, ok := base.GetSink().(*rateLimitingSink); !ok {
+		return ctx
+	}
+	return ctrl.LoggerInto(ctx, WithScope(base, ScopeFromObject(obj)))
+}
+
+type rateLimitingSink struct {
+	inner          logr.LogSink
+	limiter        *Limiter
+	scope          string
+	throttled      bool
+	windowOverride time.Duration
+}
+
+var (
+	_ logr.LogSink          = (*rateLimitingSink)(nil)
+	_ logr.CallDepthLogSink = (*rateLimitingSink)(nil)
+)
+
+// Init is a no-op because inner was obtained from an already-initialized
+// logr.Logger and its call depth was already adjusted in Attach.
+func (s *rateLimitingSink) Init(logr.RuntimeInfo) {}
+
+func (s *rateLimitingSink) Enabled(level int) bool {
+	return s.inner.Enabled(level)
+}
+
+func (s *rateLimitingSink) Info(level int, msg string, keysAndValues ...any) {
+	if !s.throttled || level != 0 {
+		s.inner.Info(level, msg, keysAndValues...)
+		return
+	}
+
+	suppressed, priorSuppressed := s.limiter.allow(s.scope, false, msg, s.windowOverride)
+	if suppressed {
+		if s.inner.Enabled(1) {
+			s.inner.Info(1, msg, keysAndValues...)
+		}
+		return
+	}
+
+	if priorSuppressed > 0 {
+		kvs := make([]any, 0, len(keysAndValues)+2)
+		kvs = append(kvs, keysAndValues...)
+		kvs = append(kvs, "suppressed", priorSuppressed)
+		s.inner.Info(0, msg, kvs...)
+		return
+	}
+	s.inner.Info(0, msg, keysAndValues...)
+}
+
+func (s *rateLimitingSink) Error(err error, msg string, keysAndValues ...any) {
+	if !s.throttled {
+		s.inner.Error(err, msg, keysAndValues...)
+		return
+	}
+
+	suppressed, priorSuppressed := s.limiter.allow(s.scope, true, msg, s.windowOverride)
+	if suppressed {
+		if s.inner.Enabled(1) {
+			kvs := make([]any, 0, len(keysAndValues)+2)
+			kvs = append(kvs, keysAndValues...)
+			if err != nil {
+				kvs = append(kvs, "error", err)
+			}
+			s.inner.Info(1, msg, kvs...)
+		}
+		return
+	}
+
+	if priorSuppressed > 0 {
+		kvs := make([]any, 0, len(keysAndValues)+2)
+		kvs = append(kvs, keysAndValues...)
+		kvs = append(kvs, "suppressed", priorSuppressed)
+		s.inner.Error(err, msg, kvs...)
+		return
+	}
+	s.inner.Error(err, msg, keysAndValues...)
+}
+
+func (s *rateLimitingSink) WithValues(keysAndValues ...any) logr.LogSink {
+	next := *s
+	next.inner = s.inner.WithValues(keysAndValues...)
+	return &next
+}
+
+func (s *rateLimitingSink) WithName(name string) logr.LogSink {
+	next := *s
+	next.inner = s.inner.WithName(name)
+	return &next
+}
+
+func (s *rateLimitingSink) WithCallDepth(depth int) logr.LogSink {
+	next := *s
+	if cds, ok := s.inner.(logr.CallDepthLogSink); ok {
+		next.inner = cds.WithCallDepth(depth)
+	}
+	return &next
+}
