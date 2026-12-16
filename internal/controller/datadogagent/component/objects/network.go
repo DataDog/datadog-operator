@@ -91,6 +91,15 @@ func BuildKubernetesNetworkPolicy(dda metav1.Object, componentName v2alpha1.Comp
 			{
 				Ports: append([]netv1.NetworkPolicyPort{}, dnsUDPPort(), dnsTCPPort()),
 			},
+			// Egress to cluster checks runners (for runner stats)
+			{
+				Ports: append([]netv1.NetworkPolicyPort{}, ccrAPIPort()),
+				To: []netv1.NetworkPolicyPeer{
+					{
+						PodSelector: &ccrPodSelector,
+					},
+				},
+			},
 		}
 		ingress = []netv1.NetworkPolicyIngressRule{
 			// Ingress from the node agents (for the metadata provider) and other cluster agents
@@ -151,7 +160,17 @@ func BuildKubernetesNetworkPolicy(dda metav1.Object, componentName v2alpha1.Comp
 				Ports: append([]netv1.NetworkPolicyPort{}, ddIntakePort(), ntpPort(), dnsUDPPort(), dnsTCPPort(), allTCPPorts()),
 			},
 		}
-		ingress = []netv1.NetworkPolicyIngressRule{}
+		ingress = []netv1.NetworkPolicyIngressRule{
+			// Ingress from the cluster agents (for runner stats)
+			{
+				Ports: append([]netv1.NetworkPolicyPort{}, ccrAPIPort()),
+				From: []netv1.NetworkPolicyPeer{
+					{
+						PodSelector: &dcaPodSelector,
+					},
+				},
+			},
+		}
 	}
 
 	return policyName, ddaNamespace, podSelector, policyTypes, ingress, egress
@@ -196,6 +215,16 @@ func dcaServicePort() netv1.NetworkPolicyPort {
 		Port: &intstr.IntOrString{
 			Type:   intstr.Int,
 			IntVal: common.DefaultClusterAgentServicePort,
+		},
+	}
+}
+
+// cluster checks runner API port
+func ccrAPIPort() netv1.NetworkPolicyPort {
+	return netv1.NetworkPolicyPort{
+		Port: &intstr.IntOrString{
+			Type:   intstr.Int,
+			IntVal: common.DefaultClusterChecksRunnerPort,
 		},
 	}
 }
@@ -282,6 +311,7 @@ func BuildCiliumPolicy(dda metav1.Object, site string, ddURL string, hostNetwork
 		}
 	case v2alpha1.ClusterAgentComponentName:
 		_, nodeAgentPodSelector := GetNetworkPolicyMetadata(dda, v2alpha1.NodeAgentComponentName)
+		_, ccrPodSelector := GetNetworkPolicyMetadata(dda, v2alpha1.ClusterChecksRunnerComponentName)
 		policySpecs = []cilium.NetworkPolicySpec{
 			egressMetadataServerRule(podSelector),
 			egressDNS(podSelector, dnsSelectorEndpoints),
@@ -290,14 +320,17 @@ func BuildCiliumPolicy(dda metav1.Object, site string, ddURL string, hostNetwork
 			ingressAgent(podSelector, dda, hostNetwork),
 			ingressDCA(podSelector, nodeAgentPodSelector),
 			egressDCA(podSelector, nodeAgentPodSelector),
+			egressDCAToCCR(podSelector, ccrPodSelector),
 		}
 	case v2alpha1.ClusterChecksRunnerComponentName:
+		_, dcaPodSelector := GetNetworkPolicyMetadata(dda, v2alpha1.ClusterAgentComponentName)
 		policySpecs = []cilium.NetworkPolicySpec{
 			egressMetadataServerRule(podSelector),
 			egressDNS(podSelector, dnsSelectorEndpoints),
 			egressCCRDatadogIntake(podSelector, site, ddURL),
 			egressCCRToDCA(podSelector, dda),
 			egressChecks(podSelector),
+			ingressCCRFromDCA(podSelector, dcaPodSelector),
 		}
 	}
 	return policyName, dda.GetNamespace(), policySpecs
@@ -746,6 +779,47 @@ func egressDCA(podSelector metav1.LabelSelector, nodeAgentPodSelector metav1.Lab
 						},
 					},
 				},
+			},
+		},
+	}
+}
+
+func ccrAPIPortRule() []cilium.PortRule {
+	return []cilium.PortRule{
+		{
+			Ports: []cilium.PortProtocol{
+				{
+					Port:     strconv.Itoa(common.DefaultClusterChecksRunnerPort),
+					Protocol: cilium.ProtocolTCP,
+				},
+			},
+		},
+	}
+}
+
+// cilium egress from DCA to cluster checks runners
+func egressDCAToCCR(podSelector metav1.LabelSelector, ccrPodSelector metav1.LabelSelector) cilium.NetworkPolicySpec {
+	return cilium.NetworkPolicySpec{
+		Description:      "Egress to cluster checks runners",
+		EndpointSelector: podSelector,
+		Egress: []cilium.EgressRule{
+			{
+				ToEndpoints: []metav1.LabelSelector{ccrPodSelector},
+				ToPorts:     ccrAPIPortRule(),
+			},
+		},
+	}
+}
+
+// cilium ingress from DCA to cluster checks runners
+func ingressCCRFromDCA(podSelector metav1.LabelSelector, dcaPodSelector metav1.LabelSelector) cilium.NetworkPolicySpec {
+	return cilium.NetworkPolicySpec{
+		Description:      "Ingress from cluster agent",
+		EndpointSelector: podSelector,
+		Ingress: []cilium.IngressRule{
+			{
+				FromEndpoints: []metav1.LabelSelector{dcaPodSelector},
+				ToPorts:       ccrAPIPortRule(),
 			},
 		},
 	}
