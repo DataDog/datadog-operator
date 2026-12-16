@@ -96,6 +96,9 @@ func (d *Daemon) installManagedAgentInstallationIntentForwarder(ctx context.Cont
 		UpdateFunc: func(_, newObj any) {
 			d.forwardManagedAgentInstallationIntent(newObj)
 		},
+		DeleteFunc: func(obj any) {
+			d.forwardManagedAgentInstallationIntent(obj)
+		},
 	})
 	return nil
 }
@@ -120,6 +123,12 @@ func (d *Daemon) installManagedAgentInstallationCredentialForwarder(ctx context.
 }
 
 func (d *Daemon) forwardManagedAgentInstallationIntent(obj any) {
+	switch tombstone := obj.(type) {
+	case toolscache.DeletedFinalStateUnknown:
+		obj = tombstone.Obj
+	case *toolscache.DeletedFinalStateUnknown:
+		obj = tombstone.Obj
+	}
 	configMap, ok := obj.(*corev1.ConfigMap)
 	if !ok || client.ObjectKeyFromObject(configMap) != d.managedAgentInstallationIntentKey() {
 		return
@@ -148,7 +157,9 @@ func (d *Daemon) runManagedAgentInstallationIntentWorker(ctx context.Context) {
 
 		for {
 			snapshot, err := d.readCurrentManagedAgentInstallationIntent(ctx)
-			if err == nil {
+			if err != nil {
+				err = d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
+			} else {
 				err = d.handleManagedAgentInstallationIntent(ctx, snapshot)
 			}
 			if err == nil {

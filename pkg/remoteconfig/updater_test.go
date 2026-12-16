@@ -199,6 +199,7 @@ func TestRefreshUpdaterTagsPreservesClientAndFullInstallerState(t *testing.T) {
 			RunningConfigVersion:    acknowledgedOperationID,
 			HeartbeatTimestamp:      1234,
 			Completion:              0.75,
+			ProcessStates:           map[string]string{"agent": "running"},
 			Task: &pbgo.PackageStateTask{
 				Id:    acknowledgedOperationID,
 				State: pbgo.TaskState_DONE,
@@ -233,6 +234,9 @@ func TestRefreshUpdaterTagsPreservesClientAndFullInstallerState(t *testing.T) {
 	wantState := proto.Clone(originalState).(*pbgo.ClientUpdater)
 	wantState.Tags = wantTags
 	assert.True(t, proto.Equal(wantState, refreshed))
+	assert.Equal(t, map[string]string{"agent": "running"}, refreshed.GetPackages()[0].GetProcessStates())
+	refreshed.GetPackages()[0].ProcessStates["agent"] = "stopped"
+	assert.Equal(t, "running", originalState.GetPackages()[0].GetProcessStates()["agent"], "the previous snapshot's process states must remain immutable")
 	assert.Same(t, updater, updater.Client())
 
 	unchanged := updater.rcClient.GetInstallerState()

@@ -24,6 +24,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
@@ -1095,10 +1096,13 @@ func TestReadManagedAgentInstallationStateRejectsForeignOwnership(t *testing.T) 
 	require.ErrorContains(t, err, "managed Agent installation state ownership")
 }
 
-func TestRehydrateManagedAgentInstallationDoneStateRestoresTaskAndConfig(t *testing.T) {
-	d, kubeClient, rcClient := testManagedAgentInstallationDaemon(
-		[]*pbgo.PackageState{{Package: packageDatadogOperator, StableConfigVersion: testAddonInstallOperationID}},
-	)
+func TestRehydrateManagedAgentInstallationDoneStateRestoresTaskAndConfigAtomically(t *testing.T) {
+	original := &pbgo.PackageState{
+		Package:             packageDatadogOperator,
+		StableConfigVersion: "previous-config",
+		ProcessStates:       map[string]string{"agent": "running"},
+	}
+	d, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{original})
 	acknowledgedIntent := testManagedAgentInstallationIntent(
 		t,
 		testAddonInstallOperationID,
@@ -1122,11 +1126,16 @@ func TestRehydrateManagedAgentInstallationDoneStateRestoresTaskAndConfig(t *test
 	require.NoError(t, d.rehydrateManagedAgentInstallationState(context.Background()))
 
 	require.True(t, d.managedAgentInstallationTaskReserved)
-	require.Len(t, rcClient.state, 1)
-	require.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetStableConfigVersion())
-	require.NotNil(t, rcClient.state[0].GetTask())
-	assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetTask().GetId())
-	assert.Equal(t, pbgo.TaskState_DONE, rcClient.state[0].GetTask().GetState())
+	require.Len(t, rcClient.stateHistory, 1, "rehydration must publish coupled config and task evidence once")
+	require.Len(t, rcClient.stateHistory[0], 1)
+	published := rcClient.stateHistory[0][0]
+	require.Equal(t, testAddonInstallOperationID, published.GetStableConfigVersion())
+	require.NotNil(t, published.GetTask())
+	assert.Equal(t, testAddonInstallOperationID, published.GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, published.GetTask().GetState())
+	assert.Equal(t, map[string]string{"agent": "running"}, published.GetProcessStates())
+	assert.Equal(t, "previous-config", original.GetStableConfigVersion(), "the previously published package snapshot must remain immutable")
+	assert.Nil(t, original.GetTask())
 }
 
 func TestRehydrateManagedAgentInstallationDoneUninstallClearsStableConfig(t *testing.T) {
@@ -1748,7 +1757,7 @@ func TestManagedAgentInstallationReadinessTagsRejectStateFailures(t *testing.T) 
 	})
 }
 
-func TestManagedAgentInstallationIntentWorkerStopsOnReadFailure(t *testing.T) {
+func TestManagedAgentInstallationIntentWorkerRefreshesTagsOnReadFailure(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		err  error
@@ -1760,9 +1769,21 @@ func TestManagedAgentInstallationIntentWorkerStopsOnReadFailure(t *testing.T) {
 		{name: "transient error", err: errors.New("intent read failed")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil)
+			terminalTask := &pbgo.PackageStateTask{Id: testAddonInstallOperationID, State: pbgo.TaskState_DONE}
+			daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{{
+				Package:             packageDatadogOperator,
+				StableConfigVersion: testAddonInstallOperationID,
+				Task:                terminalTask,
+			}})
 			daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
 			read := make(chan struct{}, 1)
+			refreshed := make(chan struct{}, 1)
+			rcClient.refreshHook = func() {
+				select {
+				case refreshed <- struct{}{}:
+				default:
+				}
+			}
 			daemon.apiReader = &managedAgentInstallationFaultClient{
 				Client: kubeClient,
 				getError: func(key client.ObjectKey, _ client.Object) error {
@@ -1788,14 +1809,46 @@ func TestManagedAgentInstallationIntentWorkerStopsOnReadFailure(t *testing.T) {
 			case <-time.After(time.Second):
 				require.Fail(t, "worker did not read the intent")
 			}
+			select {
+			case <-refreshed:
+			case <-time.After(time.Second):
+				require.Fail(t, "worker did not refresh updater tags after the intent read failure")
+			}
 			cancel()
 			select {
 			case <-done:
 			case <-time.After(time.Second):
 				require.Fail(t, "worker did not stop")
 			}
+			require.Len(t, rcClient.state, 1)
+			assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetStableConfigVersion())
+			require.NotNil(t, rcClient.state[0].GetTask())
+			assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetTask().GetId())
+			assert.Equal(t, pbgo.TaskState_DONE, rcClient.state[0].GetTask().GetState())
 		})
 	}
+}
+
+func TestManagedAgentInstallationIntentDeleteEnqueuesRefresh(t *testing.T) {
+	informer := &recordingInformer{}
+	daemon := &Daemon{
+		cache:                             &recordingCache{informer: informer},
+		managedAgentInstallationNamespace: testManagedAgentInstallationNamespace,
+		managedAgentInstallationUpdates:   make(chan struct{}, 1),
+	}
+	require.NoError(t, daemon.installManagedAgentInstallationIntentForwarder(context.Background()))
+	require.Len(t, informer.handlers, 1)
+	intent := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name:      managedAgentInstallationIntentKey.Name,
+		Namespace: managedAgentInstallationIntentKey.Namespace,
+	}}
+
+	informer.handlers[0].OnDelete(intent)
+	require.Len(t, daemon.managedAgentInstallationUpdates, 1)
+	<-daemon.managedAgentInstallationUpdates
+
+	informer.handlers[0].OnDelete(toolscache.DeletedFinalStateUnknown{Key: "intent", Obj: intent})
+	require.Len(t, daemon.managedAgentInstallationUpdates, 1, "a tombstoned delete must also enqueue conservative tag clearing")
 }
 
 func TestManagedAgentInstallationForwardersIgnoreUnrelatedObjects(t *testing.T) {

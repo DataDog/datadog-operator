@@ -367,13 +367,7 @@ func (d *Daemon) setTaskState(pkgName, taskID string, taskState pbgo.TaskState, 
 	if d.rcClient == nil {
 		return
 	}
-	task := &pbgo.PackageStateTask{
-		Id:    taskID,
-		State: taskState,
-	}
-	if taskErr != nil {
-		task.Error = &pbgo.TaskError{Message: boundedTaskErrorMessage(taskErr)}
-	}
+	task := newPackageStateTask(taskID, taskState, taskErr)
 
 	current := d.rcClient.GetInstallerPackages()
 	updated := make([]*pbgo.PackageState, 0, len(current)+1)
@@ -396,6 +390,17 @@ func (d *Daemon) setTaskState(pkgName, taskID string, taskState pbgo.TaskState, 
 	}
 	d.rcClient.SetInstallerPackages(updated)
 	d.logInstallerState("setTaskState")
+}
+
+func newPackageStateTask(taskID string, taskState pbgo.TaskState, taskErr error) *pbgo.PackageStateTask {
+	task := &pbgo.PackageStateTask{
+		Id:    taskID,
+		State: taskState,
+	}
+	if taskErr != nil {
+		task.Error = &pbgo.TaskError{Message: boundedTaskErrorMessage(taskErr)}
+	}
+	return task
 }
 
 // rehydrateInstallerState seeds the RC installer state from the

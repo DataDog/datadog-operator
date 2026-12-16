@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -287,20 +288,56 @@ func (d *Daemon) rehydrateManagedAgentInstallationState(ctx context.Context) err
 		}
 	}
 	d.taskMu.Lock()
-	if state.TaskState == pbgo.TaskState_DONE {
-		switch state.DesiredState {
-		case managedAgentInstallationDesiredStateInstalled:
-			d.setPackageConfigVersions(packageDatadogOperator, state.OperationID, "")
-		case managedAgentInstallationDesiredStateAbsent:
-			d.setPackageConfigVersions(packageDatadogOperator, "", "")
-		}
-	}
-	d.setTaskState(packageDatadogOperator, state.OperationID, state.TaskState, taskErr)
+	d.rehydrateManagedAgentInstallationPackageState(*state, taskErr)
 	if state.TaskState == pbgo.TaskState_ERROR || state.TaskState == pbgo.TaskState_INVALID_STATE {
 		d.managedAgentInstallationTaskReserved = false
 	}
 	d.taskMu.Unlock()
 	return nil
+}
+
+func (d *Daemon) rehydrateManagedAgentInstallationPackageState(state managedAgentInstallationPersistedState, taskErr error) {
+	d.installerStateMu.Lock()
+	defer d.installerStateMu.Unlock()
+
+	if d.rcClient == nil {
+		return
+	}
+	task := newPackageStateTask(state.OperationID, state.TaskState, taskErr)
+	update := func(pkg *pbgo.PackageState) {
+		if state.TaskState == pbgo.TaskState_DONE {
+			switch state.DesiredState {
+			case managedAgentInstallationDesiredStateInstalled:
+				pkg.StableConfigVersion = state.OperationID
+				pkg.ExperimentConfigVersion = ""
+			case managedAgentInstallationDesiredStateAbsent:
+				pkg.StableConfigVersion = ""
+				pkg.ExperimentConfigVersion = ""
+			}
+		}
+		pkg.Task = task
+	}
+
+	current := d.rcClient.GetInstallerPackages()
+	updated := make([]*pbgo.PackageState, 0, len(current)+1)
+	found := false
+	for _, pkg := range current {
+		if pkg.GetPackage() == packageDatadogOperator {
+			next := proto.Clone(pkg).(*pbgo.PackageState)
+			update(next)
+			updated = append(updated, next)
+			found = true
+		} else {
+			updated = append(updated, pkg)
+		}
+	}
+	if !found {
+		next := &pbgo.PackageState{Package: packageDatadogOperator}
+		update(next)
+		updated = append(updated, next)
+	}
+	d.rcClient.SetInstallerPackages(updated)
+	d.logInstallerState("rehydrateManagedAgentInstallationState")
 }
 
 func boundedTaskErrorMessage(err error) string {

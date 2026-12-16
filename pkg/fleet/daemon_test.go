@@ -1235,6 +1235,7 @@ func TestPromoteDatadogAgentExperiment_ConfigVersionUpdatedAfterSuccess(t *testi
 // mockRCClient is a minimal RCClient used to test package state updates.
 type mockRCClient struct {
 	state           []*pbgo.PackageState
+	stateHistory    [][]*pbgo.PackageState
 	taskHistory     []*pbgo.PackageStateTask
 	refreshCalls    int
 	refreshErr      error
@@ -1303,6 +1304,7 @@ func clonePackageStates(packages []*pbgo.PackageState) []*pbgo.PackageState {
 
 func (m *mockRCClient) SetInstallerPackages(packages []*pbgo.PackageState) {
 	m.state = packages
+	m.stateHistory = append(m.stateHistory, clonePackageStates(packages))
 	for _, pkg := range packages {
 		if pkg.GetTask() == nil {
 			continue
@@ -1334,6 +1336,7 @@ func TestSetTaskState_Running(t *testing.T) {
 		RunningConfigVersion:    "running-config",
 		HeartbeatTimestamp:      1234,
 		Completion:              0.5,
+		ProcessStates:           map[string]string{"agent": "running"},
 	}
 	d, rc := testDaemonWithRC([]*pbgo.PackageState{original})
 	d.setTaskState("datadog-operator", "task-1", pbgo.TaskState_RUNNING, nil)
@@ -1350,11 +1353,14 @@ func TestSetTaskState_Running(t *testing.T) {
 	assert.Equal(t, "running-config", pkg.RunningConfigVersion)
 	assert.Equal(t, uint64(1234), pkg.HeartbeatTimestamp)
 	assert.Equal(t, float32(0.5), pkg.Completion)
+	assert.Equal(t, map[string]string{"agent": "running"}, pkg.ProcessStates)
 	require.NotNil(t, pkg.Task)
 	assert.Equal(t, "task-1", pkg.Task.Id)
 	assert.Equal(t, pbgo.TaskState_RUNNING, pkg.Task.State)
 	assert.Nil(t, pkg.Task.Error)
 	assert.Nil(t, original.Task, "the previously published package snapshot must remain immutable")
+	pkg.ProcessStates["agent"] = "stopped"
+	assert.Equal(t, "running", original.ProcessStates["agent"], "the previous snapshot's process states must remain immutable")
 }
 
 func TestSetTaskState_Done(t *testing.T) {
