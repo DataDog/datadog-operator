@@ -13,7 +13,6 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -166,12 +165,11 @@ func (x *legacyOwnerIndex) owner(ctx context.Context, resourceType v1alpha1.Supp
 		}
 		return fmt.Sprintf("%s %s is orphaned. Delete it; the adoption then goes ahead", lk.kind, key), nil
 	}
-	state := ""
 	if !obj.GetDeletionTimestamp().IsZero() {
 		// Its finalizer may still delete the object.
-		state = " and is being deleted"
+		return fmt.Sprintf("%s %s manages it and is being deleted. Annotate it with %s=%s so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 	}
-	return fmt.Sprintf("%s %s manages it%s. Annotate it with %s=%s and delete it so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, state, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
+	return fmt.Sprintf("%s %s manages it. Annotate it with %s=%s and delete it so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 }
 
 // lookup returns the indexed legacy CR for id, building the kind's index once
@@ -222,7 +220,7 @@ func (x *legacyOwnerIndex) build(ctx context.Context, idx *legacyKindIndex, lk l
 		list := lk.newList()
 		err := x.reader.List(ctx, list, client.Limit(legacyListPageSize), client.Continue(continueToken))
 		if err != nil {
-			if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+			if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
 				notInstalled = true
 				owners = nil
 				break

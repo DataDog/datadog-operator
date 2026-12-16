@@ -130,7 +130,10 @@ func TestAdoption_LegacyOwnerTerminatingStillBlocks(t *testing.T) {
 	reconcileNamed(t, r, name)
 	obj := getNamed(t, r, name)
 	assert.Equal(t, reasonAdoptionLegacyOwner, errorReason(obj))
-	assert.Contains(t, meta.FindStatusCondition(obj.Status.Conditions, "Error").Message, "is being deleted")
+	msg := meta.FindStatusCondition(obj.Status.Conditions, "Error").Message
+	assert.Contains(t, msg, "is being deleted")
+	assert.Contains(t, msg, datadoghqv1alpha1.ManagementPolicyAnnotationKey)
+	assert.NotContains(t, msg, "and delete it")
 }
 
 func TestAdoption_LegacyOwnerOrphanedMessage(t *testing.T) {
@@ -237,18 +240,38 @@ func TestAdoption_LegacyCheckFailsClosed(t *testing.T) {
 }
 
 func TestAdoption_LegacyCRDNotInstalled(t *testing.T) {
-	funcs := interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-		if _, ok := list.(*datadoghqv1alpha1.DatadogMonitorList); ok {
-			return &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "datadoghq.com", Kind: "DatadogMonitor"}}
-		}
-		return c.List(ctx, list, opts...)
-	}}
-	r := newLegacyTestReconciler(t, funcs)
-	name := "adopt"
-	require.NoError(t, r.client.Create(context.TODO(), adoptingTyped(name, datadoghqv1alpha1.Monitor, "123")))
-	reconcileNamed(t, r, name)
-	reconcileNamed(t, r, name)
-	assert.Equal(t, "123", getNamed(t, r, name).Status.Id)
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{
+			name: "no kind match",
+			err:  &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "datadoghq.com", Kind: "DatadogMonitor"}},
+		},
+		{
+			name: "not found from stale discovery",
+			err:  apierrors.NewNotFound(schema.GroupResource{Group: "datadoghq.com", Resource: "datadogmonitors"}, ""),
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var lists atomic.Int32
+			funcs := interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+				if _, ok := list.(*datadoghqv1alpha1.DatadogMonitorList); ok {
+					lists.Add(1)
+					return tt.err
+				}
+				return c.List(ctx, list, opts...)
+			}}
+			r := newLegacyTestReconciler(t, funcs)
+			for _, tc := range []struct{ name, id string }{{"adopt-1", "123"}, {"adopt-2", "456"}} {
+				require.NoError(t, r.client.Create(context.TODO(), adoptingTyped(tc.name, datadoghqv1alpha1.Monitor, tc.id)))
+				reconcileNamed(t, r, tc.name)
+				reconcileNamed(t, r, tc.name)
+				assert.Equal(t, tc.id, getNamed(t, r, tc.name).Status.Id)
+			}
+			assert.Equal(t, int32(1), lists.Load(), "notInstalled is cached after the first check")
+		})
+	}
 }
 
 // pagedReader serves DatadogMonitors in pages of two, like an API server
