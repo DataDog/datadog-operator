@@ -136,25 +136,45 @@ func TestAdoption_LegacyOwnerTerminatingStillBlocks(t *testing.T) {
 	assert.NotContains(t, msg, "and delete it")
 }
 
-func TestAdoption_LegacyOwnerOrphanedMessage(t *testing.T) {
-	t.Run("not deleting", func(t *testing.T) {
+func TestAdoption_LegacyOwnerOrphanedAllowsAdoption(t *testing.T) {
+	t.Run("orphaned allows adoption and un-orphaning blocks again", func(t *testing.T) {
 		legacy := legacyMonitor("legacy", 123)
-		legacy.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
 		r := newLegacyTestReconciler(t, interceptor.Funcs{}, legacy)
 
 		name := "adopt"
 		require.NoError(t, r.client.Create(context.TODO(), adoptingTyped(name, datadoghqv1alpha1.Monitor, "123")))
 		reconcileNamed(t, r, name)
 		reconcileNamed(t, r, name)
+		require.Equal(t, reasonAdoptionLegacyOwner, errorReason(getNamed(t, r, name)))
+
+		// Annotating the legacy CR with orphan lets adoption proceed without deleting it.
+		legacy.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		require.NoError(t, r.client.Update(context.TODO(), legacy))
+		reconcileNamed(t, r, name)
 
 		obj := getNamed(t, r, name)
-		assert.Equal(t, reasonAdoptionLegacyOwner, errorReason(obj))
-		msg := meta.FindStatusCondition(obj.Status.Conditions, "Error").Message
-		assert.Contains(t, msg, "is orphaned. Delete it")
-		assert.NotContains(t, msg, "Annotate it")
+		assert.Equal(t, "123", obj.Status.Id)
+		assert.Empty(t, errorReason(obj))
+
+		// Rollback: orphan+delete the DDGR and remove the orphan annotation on the legacy CR.
+		// The index entry must still be present so a later adoption is blocked again.
+		obj.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		require.NoError(t, r.client.Update(context.TODO(), obj))
+		require.NoError(t, r.client.Delete(context.TODO(), obj))
+		reconcileNamed(t, r, name)
+
+		delete(legacy.Annotations, datadoghqv1alpha1.ManagementPolicyAnnotationKey)
+		require.NoError(t, r.client.Update(context.TODO(), legacy))
+
+		retryName := "adopt-again"
+		require.NoError(t, r.client.Create(context.TODO(), adoptingTyped(retryName, datadoghqv1alpha1.Monitor, "123")))
+		reconcileNamed(t, r, retryName)
+		reconcileNamed(t, r, retryName)
+		assert.Equal(t, reasonAdoptionLegacyOwner, errorReason(getNamed(t, r, retryName)))
+		assert.Empty(t, getNamed(t, r, retryName).Status.Id)
 	})
 
-	t.Run("deleting", func(t *testing.T) {
+	t.Run("orphaned and terminating allows adoption", func(t *testing.T) {
 		legacy := legacyMonitor("legacy", 123)
 		legacy.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
 		legacy.Finalizers = []string{"finalizer.monitor.datadoghq.com"}
@@ -167,10 +187,8 @@ func TestAdoption_LegacyOwnerOrphanedMessage(t *testing.T) {
 		reconcileNamed(t, r, name)
 
 		obj := getNamed(t, r, name)
-		assert.Equal(t, reasonAdoptionLegacyOwner, errorReason(obj))
-		msg := meta.FindStatusCondition(obj.Status.Conditions, "Error").Message
-		assert.Contains(t, msg, "is orphaned and is being deleted")
-		assert.NotContains(t, msg, "Annotate it")
+		assert.Equal(t, "123", obj.Status.Id)
+		assert.Empty(t, errorReason(obj))
 	})
 }
 
