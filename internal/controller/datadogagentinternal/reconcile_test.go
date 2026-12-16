@@ -162,3 +162,66 @@ func TestReconcileInstanceActivatesCoreClusterChecksRunnerGroup(t *testing.T) {
 		})
 	}
 }
+
+func TestReconcileInstanceCoreClusterChecksRunnerGroupStickyUntilTurnedOff(t *testing.T) {
+	ctx := context.Background()
+	ddai := newTestDDAI("foo", nil, true)
+	ddai.Spec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true)}
+	ddai.Spec.Global.Credentials = &v2alpha1.DatadogCredentials{
+		APISecret: &v2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
+	}
+	defaults.DefaultDatadogAgentSpec(&ddai.Spec)
+	core := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, componentccr.CoreGroupName)
+	core.Generation = 1
+	core.Status = appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
+	sch := testScheme()
+	require.NoError(t, apiregistrationv1.AddToScheme(sch))
+	r := newTestReconciler(sch, ddai, core)
+	r.initializeComponentRegistry()
+
+	reconcile := func() {
+		t.Helper()
+		for range 2 {
+			require.NoError(t, r.client.Get(ctx, client.ObjectKeyFromObject(ddai), ddai))
+			_, err := r.reconcileInstance(ctx, ddai)
+			require.NoError(t, err)
+		}
+		require.NoError(t, r.client.Get(ctx, client.ObjectKeyFromObject(ddai), ddai))
+	}
+	dcaRunnerGroups := func() string {
+		t.Helper()
+		dca := &appsv1.Deployment{}
+		require.NoError(t, r.client.Get(ctx, types.NamespacedName{Namespace: ddai.Namespace, Name: component.GetClusterAgentName(ddai)}, dca))
+		for _, env := range dca.Spec.Template.Spec.Containers[0].Env {
+			if env.Name == clusterchecksfeature.DDClusterChecksRunnerGroups {
+				return env.Value
+			}
+		}
+		return ""
+	}
+
+	reconcile()
+	require.Len(t, ddai.Status.ClusterChecksRunnerGroups, 1)
+	activatedAt := ddai.Status.ClusterChecksRunnerGroups[0].ActivatedAt
+	require.NotNil(t, activatedAt)
+	require.Contains(t, dcaRunnerGroups(), `"core"`)
+
+	require.NoError(t, r.client.Get(ctx, client.ObjectKeyFromObject(core), core))
+	core.Status = appsv1.DeploymentStatus{ObservedGeneration: core.Generation, Replicas: 2, UpdatedReplicas: 2}
+	require.NoError(t, r.client.Status().Update(ctx, core))
+	reconcile()
+	require.Len(t, ddai.Status.ClusterChecksRunnerGroups, 1)
+	require.NotNil(t, ddai.Status.ClusterChecksRunnerGroups[0].ActivatedAt, "an outage doesn't deactivate core")
+	require.True(t, activatedAt.Equal(ddai.Status.ClusterChecksRunnerGroups[0].ActivatedAt))
+	cond := condition.GetDDAICondition(&ddai.Status, common.CoreClusterChecksRunnerGroupActiveConditionType)
+	require.NotNil(t, cond)
+	require.Equal(t, metav1.ConditionTrue, cond.Status)
+	require.Contains(t, dcaRunnerGroups(), `"core"`)
+
+	delete(ddai.Annotations, v2alpha1.AnnotationExperimentalCoreChecksRunnerDefault)
+	require.NoError(t, r.client.Update(ctx, ddai))
+	reconcile()
+	require.Empty(t, ddai.Status.ClusterChecksRunnerGroups)
+	require.Nil(t, condition.GetDDAICondition(&ddai.Status, common.CoreClusterChecksRunnerGroupActiveConditionType))
+	require.NotContains(t, dcaRunnerGroups(), `"core"`)
+}

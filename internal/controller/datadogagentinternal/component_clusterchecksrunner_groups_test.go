@@ -525,6 +525,7 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 	http := []componentccr.Group{{Name: "http", Checks: []string{"http_check"}}}
 	waiting := []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}}
 	activatedEarlier := []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &earlier}}
+	waitingCondition := metav1.Condition{Type: common.CoreClusterChecksRunnerGroupActiveConditionType, Status: metav1.ConditionFalse, Reason: "WaitingForAvailableRunner", LastTransitionTime: earlier}
 
 	tests := []struct {
 		name          string
@@ -537,6 +538,7 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 		wantActivated []string
 		wantStatus    []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus
 		wantCondition metav1.ConditionStatus
+		wantWaitSince *metav1.Time
 		wantEvent     bool
 	}{
 		{
@@ -551,6 +553,34 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 2, UpdatedReplicas: 2},
 			wantStatus:    waiting,
 			wantCondition: metav1.ConditionFalse,
+		},
+		{
+			name:          "core scaled to zero has no available runner",
+			coreKnob:      true,
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2},
+			wantStatus:    waiting,
+			wantCondition: metav1.ConditionFalse,
+		},
+		{
+			name:          "core keeps the time it started waiting",
+			coreKnob:      true,
+			status:        waiting,
+			conditions:    []metav1.Condition{waitingCondition},
+			deployment:    &appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 2, UpdatedReplicas: 2},
+			wantStatus:    waiting,
+			wantCondition: metav1.ConditionFalse,
+			wantWaitSince: &earlier,
+		},
+		{
+			name:          "a waiting core turns active at its activation",
+			coreKnob:      true,
+			status:        waiting,
+			conditions:    []metav1.Condition{waitingCondition},
+			deployment:    &available,
+			wantActivated: []string{componentccr.CoreGroupName},
+			wantStatus:    []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &now}},
+			wantCondition: metav1.ConditionTrue,
+			wantEvent:     true,
 		},
 		{
 			name:          "core's available runner predates the current generation",
@@ -655,6 +685,9 @@ func TestActivateClusterChecksRunnerGroups(t *testing.T) {
 					assert.True(t, tt.wantStatus[0].ActivatedAt.Equal(&cond.LastTransitionTime), "the condition turns True when core was first activated, at %s", cond.LastTransitionTime)
 				} else {
 					assert.Equal(t, "WaitingForAvailableRunner", cond.Reason)
+					if tt.wantWaitSince != nil {
+						assert.True(t, tt.wantWaitSince.Equal(&cond.LastTransitionTime), "waiting since %s", cond.LastTransitionTime)
+					}
 				}
 			}
 
@@ -715,6 +748,60 @@ func TestActivateClusterChecksRunnerGroupsRecordError(t *testing.T) {
 	assert.Empty(t, r.activateClusterChecksRunnerGroups(context.Background(), ddai, newStatus, metav1.Now()), "an unrecorded activation keeps the group waiting")
 	assertGroupStatuses(t, []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName}}, newStatus.ClusterChecksRunnerGroups)
 	assert.Empty(t, recorder.Events)
+}
+
+func TestActivateClusterChecksRunnerGroupsKeepsTheRestOfTheStatus(t *testing.T) {
+	ddai := newTestDDAI("foo", nil, true)
+	ddai.Status.Conditions = []metav1.Condition{{Type: "ClusterAgentReconcile", Status: metav1.ConditionTrue, Reason: "Success", LastTransitionTime: metav1.Now()}}
+	ddai.Status.RemoteConfigConfiguration = &datadoghqv2alpha1.RemoteConfigConfiguration{}
+	ddai.Status.ClusterAgent = &datadoghqv2alpha1.DeploymentStatus{Replicas: 1, AvailableReplicas: 1}
+	deployment := newGroupDeployment(ddai, componentccr.CoreGroupName, 1, appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1})
+	r := newTestReconciler(testScheme(), ddai.DeepCopy(), deployment)
+	require.NoError(t, r.client.Get(context.Background(), client.ObjectKeyFromObject(ddai), ddai))
+	r.recorder = record.NewFakeRecorder(10)
+
+	newStatus := ddai.Status.DeepCopy()
+	require.Equal(t, []string{componentccr.CoreGroupName}, r.activateClusterChecksRunnerGroups(context.Background(), ddai, newStatus, metav1.Now()))
+
+	stored := &datadoghqv1alpha1.DatadogAgentInternal{}
+	require.NoError(t, r.client.Get(context.Background(), client.ObjectKeyFromObject(ddai), stored))
+	require.Len(t, stored.Status.ClusterChecksRunnerGroups, 1)
+	assert.NotNil(t, stored.Status.ClusterChecksRunnerGroups[0].ActivatedAt)
+	assert.Equal(t, ddai.Status.Conditions[0].Type, stored.Status.Conditions[0].Type)
+	assert.NotNil(t, stored.Status.RemoteConfigConfiguration)
+	assert.Equal(t, ddai.Status.ClusterAgent, stored.Status.ClusterAgent)
+}
+
+func TestActivateClusterChecksRunnerGroupsRecoversFromAReadError(t *testing.T) {
+	ctx := context.Background()
+	activatedAt := metav1.NewTime(time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC))
+	ddai := newTestDDAI("foo", nil, true)
+	stored := ddai.DeepCopy()
+	stored.Status.ClusterChecksRunnerGroups = []datadoghqv1alpha1.ClusterChecksRunnerGroupStatus{{Name: componentccr.CoreGroupName, ActivatedAt: &activatedAt}}
+	rollingOut := newGroupDeployment(ddai, componentccr.CoreGroupName, 3, appsv1.DeploymentStatus{ObservedGeneration: 2, Replicas: 1, AvailableReplicas: 1})
+	r := newTestReconciler(testScheme(), stored, rollingOut)
+	r.apiReader = interceptor.NewClient(r.client.(client.WithWatch), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("boom")
+		},
+	})
+	recorder := record.NewFakeRecorder(10)
+	r.recorder = recorder
+
+	// The cached DDAI lags the recorded activation and the uncached read fails, so this reconcile keeps core waiting.
+	newStatus := ddai.Status.DeepCopy()
+	assert.Empty(t, r.activateClusterChecksRunnerGroups(ctx, ddai, newStatus, metav1.Now()))
+
+	// The record survives, so the next reconcile activates core again with its original time.
+	require.NoError(t, r.client.Get(ctx, client.ObjectKeyFromObject(ddai), ddai))
+	newStatus = ddai.Status.DeepCopy()
+	assert.Equal(t, []string{componentccr.CoreGroupName}, r.activateClusterChecksRunnerGroups(ctx, ddai, newStatus, metav1.Now()))
+	assertGroupStatuses(t, stored.Status.ClusterChecksRunnerGroups, newStatus.ClusterChecksRunnerGroups)
+	cond := meta.FindStatusCondition(newStatus.Conditions, common.CoreClusterChecksRunnerGroupActiveConditionType)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionTrue, cond.Status)
+	assert.True(t, activatedAt.Equal(&cond.LastTransitionTime))
+	assert.Empty(t, recorder.Events, "core isn't activated a second time")
 }
 
 func TestIsEqualStatusClusterChecksRunnerGroups(t *testing.T) {
