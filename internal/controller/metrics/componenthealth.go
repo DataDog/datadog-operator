@@ -27,17 +27,19 @@ var (
 		[]string{"component", "issue_type"},
 	)
 
-	// ComponentHealthIssuesActive is the number of pods currently exhibiting each
-	// issue type per component. It is a gauge: it rises as pods hit an issue and
-	// falls as they recover, reaching 0 when a component-level issue clears. Query
-	// it as > 0 to know whether a component currently has an open issue of a given
-	// type. Labels are kept to component and issue type (no pod/namespace) to bound
-	// cardinality — the affected pods live in the emitted issue, not in tags.
+	// ComponentHealthIssuesActive is the number of members currently exhibiting each
+	// issue type per component. A member is a pod for pod-derived issues and a
+	// DatadogAgentInternal for status-derived issues. It is a gauge: it rises as
+	// members hit an issue and falls as they recover, reaching 0 when a
+	// component-level issue clears. Query it as > 0 to know whether a component
+	// currently has an open issue of a given type. Labels are kept to component and
+	// issue type (no member/namespace) to bound cardinality — the affected pods live
+	// in the emitted issue, not in tags.
 	ComponentHealthIssuesActive = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Subsystem: componentHealthSubsystem,
 			Name:      "issues_active",
-			Help:      "Number of pods currently exhibiting each health issue type per managed cluster-level component.",
+			Help:      "Number of members (pods, or DatadogAgentInternals for status-derived issues) currently exhibiting each health issue type per managed component.",
 		},
 		[]string{"component", "issue_type"},
 	)

@@ -14,8 +14,11 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -29,20 +32,34 @@ const (
 )
 
 const (
+	// Pod-status-derived issues (detected from a component pod's status; see
+	// DetectPodIssues).
 	IssueOOMKilled        = "component_oomkilled"
 	IssueCrashLooping     = "component_crash_looping"
 	IssueUnschedulable    = "component_unschedulable"
 	IssueImagePullFailure = "image_pull_failure"
+
+	// Status-derived issues (detected from the component's rollout state and
+	// reconcile condition on the DatadogAgentInternal status; see
+	// DetectComponentStatusIssues).
+	IssueUnavailable     = "component_unavailable"
+	IssueReconcileFailed = "component_reconcile_failed"
 )
 
-// AllIssueTypes is the catalog of issue types this package detects. It is used by
-// the controller's startup resolve sweep to enumerate the issue space that may
-// need an explicit RESOLVED signal after an operator restart.
-var AllIssueTypes = []string{
+// PodIssueTypes is the catalog of pod-status-derived issue types
+// (DetectPodIssues), enumerated by the pod-watch startup resolve sweep.
+var PodIssueTypes = []string{
 	IssueOOMKilled,
 	IssueCrashLooping,
 	IssueUnschedulable,
 	IssueImagePullFailure,
+}
+
+// StatusIssueTypes is the catalog of status-derived issue types
+// (DetectComponentStatusIssues), enumerated by the DDAI-watch startup resolve sweep.
+var StatusIssueTypes = []string{
+	IssueUnavailable,
+	IssueReconcileFailed,
 }
 
 // We should be able to drop issue severity of each issue type
@@ -56,6 +73,8 @@ var issueSeverity = map[string]Severity{
 	IssueCrashLooping:     SeverityHigh,
 	IssueUnschedulable:    SeverityHigh,
 	IssueImagePullFailure: SeverityMedium,
+	IssueUnavailable:      SeverityHigh,
+	IssueReconcileFailed:  SeverityHigh,
 }
 
 // SeverityForIssueType returns the catalog severity for a known issue type, or
@@ -87,6 +106,7 @@ type DetectedIssue struct {
 	Container string // container the issue relates to, empty for pod-level issues
 	Reason    string // raw Kubernetes reason (OOMKilled, CrashLoopBackOff, Unschedulable, ...)
 	Message   string // human-readable detail
+	Workload  string // for status issues, the affected Deployment/DaemonSet name; empty for pod issues
 }
 
 // ComponentIssue is a health issue reported at the component (deployment) level:
@@ -102,7 +122,11 @@ type ComponentIssue struct {
 	IssueType    string
 	Severity     Severity
 	Namespace    string
-	AffectedPods []string // names of the pods currently exhibiting the issue
+	AffectedPods []string // names of the pods currently exhibiting the issue (pod-derived issues)
+	// AffectedWorkloads are the Deployment/DaemonSet names currently exhibiting the
+	// issue (status-derived issues). With DatadogAgentProfiles a component can have
+	// several DaemonSets, so this identifies which ones are affected.
+	AffectedWorkloads []string
 
 	// Lifecycle metadata, populated by the controller and reported to the backend
 	// (health-platform PersistedIssue). FirstSeen is when the issue first appeared,
@@ -239,4 +263,87 @@ func hasIssueForContainer(issues []DetectedIssue, issueType, container string) b
 		}
 	}
 	return false
+}
+
+// statusIssue builds a component-level (status-derived) DetectedIssue. workload is
+// the affected Deployment/DaemonSet name. PodName/Container are left empty: these
+// issues are not attributable to a pod.
+func statusIssue(component, namespace, issueType, reason, msg, workload string) DetectedIssue {
+	return DetectedIssue{
+		Component: component,
+		IssueType: issueType,
+		Severity:  issueSeverity[issueType],
+		Namespace: namespace,
+		Reason:    reason,
+		Message:   msg,
+		Workload:  workload,
+	}
+}
+
+// reconcileFailedIssue returns an IssueReconcileFailed for component when the
+// reconcile condition is present and False. Shared by the Deployment and DaemonSet
+// status detectors, since the reconcile condition is component-type agnostic.
+func reconcileFailedIssue(component, namespace, workload string, reconcileCond *metav1.Condition) (DetectedIssue, bool) {
+	if reconcileCond == nil || reconcileCond.Status != metav1.ConditionFalse {
+		return DetectedIssue{}, false
+	}
+	return statusIssue(component, namespace, IssueReconcileFailed, reconcileCond.Reason,
+		fmt.Sprintf("%s reconciliation failed: %s", component, reconcileCond.Message), workload), true
+}
+
+// DetectComponentStatusIssues returns the status-derived health issues for a
+// managed cluster-level component (a Deployment) from its DeploymentStatus and
+// reconcile condition. Inputs may be nil (component not yet observed), yielding no
+// issue of that kind.
+//
+//   - IssueUnavailable is raised on the computed rollout State Failed. Gating on
+//     State rather than AvailableReplicas != Replicas excludes in-progress
+//     rollouts (Updating/Progressing), so only genuine replica failures report.
+//   - IssueReconcileFailed is raised when the reconcile condition is present and
+//     False.
+func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.DeploymentStatus, reconcileCond *metav1.Condition) []DetectedIssue {
+	var issues []DetectedIssue
+	workload := ""
+	if deploy != nil {
+		workload = deploy.DeploymentName
+	}
+
+	reconcileIssue, reconcileFailed := reconcileFailedIssue(component, namespace, workload, reconcileCond)
+
+	// Only an observed replica failure is a rollout issue. The operator also sets
+	// State == Failed synthetically when it can't create/update the Deployment (a
+	// reconcile error passes a nil Deployment to UpdateDeploymentStatus), which is
+	// reported as a reconcile failure instead, so skip the rollout issue then.
+	if !reconcileFailed && deploy != nil && deploy.State == string(condition.DatadogAgentStateFailed) {
+		issues = append(issues, statusIssue(component, namespace, IssueUnavailable, string(condition.DatadogAgentStateFailed),
+			fmt.Sprintf("%s deployment rollout is failing: %s (available %d/%d)",
+				component, deploy.Status, deploy.AvailableReplicas, deploy.Replicas), workload))
+	}
+
+	if reconcileFailed {
+		issues = append(issues, reconcileIssue)
+	}
+
+	return issues
+}
+
+// DetectAgentStatusIssues returns the status-derived health issues for the node
+// Agent from its reconcile condition. ds is used only for the affected DaemonSet
+// name in the report.
+//
+// The node Agent is a DaemonSet, whose availability is not a well-defined health
+// signal (its rollout State never reaches Failed, and Available != Desired flaps on
+// node churn and rolling updates), so IssueUnavailable is intentionally not reported
+// for it. Only IssueReconcileFailed is, when the reconcile condition is present and
+// False.
+func DetectAgentStatusIssues(component, namespace string, ds *v2alpha1.DaemonSetStatus, reconcileCond *metav1.Condition) []DetectedIssue {
+	workload := ""
+	if ds != nil {
+		workload = ds.DaemonsetName
+	}
+	var issues []DetectedIssue
+	if issue, ok := reconcileFailedIssue(component, namespace, workload, reconcileCond); ok {
+		issues = append(issues, issue)
+	}
+	return issues
 }

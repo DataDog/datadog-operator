@@ -921,6 +921,12 @@ rules:
   - get
   - update
 - apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - patch
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
@@ -1425,7 +1431,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 08a9ef280d6915347398b7f99bddbd1f
+    agent.datadoghq.com/agentspechash: 6238273d4e41e40578be34073bd84dc7
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1870,7 +1876,7 @@ spec:
       hostPID: true
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c
@@ -2287,7 +2293,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: aa45cd058cb53d0c7bf8a6ef8c1b1e03
+    agent.datadoghq.com/agentspechash: 0db249d9843991efeba18158786c0636
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2409,7 +2415,7 @@ spec:
           value: "true"
         - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
           value: "true"
-        image: registry.datadoghq.com/agent:7.86.1
+        image: registry.datadoghq.com/agent:7.86.2
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -2464,7 +2470,7 @@ spec:
         command:
         - bash
         - -c
-        image: registry.datadoghq.com/agent:7.86.1
+        image: registry.datadoghq.com/agent:7.86.2
         name: init-config
         resources: {}
         volumeMounts:
@@ -2493,7 +2499,7 @@ spec:
         command:
         - bash
         - -c
-        image: registry.datadoghq.com/agent:7.86.1
+        image: registry.datadoghq.com/agent:7.86.2
         name: init-copy-check-assets
         resources: {}
         securityContext:
