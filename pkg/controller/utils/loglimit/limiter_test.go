@@ -67,8 +67,12 @@ func TestThrottle_SuppressAndRollover(t *testing.T) {
 	base, logs := newTestLogger(zapcore.InfoLevel)
 	logger := Attach(base, lim, "scope-a")
 
+	emitAdvisory := func() {
+		Throttle(logger).Info("version too old", "version", "7.70.0")
+	}
+
 	// First sighting logs at Info without a suppressed field.
-	Throttle(logger).Info("version too old", "version", "7.70.0")
+	emitAdvisory()
 	require.Equal(t, 1, logs.Len())
 	entry := logs.All()[0]
 	assert.Equal(t, zapcore.InfoLevel, entry.Level)
@@ -79,18 +83,18 @@ func TestThrottle_SuppressAndRollover(t *testing.T) {
 
 	// Repeats inside the window are suppressed at Info level.
 	advance(15 * time.Second)
-	Throttle(logger).Info("version too old", "version", "7.70.0")
+	emitAdvisory()
 	advance(15 * time.Second)
-	Throttle(logger).Info("version too old", "version", "7.70.0")
+	emitAdvisory()
 	assert.Equal(t, 1, logs.Len())
 
-	// Different message in the same scope logs independently.
+	// Different call site in the same scope logs independently.
 	Throttle(logger).Info("other advisory")
 	assert.Equal(t, 2, logs.Len())
 
 	// After the window elapses, next sighting logs at Info with prior suppressed count.
 	advance(10 * time.Minute)
-	Throttle(logger).Info("version too old", "version", "7.70.0")
+	emitAdvisory()
 	require.Equal(t, 3, logs.Len())
 	rollover := logs.All()[2]
 	assert.Equal(t, zapcore.InfoLevel, rollover.Level)
@@ -99,10 +103,58 @@ func TestThrottle_SuppressAndRollover(t *testing.T) {
 
 	// Subsequent window with zero suppressed repeats omits the suppressed field.
 	advance(10 * time.Minute)
-	Throttle(logger).Info("version too old", "version", "7.70.0")
+	emitAdvisory()
 	require.Equal(t, 4, logs.Len())
 	_, hasSuppressed = logs.All()[3].ContextMap()["suppressed"]
 	assert.False(t, hasSuppressed)
+}
+
+func TestThrottle_DynamicMessageDoesNotBlowUpCardinality(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	logger := Attach(base, lim, "scope-a")
+
+	// Dynamic msg text from the same call site still deduplicates to a single entry.
+	for i := range 20 {
+		Throttle(logger).Info(fmt.Sprintf("dynamic advisory #%d", i))
+	}
+
+	assert.Equal(t, 1, logs.Len())
+	assert.Len(t, lim.entries, 1)
+}
+
+func TestThrottle_DistinctCallSitesSameMessageDoNotCollide(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	logger := Attach(base, lim, "scope-a")
+
+	// Two distinct call sites logging the same generic message do not silence each other.
+	Throttle(logger).Info("agent version is too low")
+	Throttle(logger).Info("agent version is too low")
+
+	assert.Equal(t, 2, logs.Len())
+	assert.Len(t, lim.entries, 2)
+}
+
+func TestThrottle_HelperWithCallDepthKeysOnCaller(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	logger := Attach(base, lim, "scope-a")
+
+	logViaHelper := func(msg string) {
+		Throttle(logger.WithCallDepth(1)).Info(msg)
+	}
+
+	// Each caller of a WithCallDepth(1) helper gets its own call-site bucket.
+	for range 3 {
+		logViaHelper("helper advisory")
+	}
+	for range 3 {
+		logViaHelper("helper advisory")
+	}
+
+	assert.Equal(t, 2, logs.Len())
+	assert.Len(t, lim.entries, 2)
 }
 
 func TestThrottleFor_OverridesWindow(t *testing.T) {
@@ -110,13 +162,17 @@ func TestThrottleFor_OverridesWindow(t *testing.T) {
 	base, logs := newTestLogger(zapcore.InfoLevel)
 	logger := Attach(base, lim, "scope-a")
 
-	ThrottleFor(logger, 1*time.Minute).Info("short window")
+	emitShort := func() {
+		ThrottleFor(logger, 1*time.Minute).Info("short window")
+	}
+
+	emitShort()
 	advance(30 * time.Second)
-	ThrottleFor(logger, 1*time.Minute).Info("short window")
+	emitShort()
 	assert.Equal(t, 1, logs.Len())
 
 	advance(31 * time.Second)
-	ThrottleFor(logger, 1*time.Minute).Info("short window")
+	emitShort()
 	require.Equal(t, 2, logs.Len())
 	assert.Equal(t, uint32(1), logs.All()[1].ContextMap()["suppressed"])
 }
@@ -126,9 +182,13 @@ func TestThrottle_DemotesToDebugWhenSuppressed(t *testing.T) {
 	base, logs := newTestLogger(zapcore.DebugLevel)
 	logger := Attach(base, lim, "scope-a")
 
-	Throttle(logger).Info("advisory", "k", "v")
+	emit := func() {
+		Throttle(logger).Info("advisory", "k", "v")
+	}
+
+	emit()
 	advance(15 * time.Second)
-	Throttle(logger).Info("advisory", "k", "v")
+	emit()
 
 	require.Equal(t, 2, logs.Len())
 	assert.Equal(t, zapcore.InfoLevel, logs.All()[0].Level)
@@ -143,11 +203,15 @@ func TestThrottle_ErrorSuppressAndDemote(t *testing.T) {
 	logger := Attach(base, lim, "scope-a")
 	errBoom := errors.New("bad config")
 
-	Throttle(logger).Error(errBoom, "invalid config")
+	emitErr := func() {
+		Throttle(logger).Error(errBoom, "invalid config")
+	}
+
+	emitErr()
 	advance(15 * time.Second)
-	Throttle(logger).Error(errBoom, "invalid config")
+	emitErr()
 	advance(10 * time.Minute)
-	Throttle(logger).Error(errBoom, "invalid config")
+	emitErr()
 
 	require.Equal(t, 3, logs.Len())
 	assert.Equal(t, zapcore.ErrorLevel, logs.All()[0].Level)
@@ -161,13 +225,14 @@ func TestWithValuesAndWithName_PreserveLimiterAndContextFields(t *testing.T) {
 	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	base, logs := newTestLogger(zapcore.InfoLevel)
 
-	// Simulate reconcileLogConstructor -> controller-runtime reconcileID -> pkg/trace span IDs.
+	// Simulate reconcileLogConstructor -> controller-runtime reconcileID -> child logger.
 	logger := Attach(base.WithName("controllers.DatadogAgentInternal").WithValues("namespace", "datadog", "name", "dda"), lim, "datadog/dda")
 	logger = logger.WithValues("reconcileID", "req-1")
 	logger = logger.WithValues("dd.trace_id", "12345").WithName("kueue")
 
-	Throttle(logger).Info("advisory")
-	Throttle(logger).Info("advisory")
+	for range 2 {
+		Throttle(logger).Info("advisory")
+	}
 
 	require.Equal(t, 1, logs.Len())
 	entry := logs.All()[0]
@@ -198,46 +263,47 @@ func TestWithObjectScope_IsolatesObjectsAndResetsOnChanges(t *testing.T) {
 		Annotations: map[string]string{"agent.datadoghq.com/kueue-enabled": "true"},
 	}
 
-	ctxFor := func(obj metav1.Object) context.Context {
+	emitFor := func(obj metav1.Object) {
 		reqLogger := Attach(base, lim, obj.GetNamespace()+"/"+obj.GetName())
-		ctx := ctrl.LoggerInto(context.Background(), reqLogger)
-		return WithObjectScope(ctx, obj)
+		ctx := WithObjectScope(ctrl.LoggerInto(context.Background(), reqLogger), obj)
+		Throttle(ctrl.LoggerFrom(ctx)).Info("advisory")
 	}
 
 	// Object A logs once, then is suppressed.
-	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
-	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
+	emitFor(objA)
+	emitFor(objA)
 	assert.Equal(t, 1, logs.Len())
 
 	// Object B is not suppressed by Object A.
-	Throttle(ctrl.LoggerFrom(ctxFor(objB))).Info("advisory")
+	emitFor(objB)
 	assert.Equal(t, 2, logs.Len())
 
 	// Spec change (Generation bump) on Object A logs immediately.
 	objA.Generation = 2
-	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
+	emitFor(objA)
 	assert.Equal(t, 3, logs.Len())
 
 	// Annotation change (without Generation bump) on Object A logs immediately.
 	objA.Annotations["agent.datadoghq.com/kueue-config"] = `{"clusterAgentEvents":true}`
-	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
+	emitFor(objA)
 	assert.Equal(t, 4, logs.Len())
 
 	// Unchanged Object A is suppressed again.
-	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
+	emitFor(objA)
 	assert.Equal(t, 4, logs.Len())
 
 	// Unrelated and transient annotations do not bust the rate-limit scope.
 	objA.Annotations["kubectl.kubernetes.io/last-applied-configuration"] = `{"v":1}`
 	objA.Annotations["experiment.datadoghq.com/status"] = "running"
 	objA.Annotations["fleet.datadoghq.com/pending"] = "op-1"
-	Throttle(ctrl.LoggerFrom(ctxFor(objA))).Info("advisory")
+	emitFor(objA)
 	assert.Equal(t, 4, logs.Len())
 
 	// Nil object preserves the existing scope instead of clobbering it with "".
 	ctxNil := WithObjectScope(ctrl.LoggerInto(context.Background(), Attach(base, lim, "ns/dda-nil")), nil)
-	Throttle(ctrl.LoggerFrom(ctxNil)).Info("nil-obj advisory")
-	Throttle(ctrl.LoggerFrom(ctxNil)).Info("nil-obj advisory")
+	for range 2 {
+		Throttle(ctrl.LoggerFrom(ctxNil)).Info("nil-obj advisory")
+	}
 	assert.Equal(t, 1, logs.FilterMessage("nil-obj advisory").Len())
 }
 
@@ -275,19 +341,21 @@ func TestLimiter_BoundedEntriesPruneAndPassThrough(t *testing.T) {
 	base, logs := newTestLogger(zapcore.InfoLevel)
 	logger := Attach(base, lim, "scope")
 
-	// Fill to capacity (2 entries).
+	// Fill to capacity (2 distinct call-site entries).
 	Throttle(logger).Info("msg-1")
 	Throttle(logger).Info("msg-2")
-	// Third distinct key while capacity is full passes through without growing map.
-	Throttle(logger).Info("msg-3")
-	Throttle(logger).Info("msg-3")
+	// Third distinct call site while capacity is full passes through without growing map.
+	for range 2 {
+		Throttle(logger).Info("msg-3")
+	}
 	assert.Equal(t, 4, logs.Len())
 	assert.Len(t, lim.entries, 2)
 
-	// After window expires, inserting a new key prunes expired entries and tracks it.
+	// After window expires, inserting a new call site prunes expired entries and tracks it.
 	advance(6 * time.Minute)
-	Throttle(logger).Info("msg-4")
-	Throttle(logger).Info("msg-4")
+	for range 2 {
+		Throttle(logger).Info("msg-4")
+	}
 	assert.Equal(t, 5, logs.Len())
 	assert.Len(t, lim.entries, 1)
 }
@@ -305,10 +373,12 @@ func TestLimiter_DisabledWhenNonPositiveWindow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := logs.Len()
 			logger := Attach(base, tc.lim, "scope")
-			Throttle(logger).Info("advisory")
-			Throttle(logger).Info("advisory")
-			ThrottleFor(logger, time.Minute).Info("advisory")
-			ThrottleFor(logger, time.Minute).Info("advisory")
+			for range 2 {
+				Throttle(logger).Info("advisory")
+			}
+			for range 2 {
+				ThrottleFor(logger, time.Minute).Info("advisory")
+			}
 			assert.Equal(t, 4, logs.Len()-before)
 		})
 	}
@@ -333,8 +403,9 @@ func TestThrottle_ErrorNilDemote(t *testing.T) {
 	base, logs := newTestLogger(zapcore.DebugLevel)
 	logger := Attach(base, lim, "scope")
 
-	Throttle(logger).Error(nil, "nil error msg")
-	Throttle(logger).Error(nil, "nil error msg")
+	for range 2 {
+		Throttle(logger).Error(nil, "nil error msg")
+	}
 
 	require.Equal(t, 2, logs.Len())
 	assert.Equal(t, zapcore.ErrorLevel, logs.All()[0].Level)

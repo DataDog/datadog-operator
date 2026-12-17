@@ -12,6 +12,7 @@ import (
 
 	"github.com/DataDog/dd-trace-go/v2/ddtrace/ext"
 	"github.com/DataDog/dd-trace-go/v2/ddtrace/mocktracer"
+	"github.com/go-logr/logr"
 	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,9 +48,12 @@ func TestReconcileLogConstructor_RateLimiting(t *testing.T) {
 
 	// Opt-in throttled logs suppress repeats for the same object while keeping
 	// full context fields, and do not suppress other objects.
-	loglimit.Throttle(loggerA1).Info("feature advisory")
-	loglimit.Throttle(loggerA2).Info("feature advisory")
-	loglimit.Throttle(loggerB1).Info("feature advisory")
+	emitAdvisory := func(l logr.Logger) {
+		loglimit.Throttle(l).Info("feature advisory")
+	}
+	emitAdvisory(loggerA1)
+	emitAdvisory(loggerA2)
+	emitAdvisory(loggerB1)
 
 	advisories := logs.FilterMessage("feature advisory").All()
 	require.Len(t, advisories, 2)
@@ -67,14 +71,16 @@ func TestReconcileLogConstructor_RateLimiting(t *testing.T) {
 		Name:       "dda-a",
 		Generation: 1,
 	}
-	ctx := loglimit.WithObjectScope(ctrl.LoggerInto(context.Background(), ctor(reqA)), obj)
-	loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("scoped advisory")
-	loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("scoped advisory")
+	emitScoped := func() {
+		ctx := loglimit.WithObjectScope(ctrl.LoggerInto(context.Background(), ctor(reqA)), obj)
+		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("scoped advisory")
+	}
+	emitScoped()
+	emitScoped()
 	assert.Equal(t, 1, logs.FilterMessage("scoped advisory").Len())
 
 	obj.Generation = 2
-	ctx = loglimit.WithObjectScope(ctrl.LoggerInto(context.Background(), ctor(reqA)), obj)
-	loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("scoped advisory")
+	emitScoped()
 	assert.Equal(t, 2, logs.FilterMessage("scoped advisory").Len())
 }
 
@@ -113,15 +119,18 @@ func TestReconcileLogConstructor_RateLimitingWithTracing(t *testing.T) {
 		_, expectedFile, expectedLine, ok = runtime.Caller(0)
 		require.True(t, ok)
 		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("traced advisory") // expectedLine + 2
+		// Second distinct call site with identical message verifies PC resolves past spanSink.Info.
+		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("traced advisory")
 	}
 
 	runReconcile("rec-1")
 	runReconcile("rec-2")
 
 	entries := logs.FilterMessage("traced advisory").All()
-	require.Len(t, entries, 1, "repeat inside window must be suppressed even when pkg/trace spanSink is active")
+	require.Len(t, entries, 2, "each distinct call site emits once and suppresses repeats even when pkg/trace spanSink is active")
 	assert.Equal(t, expectedFile, entries[0].Caller.File)
 	assert.Equal(t, expectedLine+2, entries[0].Caller.Line)
+	assert.Equal(t, expectedLine+4, entries[1].Caller.Line)
 
 	// Verify trace/span IDs are present exactly once (no duplicate spanSink stacking).
 	var traceIDCount, spanIDCount int
@@ -140,5 +149,5 @@ func TestReconcileLogConstructor_RateLimitingWithTracing(t *testing.T) {
 	// Generation bump resets throttling immediately even with tracing enabled.
 	obj.Generation = 2
 	runReconcile("rec-3")
-	assert.Equal(t, 2, logs.FilterMessage("traced advisory").Len())
+	assert.Equal(t, 4, logs.FilterMessage("traced advisory").Len())
 }
