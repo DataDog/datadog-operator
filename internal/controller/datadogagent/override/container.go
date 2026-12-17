@@ -257,12 +257,11 @@ func overrideAppArmorProfile(containerName apicommon.AgentContainerName, manager
 // withHealthPort returns a copy of probe that targets healthPort, if probe is an HTTP probe on the
 // default Agent health port. Any other probe is returned unchanged.
 func withHealthPort(probe *corev1.Probe, healthPort int32) *corev1.Probe {
-	if probe == nil || probe.HTTPGet == nil || probe.HTTPGet.Port.Type != intstr.Int ||
-		probe.HTTPGet.Port.IntVal != constants.DefaultAgentHealthPort {
-		return probe
+	if probe != nil && probe.HTTPGet != nil && probe.HTTPGet.Port.Type == intstr.Int &&
+		probe.HTTPGet.Port.IntVal == constants.DefaultAgentHealthPort {
+		probe = probe.DeepCopy()
+		probe.HTTPGet.Port = intstr.FromInt32(healthPort)
 	}
-	probe = probe.DeepCopy()
-	probe.HTTPGet.Port = intstr.FromInt32(healthPort)
 	return probe
 }
 
