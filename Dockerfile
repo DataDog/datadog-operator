@@ -3,11 +3,12 @@ ARG FIPS_ENABLED=false
 # Set by Makefile from AgentLatestVersion; required as a build arg for direct Docker builds.
 ARG SGC_VERSION
 ARG SGC_TAG_SUFFIX
+ARG GO_BUILDER_IMAGE=golang:1.26.12
 
 FROM registry.datadoghq.com/secret-generic-connector:${SGC_VERSION}${SGC_TAG_SUFFIX} AS sgc
 
 # Build the manager binary
-FROM golang:1.26.12 AS builder
+FROM ${GO_BUILDER_IMAGE} AS builder
 
 WORKDIR /workspace
 # Copy the Go Modules manifests

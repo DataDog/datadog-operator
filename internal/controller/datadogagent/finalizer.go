@@ -30,9 +30,6 @@ func (r *Reconciler) deleteResource() finalizer.ResourceDeleteFunc {
 
 func (r *Reconciler) finalizeDad(ctx context.Context, obj client.Object) error {
 	logger := ctrl.LoggerFrom(ctx)
-	if r.options.OperatorMetricsEnabled {
-		r.forwarders.Unregister(obj)
-	}
 
 	if err := r.profilesCleanup(ctx, obj.GetNamespace()); err != nil {
 		return err

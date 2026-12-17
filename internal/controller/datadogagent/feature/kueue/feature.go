@@ -22,6 +22,7 @@ import (
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
@@ -141,7 +142,7 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 
 	clusterAgentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName)
 	if !utils.IsAboveMinVersion(clusterAgentVersion, kueueMinVersion, nil) {
-		f.logger.V(1).Info("Kueue feature needs a newer Cluster Agent; not enabling it",
+		loglimit.Throttle(f.logger).Info("Kueue feature needs a newer Cluster Agent; not enabling it",
 			"version", clusterAgentVersion, "minVersion", kueueMinVersion)
 		return reqComp
 	}
@@ -152,13 +153,13 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if !constants.IsClusterChecksEnabled(ddaSpec) {
-		f.logger.V(1).Info("Kueue check requires features.clusterChecks.enabled; only Kueue metadata collection is enabled in the Cluster Agent")
+		loglimit.Throttle(f.logger).Info("Kueue check requires features.clusterChecks.enabled; only Kueue metadata collection is enabled in the Cluster Agent")
 		return reqComp
 	}
 
 	agentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
 	if !utils.IsAboveMinVersion(agentVersion, kueueMinVersion, nil) {
-		f.logger.V(1).Info("Kueue check needs a newer Agent; only Kueue metadata collection is enabled in the Cluster Agent",
+		loglimit.Throttle(f.logger).Info("Kueue check needs a newer Agent; only Kueue metadata collection is enabled in the Cluster Agent",
 			"version", agentVersion, "minVersion", kueueMinVersion)
 		return reqComp
 	}
@@ -169,7 +170,7 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	f.agentServiceAccountName = constants.GetAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if ddaSpec.Global != nil && apiutils.BoolValue(ddaSpec.Global.DisableNonResourceRules) {
-		f.logger.V(1).Info("Warning: global.disableNonResourceRules removes the node Agent permission on the /metrics non-resource URL; the Kueue check will get 403 errors unless it is granted separately")
+		loglimit.Throttle(f.logger).Info("Warning: global.disableNonResourceRules removes the node Agent permission on the /metrics non-resource URL; the Kueue check will get 403 errors unless it is granted separately")
 	}
 
 	// The node check must not emit the events the Cluster Agent already sends.
@@ -200,7 +201,7 @@ func (f *kueueFeature) useClusterAgentEvents(kueue kueueConfig, clusterAgentVers
 		return false
 	}
 	if !utils.IsAboveMinVersion(clusterAgentVersion, clusterAgentEventsMinVersion, new(false)) {
-		f.logger.V(1).Info("Kueue Workload events in the Cluster Agent need a newer Cluster Agent; the node Agent check keeps sending them",
+		loglimit.Throttle(f.logger).Info("Kueue Workload events in the Cluster Agent need a newer Cluster Agent; the node Agent check keeps sending them",
 			"version", clusterAgentVersion, "minVersion", clusterAgentEventsMinVersion)
 		return false
 	}
