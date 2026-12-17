@@ -37,6 +37,7 @@ import (
 	"hash/fnv"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,6 +133,9 @@ func (l *Limiter) allow(scope, file string, line int, isError bool, msg string, 
 			return false, prior
 		}
 		e.suppressed++
+		if window > e.window {
+			e.window = window
+		}
 		return true, 0
 	}
 
@@ -183,9 +187,10 @@ func (l *Limiter) pruneLocked(now time.Time) {
 // ScopeFromObject builds a rate-limiting scope key for a Kubernetes object.
 // It incorporates the object's identity (UID, or namespace/name when UID is
 // unset), its Generation, and a deterministic hash of its Datadog configuration
-// annotations (via v2alpha1.DatadogAnnotations, excluding transient experiment
-// and fleet signal annotations as well as unrelated third-party annotations) so
-// that spec or feature-annotation changes reset throttling immediately while
+// annotations (v2alpha1.DatadogAnnotations plus bare datadoghq.com/* keys such
+// as datadoghq.com/management-policy, excluding transient experiment and fleet
+// signal annotations as well as unrelated third-party annotations) so that spec
+// or configuration-annotation changes reset throttling immediately while
 // steady-state reconciles reuse the same scope.
 func ScopeFromObject(obj metav1.Object) string {
 	if obj == nil {
@@ -195,7 +200,20 @@ func ScopeFromObject(obj metav1.Object) string {
 	if id == "" {
 		id = obj.GetNamespace() + "/" + obj.GetName()
 	}
-	return fmt.Sprintf("%s:%d:%016x", id, obj.GetGeneration(), hashAnnotations(v2alpha1.DatadogAnnotations(obj.GetAnnotations())))
+	return fmt.Sprintf("%s:%d:%016x", id, obj.GetGeneration(), hashAnnotations(relevantAnnotations(obj.GetAnnotations())))
+}
+
+func relevantAnnotations(all map[string]string) map[string]string {
+	filtered := v2alpha1.DatadogAnnotations(all)
+	for k, v := range all {
+		if strings.HasPrefix(k, "datadoghq.com/") {
+			if filtered == nil {
+				filtered = make(map[string]string)
+			}
+			filtered[k] = v
+		}
+	}
+	return filtered
 }
 
 func hashAnnotations(annotations map[string]string) uint64 {
@@ -244,10 +262,33 @@ func updateRateLimitingSink(sink logr.LogSink, fn func(*rateLimitingSink) *rateL
 	return sink, false
 }
 
+func attachUnderWrappers(sink logr.LogSink, limiter *Limiter, scope string, wrapperDepth int) logr.LogSink {
+	if w, ok := sink.(sinkWrapper); ok {
+		return w.RewrapSink(attachUnderWrappers(w.UnwrapSink(), limiter, scope, wrapperDepth+1))
+	}
+	// Account for the extra stack frame added by rateLimitingSink.Info/Error
+	// between logr.Logger and the already-initialized inner sink.
+	inner := sink
+	if cd, ok := inner.(logr.CallDepthLogSink); ok {
+		inner = cd.WithCallDepth(1)
+	}
+	return &rateLimitingSink{
+		inner:     inner,
+		limiter:   limiter,
+		scope:     scope,
+		callDepth: wrapperDepth,
+	}
+}
+
 // Attach wraps base with a pass-through sink that carries limiter and scope.
 // Normal log calls on the returned logger are unthrottled; call Throttle or
 // ThrottleFor on it (or any child logger derived via WithValues/WithName) to
 // opt a log call into rate limiting.
+//
+// Attach should be applied to the base/request logger before any helper
+// WithCallDepth adjustments. If base is wrapped by sinkWrapper decorators
+// (such as pkg/trace's spanSink), the rateLimitingSink is inserted underneath
+// them so outer wrappers remain outermost.
 func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
 	if limiter == nil || base.GetSink() == nil {
 		return base
@@ -265,14 +306,7 @@ func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
 	}); ok {
 		return base.WithSink(updated)
 	}
-	// Account for the extra stack frame added by rateLimitingSink.Info/Error
-	// between logr.Logger and the already-initialized inner sink.
-	inner := base.WithCallDepth(1).GetSink()
-	return base.WithSink(&rateLimitingSink{
-		inner:   inner,
-		limiter: limiter,
-		scope:   scope,
-	})
+	return base.WithSink(attachUnderWrappers(base.GetSink(), limiter, scope, 0))
 }
 
 // Throttle returns a rate-limited view of logger using the attached Limiter's
@@ -371,7 +405,7 @@ func (s *rateLimitingSink) Info(level int, msg string, keysAndValues ...any) {
 	}
 
 	// Skip rateLimitingSink.Info (0), logr.Logger.Info (1), plus any wrapper/helper callDepth.
-	_, file, line, _ := runtime.Caller(2 + s.callDepth)
+	_, file, line, _ := runtime.Caller(max(2+s.callDepth, 2))
 	suppressed, priorSuppressed := s.limiter.allow(s.scope, file, line, false, msg, s.windowOverride)
 	if suppressed {
 		if s.inner.Enabled(1) {
@@ -397,7 +431,7 @@ func (s *rateLimitingSink) Error(err error, msg string, keysAndValues ...any) {
 	}
 
 	// Skip rateLimitingSink.Error (0), logr.Logger.Error (1), plus any wrapper/helper callDepth.
-	_, file, line, _ := runtime.Caller(2 + s.callDepth)
+	_, file, line, _ := runtime.Caller(max(2+s.callDepth, 2))
 	suppressed, priorSuppressed := s.limiter.allow(s.scope, file, line, true, msg, s.windowOverride)
 	if suppressed {
 		if s.inner.Enabled(1) {

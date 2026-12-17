@@ -7,8 +7,10 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/DataDog/dd-trace-go/v2/ddtrace/ext"
 	"github.com/DataDog/dd-trace-go/v2/ddtrace/mocktracer"
@@ -119,8 +121,9 @@ func TestReconcileLogConstructor_RateLimitingWithTracing(t *testing.T) {
 		_, expectedFile, expectedLine, ok = runtime.Caller(0)
 		require.True(t, ok)
 		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("traced advisory") // expectedLine + 2
-		// Second distinct call site with identical message verifies PC resolves past spanSink.Info.
+		// Second distinct call site with identical message verifies caller resolves past spanSink.Info.
 		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("traced advisory")
+		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Error(errors.New("boom"), "traced error")
 	}
 
 	runReconcile("rec-1")
@@ -131,6 +134,11 @@ func TestReconcileLogConstructor_RateLimitingWithTracing(t *testing.T) {
 	assert.Equal(t, expectedFile, entries[0].Caller.File)
 	assert.Equal(t, expectedLine+2, entries[0].Caller.Line)
 	assert.Equal(t, expectedLine+4, entries[1].Caller.Line)
+
+	errEntries := logs.FilterMessage("traced error").All()
+	require.Len(t, errEntries, 1)
+	assert.Equal(t, expectedFile, errEntries[0].Caller.File)
+	assert.Equal(t, expectedLine+5, errEntries[0].Caller.Line)
 
 	// Verify trace/span IDs are present exactly once (no duplicate spanSink stacking).
 	var traceIDCount, spanIDCount int
@@ -150,4 +158,59 @@ func TestReconcileLogConstructor_RateLimitingWithTracing(t *testing.T) {
 	obj.Generation = 2
 	runReconcile("rec-3")
 	assert.Equal(t, 4, logs.FilterMessage("traced advisory").Len())
+	assert.Equal(t, 2, logs.FilterMessage("traced error").Len())
+}
+
+func TestAttachAfterStartReconcileSpan_KeepsSpanSinkOutermost(t *testing.T) {
+	mt := mocktracer.Start()
+	trace.SetEnabled(true)
+	t.Cleanup(func() {
+		trace.SetEnabled(false)
+		mt.Stop()
+	})
+
+	core, logs := observer.New(zapcore.InfoLevel)
+	base := zapr.NewLogger(zap.New(core, zap.AddCaller()))
+	lim := loglimit.NewLimiter(10*time.Minute, 0)
+	obj := &metav1.ObjectMeta{UID: types.UID("uid-late"), Namespace: "datadog", Name: "dda-late", Generation: 1}
+
+	var expectedFile string
+	var expectedLine int
+	run := func() {
+		ctx := ctrl.LoggerInto(context.Background(), base)
+		rootSpan, ctx := trace.StartReconcileSpan(ctx, "DatadogAgent", "datadogagent.reconcile", obj)
+		defer trace.FinishSpan(rootSpan, nil)
+
+		// Attach loglimit AFTER StartReconcileSpan (no pre-existing rateLimitingSink).
+		ctx = ctrl.LoggerInto(ctx, loglimit.Attach(ctrl.LoggerFrom(ctx), lim, loglimit.ScopeFromObject(obj)))
+
+		// Child span must still replace spanSink rather than stacking a second one.
+		childSpan, ctx := trace.StartSpan(ctx)
+		defer trace.FinishSpan(childSpan, nil)
+
+		var ok bool
+		_, expectedFile, expectedLine, ok = runtime.Caller(0)
+		require.True(t, ok)
+		loglimit.Throttle(ctrl.LoggerFrom(ctx)).Info("late attach advisory") // expectedLine + 2
+	}
+
+	run()
+	run()
+
+	entries := logs.FilterMessage("late attach advisory").All()
+	require.Len(t, entries, 1)
+	assert.Equal(t, expectedFile, entries[0].Caller.File)
+	assert.Equal(t, expectedLine+2, entries[0].Caller.Line)
+
+	var traceIDCount, spanIDCount int
+	for _, f := range entries[0].Context {
+		switch f.Key {
+		case ext.LogKeyTraceID:
+			traceIDCount++
+		case ext.LogKeySpanID:
+			spanIDCount++
+		}
+	}
+	assert.Equal(t, 1, traceIDCount)
+	assert.Equal(t, 1, spanIDCount)
 }

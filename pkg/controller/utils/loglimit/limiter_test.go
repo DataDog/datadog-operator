@@ -299,6 +299,11 @@ func TestWithObjectScope_IsolatesObjectsAndResetsOnChanges(t *testing.T) {
 	emitFor(objA)
 	assert.Equal(t, 4, logs.Len())
 
+	// Bare datadoghq.com/* annotations (e.g. management-policy) also reset throttling.
+	objA.Annotations["datadoghq.com/management-policy"] = "orphan"
+	emitFor(objA)
+	assert.Equal(t, 5, logs.Len())
+
 	// Nil object preserves the existing scope instead of clobbering it with "".
 	ctxNil := WithObjectScope(ctrl.LoggerInto(context.Background(), Attach(base, lim, "ns/dda-nil")), nil)
 	for range 2 {
@@ -329,11 +334,62 @@ func TestAttachAndThrottle_PreserveCallerLocation(t *testing.T) {
 	require.True(t, ok)
 	Throttle(logger).Info("throttled") // line2 + 2
 
-	require.Equal(t, 2, logs.Len())
+	_, _, line3, ok := runtime.Caller(0)
+	require.True(t, ok)
+	Throttle(logger).Error(errors.New("boom"), "throttled error") // line3 + 2
+
+	require.Equal(t, 3, logs.Len())
 	assert.Equal(t, expectedFile, logs.All()[0].Caller.File)
 	assert.Equal(t, line1+2, logs.All()[0].Caller.Line)
 	assert.Equal(t, expectedFile, logs.All()[1].Caller.File)
 	assert.Equal(t, line2+2, logs.All()[1].Caller.Line)
+	assert.Equal(t, expectedFile, logs.All()[2].Caller.File)
+	assert.Equal(t, line3+2, logs.All()[2].Caller.Line)
+
+	// Verify limiter entries store the exact caller (file, line) keys.
+	assert.Contains(t, lim.entries, limitKey{scope: "scope-caller", file: expectedFile, line: line2 + 2})
+	assert.Contains(t, lim.entries, limitKey{scope: "scope-caller", file: expectedFile, line: line3 + 2})
+}
+
+func TestThrottle_NegativeCallDepthDoesNotCollapseCallSites(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	logger := Attach(base, lim, "scope-neg").WithCallDepth(-2)
+
+	Throttle(logger).Info("site-1")
+	Throttle(logger).Info("site-2")
+
+	assert.Equal(t, 2, logs.Len())
+	assert.Len(t, lim.entries, 2)
+}
+
+func TestLimiter_MixedWindowsEarliestExpiryPruning(t *testing.T) {
+	lim, advance := newLimiterWithClock(10*time.Minute, 2, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	logger := Attach(base, lim, "scope-mixed")
+
+	emitShort := func() { ThrottleFor(logger, 1*time.Minute).Info("short") }
+	emitLong := func() { Throttle(logger).Info("long") }
+
+	emitShort() // expires at T+1m
+	emitLong()  // expires at T+10m
+	require.Len(t, lim.entries, 2)
+
+	// At T+30s, neither entry has expired; a third call site passes through without evicting.
+	advance(30 * time.Second)
+	Throttle(logger).Info("overflow")
+	assert.Len(t, lim.entries, 2)
+
+	// At T+1m05s, short has expired while long is still active; inserting a new key prunes only short.
+	advance(35 * time.Second)
+	for range 2 {
+		Throttle(logger).Info("new-after-short-expiry")
+	}
+	assert.Len(t, lim.entries, 2)
+	assert.Equal(t, 1, logs.FilterMessage("new-after-short-expiry").Len())
+	// Long is still tracked and suppressed inside its 10m window.
+	emitLong()
+	assert.Equal(t, 1, logs.FilterMessage("long").Len())
 }
 
 func TestLimiter_BoundedEntriesPruneAndPassThrough(t *testing.T) {
@@ -394,8 +450,16 @@ func TestThrottleAndScope_PreserveVerbosityLevel(t *testing.T) {
 	Throttle(logger).V(1).Info("debug via Throttle().V(1)")
 	WithScope(logger.V(1), "scope-2").Info("debug via WithScope(V(1))")
 	Attach(base.V(1), lim, "scope-3").Info("debug via Attach(V(1))")
-
 	assert.Equal(t, 0, logs.Len())
+
+	// At Debug level, V(1) logs pass through unthrottled without creating limiter entries.
+	dbgBase, dbgLogs := newTestLogger(zapcore.DebugLevel)
+	dbgLogger := Attach(dbgBase, lim, "scope-dbg")
+	for range 2 {
+		Throttle(dbgLogger.V(1)).Info("debug repeat")
+	}
+	assert.Equal(t, 2, dbgLogs.Len())
+	assert.Empty(t, lim.entries)
 }
 
 func TestThrottle_ErrorNilDemote(t *testing.T) {
