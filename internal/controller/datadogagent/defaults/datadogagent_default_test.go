@@ -272,7 +272,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -656,7 +657,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -818,7 +820,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -975,7 +978,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -1134,7 +1138,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -1291,7 +1296,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -1455,7 +1461,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -1615,7 +1622,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Port:               ptr.To(defaultMetricsProviderPort),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -1772,7 +1780,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -1942,7 +1951,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -2102,7 +2112,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -2259,7 +2270,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -2440,7 +2452,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -2615,7 +2628,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -2774,7 +2788,8 @@ func Test_defaultFeatures(t *testing.T) {
 						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled:         ptr.To(defaultKubeStateMetricsCoreEnabled),
+						ShardingEnabled: ptr.To(defaultKubeStateMetricsCoreShardingEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
 						Enabled:                 ptr.To(defaultClusterChecksEnabled),
@@ -2867,6 +2882,41 @@ func Test_defaultFeatures_ServiceDiscoveryEnabledRemainsUnsetWhenOmitted(t *test
 			} else {
 				assert.NotNil(t, tt.ddaSpec.Features.ServiceDiscovery.Enabled)
 			}
+		})
+	}
+}
+
+func Test_defaultFeatures_KSMShardingEnabled(t *testing.T) {
+	tests := []struct {
+		name string
+		ksm  *v2alpha1.KubeStateMetricsCoreFeatureConfig
+		want *bool
+	}{
+		{
+			name: "ksm unset defaults sharding to true",
+			ksm:  nil,
+			want: ptr.To(true),
+		},
+		{
+			name: "ksm disabled leaves sharding unset",
+			ksm:  &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(false)},
+			want: nil,
+		},
+		{
+			name: "explicit false is preserved",
+			ksm:  &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true), ShardingEnabled: ptr.To(false)},
+			want: ptr.To(false),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ddaSpec := &v2alpha1.DatadogAgentSpec{
+				Features: &v2alpha1.DatadogFeatures{KubeStateMetricsCore: tt.ksm},
+			}
+			defaultFeaturesConfig(ddaSpec)
+
+			assert.Equal(t, tt.want, ddaSpec.Features.KubeStateMetricsCore.ShardingEnabled)
 		})
 	}
 }

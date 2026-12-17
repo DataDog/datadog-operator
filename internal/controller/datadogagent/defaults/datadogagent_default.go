@@ -110,7 +110,8 @@ const (
 	// Cluster Agent versions < 1.20 should use 443
 	defaultMetricsProviderPort int32 = 8443
 
-	defaultKubeStateMetricsCoreEnabled bool = true
+	defaultKubeStateMetricsCoreEnabled         bool = true
+	defaultKubeStateMetricsCoreShardingEnabled bool = true
 
 	defaultClusterChecksEnabled    bool = true
 	defaultUseClusterChecksRunners bool = false
@@ -556,6 +557,10 @@ func defaultFeaturesConfig(ddaSpec *v2alpha1.DatadogAgentSpec) {
 		ddaSpec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{}
 	}
 	apiutils.DefaultBooleanIfUnset(&ddaSpec.Features.KubeStateMetricsCore.Enabled, defaultKubeStateMetricsCoreEnabled)
+
+	if *ddaSpec.Features.KubeStateMetricsCore.Enabled {
+		apiutils.DefaultBooleanIfUnset(&ddaSpec.Features.KubeStateMetricsCore.ShardingEnabled, defaultKubeStateMetricsCoreShardingEnabled)
+	}
 
 	// AdmissionController Feature
 	if ddaSpec.Features.AdmissionController == nil {
