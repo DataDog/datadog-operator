@@ -19,6 +19,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
@@ -88,7 +89,7 @@ func (f *kaiSchedulerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 			if utils.IsAboveMinVersion(clusterAgentVersion, clusterAgentEventsMinVersion, new(false)) {
 				f.clusterAgentEvents = true
 			} else {
-				f.logger.V(1).Info("KAI Scheduler PodGroup events in the Cluster Agent need a newer Cluster Agent; not enabling them",
+				loglimit.Throttle(f.logger).Info("KAI Scheduler PodGroup events in the Cluster Agent need a newer Cluster Agent; not enabling them",
 					"version", clusterAgentVersion, "minVersion", clusterAgentEventsMinVersion)
 			}
 		}
@@ -96,7 +97,7 @@ func (f *kaiSchedulerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 		reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
 		f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 	} else {
-		f.logger.V(1).Info("KAI Scheduler PodGroup collection needs a newer Cluster Agent; not enabling it",
+		loglimit.Throttle(f.logger).Info("KAI Scheduler PodGroup collection needs a newer Cluster Agent; not enabling it",
 			"version", clusterAgentVersion, "minVersion", kaiSchedulerMinVersion)
 	}
 
@@ -107,7 +108,7 @@ func (f *kaiSchedulerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 			reqComp.Agent.IsRequired = new(true)
 			reqComp.Agent.Containers = []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
 		} else {
-			f.logger.V(1).Info("KAI Scheduler fractional GPU mapping needs a newer Agent; not enabling it",
+			loglimit.Throttle(f.logger).Info("KAI Scheduler fractional GPU mapping needs a newer Agent; not enabling it",
 				"version", agentVersion, "minVersion", kaiSchedulerMinVersion)
 		}
 	}

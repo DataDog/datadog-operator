@@ -13,22 +13,22 @@ import (
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
 
-func newService(metadata metav1.ObjectMeta, selector map[string]string, ports []corev1.ServicePort, serviceType corev1.ServiceType) *corev1.Service {
-	return &corev1.Service{
+func newService(metadata metav1.ObjectMeta, selector map[string]string, ports []corev1.ServicePort, spec *datadoghqv1alpha1.DatadogBYOCClusterServiceSpec) *corev1.Service {
+	service := &corev1.Service{
 		ObjectMeta: metadata,
 		Spec: corev1.ServiceSpec{
-			Type:     serviceType,
+			Type:     corev1.ServiceTypeClusterIP,
 			Selector: selector,
 			Ports:    ports,
 		},
 	}
-}
-
-func serviceType(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker) corev1.ServiceType {
-	if service := worker.Spec.Service; service != nil && service.Type != "" {
-		return service.Type
+	if spec != nil {
+		if spec.Type != "" {
+			service.Spec.Type = spec.Type
+		}
+		service.Spec.TrafficDistribution = spec.TrafficDistribution
 	}
-	return corev1.ServiceTypeClusterIP
+	return service
 }
 
 func servicePorts(ports []datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerPort) []corev1.ServicePort {

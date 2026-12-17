@@ -17,9 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
-	ctrlbuilder "sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -27,7 +25,6 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -51,7 +48,7 @@ func (r *DatadogAgentInternalReconciler) Reconcile(ctx context.Context, ddai *v1
 }
 
 // SetupWithManager creates a new DatadogAgent controller.
-func (r *DatadogAgentInternalReconciler) SetupWithManager(mgr ctrl.Manager, metricForwardersMgr datadog.MetricsForwardersManager) error {
+func (r *DatadogAgentInternalReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	builder := ctrl.NewControllerManagedBy(mgr).
 		WithLogConstructor(reconcileLogConstructor(mgr.GetLogger(), agentInternalControllerName)).
 		Owns(&corev1.Secret{}).
@@ -82,23 +79,12 @@ func (r *DatadogAgentInternalReconciler) SetupWithManager(mgr ctrl.Manager, metr
 		builder = builder.Owns(policy)
 	}
 
-	var builderOptions []ctrlbuilder.ForOption
-	if r.Options.OperatorMetricsEnabled {
-		builderOptions = append(builderOptions, ctrlbuilder.WithPredicates(predicate.Funcs{
-			// On `DatadogAgent` object creation, we register a metrics forwarder for it.
-			CreateFunc: func(e event.CreateEvent) bool {
-				metricForwardersMgr.Register(e.Object)
-				return true
-			},
-		}))
-	}
-
 	or := reconcile.AsReconciler[*v1alpha1.DatadogAgentInternal](r.Client, r)
-	if err := builder.For(&v1alpha1.DatadogAgentInternal{}, builderOptions...).WithEventFilter(predicate.GenerationChangedPredicate{}).Complete(or); err != nil {
+	if err := builder.For(&v1alpha1.DatadogAgentInternal{}).WithEventFilter(predicate.GenerationChangedPredicate{}).Complete(or); err != nil {
 		return err
 	}
 
-	r.internal = datadogagentinternal.NewReconciler(r.Options, r.Client, r.PlatformInfo, r.Scheme, r.Recorder, metricForwardersMgr)
+	r.internal = datadogagentinternal.NewReconciler(r.Options, r.Client, r.PlatformInfo, r.Scheme, r.Recorder)
 
 	return nil
 }

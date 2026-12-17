@@ -766,6 +766,12 @@ rules:
   - get
   - update
 - apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - patch
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
@@ -1334,7 +1340,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: e3a5da0f8570e3218a56ea50291ef174
+    agent.datadoghq.com/agentspechash: 19c4a7cb7e5b6a266881cb0005c50dde
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1751,7 +1757,7 @@ spec:
           name: sysprobe-socket-dir
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c

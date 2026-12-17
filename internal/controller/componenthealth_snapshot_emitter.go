@@ -78,6 +78,8 @@ var issueTitles = map[string]string{
 	componenthealth.IssueCrashLooping:     "Component Crash Looping",
 	componenthealth.IssueUnschedulable:    "Component Unschedulable",
 	componenthealth.IssueImagePullFailure: "Image Pull Failure",
+	componenthealth.IssueUnavailable:      "Component Rollout Failing",
+	componenthealth.IssueReconcileFailed:  "Component Reconcile Failed",
 }
 
 // issueRemediations maps each issue type to its step-1 diagnostic remediation.
@@ -90,6 +92,8 @@ var issueRemediations = map[string]string{
 	componenthealth.IssueCrashLooping:     "Run `kubectl logs --previous` on the affected pods to inspect the crash cause.",
 	componenthealth.IssueUnschedulable:    "Run `kubectl describe pod` on the affected pods and check resource requests, taints, and affinity.",
 	componenthealth.IssueImagePullFailure: "Verify the image tag, registry credentials, and cluster egress to the registry.",
+	componenthealth.IssueUnavailable:      "Run `kubectl describe deployment` on the component and `kubectl get pods` to see why replicas are not becoming available.",
+	componenthealth.IssueReconcileFailed:  "Check the operator logs and the DatadogAgent/DatadogAgentInternal status conditions for the reconcile error.",
 }
 
 // ddaGetter resolves the DatadogAgent used as the credential fallback source.
@@ -404,11 +408,16 @@ func issueTitle(issueType string) string {
 }
 
 func issueDescription(issue componenthealth.ComponentIssue) string {
-	if len(issue.AffectedPods) == 0 {
+	switch {
+	case len(issue.AffectedPods) > 0:
+		return fmt.Sprintf("component %q in namespace %q has %d affected pod(s): %s",
+			issue.Component, issue.Namespace, len(issue.AffectedPods), strings.Join(issue.AffectedPods, ", "))
+	case len(issue.AffectedWorkloads) > 0:
+		return fmt.Sprintf("component %q in namespace %q has %d affected workload(s): %s",
+			issue.Component, issue.Namespace, len(issue.AffectedWorkloads), strings.Join(issue.AffectedWorkloads, ", "))
+	default:
 		return fmt.Sprintf("component %q in namespace %q is affected", issue.Component, issue.Namespace)
 	}
-	return fmt.Sprintf("component %q in namespace %q has %d affected pod(s): %s",
-		issue.Component, issue.Namespace, len(issue.AffectedPods), strings.Join(issue.AffectedPods, ", "))
 }
 
 func toProtoSeverity(s componenthealth.Severity) healthplatform.IssueSeverity {
