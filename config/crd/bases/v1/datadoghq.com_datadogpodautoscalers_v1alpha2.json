@@ -369,7 +369,7 @@
         },
         "externalAutoscaler": {
           "additionalProperties": false,
-          "description": "ExternalAutoscaler is the autoscaler that sets the replicas of the target, for instance a HorizontalPodAutoscaler.\nWhen set, the DatadogPodAutoscaler only sizes the resources of the pods, consistently with this autoscaler:\nApplyPolicy.ScaleUp and ApplyPolicy.ScaleDown must be Disabled, and the replica range comes from the external autoscaler.\nSupported for Deployment and Argo Rollout targets.",
+          "description": "ExternalAutoscaler is the autoscaler that sets the replicas of the target, for instance a HorizontalPodAutoscaler.\nWhen set, the DatadogPodAutoscaler only sizes the resources of the pods, consistently with this autoscaler:\nApplyPolicy.ScaleUp.Strategy and ApplyPolicy.ScaleDown.Strategy must be Disabled, and the replica range comes from the external autoscaler.\nSupported for Deployment and Argo Rollout targets.",
           "properties": {
             "kind": {
               "description": "Kind is the kind of the autoscaler that sets the replicas of the target.",

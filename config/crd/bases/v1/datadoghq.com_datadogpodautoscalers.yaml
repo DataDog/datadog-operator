@@ -1132,7 +1132,7 @@ spec:
                   description: |-
                     ExternalAutoscaler is the autoscaler that sets the replicas of the target, for instance a HorizontalPodAutoscaler.
                     When set, the DatadogPodAutoscaler only sizes the resources of the pods, consistently with this autoscaler:
-                    ApplyPolicy.ScaleUp and ApplyPolicy.ScaleDown must be Disabled, and the replica range comes from the external autoscaler.
+                    ApplyPolicy.ScaleUp.Strategy and ApplyPolicy.ScaleDown.Strategy must be Disabled, and the replica range comes from the external autoscaler.
                     Supported for Deployment and Argo Rollout targets.
                   properties:
                     kind:
