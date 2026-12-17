@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
@@ -74,17 +75,19 @@ func GetGPUTopologyConfig(dda metav1.Object) (*GPUTopologyConfig, error) {
 // ResolveGPUTopologyConfig returns the GPU topology configuration when it is enabled, valid, and the
 // Cluster Agent has the gpu_topology check. It returns nil otherwise and logs why. A Cluster Agent
 // version that cannot be parsed is considered recent enough, as for the Kueue and KAI Scheduler features.
+// The logs are rate limited per DatadogAgent and keyed on this function's call sites, so the Kueue and
+// KAI Scheduler features share one log per window instead of logging on every reconcile.
 func ResolveGPUTopologyConfig(logger logr.Logger, dda metav1.Object, clusterAgentVersion string) *GPUTopologyConfig {
 	config, err := GetGPUTopologyConfig(dda)
 	if err != nil {
-		logger.Error(err, "invalid GPU topology configuration annotation; not enabling the GPU topology")
+		loglimit.Throttle(logger).Error(err, "invalid GPU topology configuration annotation; not enabling the GPU topology")
 		return nil
 	}
 	if config == nil {
 		return nil
 	}
 	if !utils.IsAboveMinVersion(clusterAgentVersion, GPUTopologyMinVersion, nil) {
-		logger.V(1).Info("GPU topology needs a newer Cluster Agent; not enabling it",
+		loglimit.Throttle(logger).Info("GPU topology needs a newer Cluster Agent; not enabling it",
 			"version", clusterAgentVersion, "minVersion", GPUTopologyMinVersion)
 		return nil
 	}
