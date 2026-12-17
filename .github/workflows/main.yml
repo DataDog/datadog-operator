@@ -2,7 +2,7 @@ name: validation
 on: [push, pull_request]
 # Permission forced by repo-level setting; only elevate on job-level
 permissions:
-  id-token: write # needed for dd-sts-action, allows the action to get a JWT signed by GitHub
+  id-token: write # needed for Datadog WIF action, allows the action to get a JWT signed by GitHub
   contents: read
   # packages: read
 env:
@@ -33,16 +33,16 @@ jobs:
         run: |
           make test
       - name: Get Datadog credentials
-        id: dd-sts
+        id: dd-wif
         continue-on-error: true
-        uses: DataDog/dd-sts-action@2e8187910199bd93129520183c093e19aa585c75 # v1.0.0
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: datadog-operator
+          org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
       - name: Upload coverage to Datadog
-        if: steps.dd-sts.outputs.api_key != ''
+        if: steps.dd-wif.outputs.api_key != ''
         continue-on-error: true
         uses: DataDog/coverage-upload-github-action@d2cf302a39c05e0ad22063360a2bf6ce0cc4906c # v1.0.1
         with:
-          api_key: ${{ steps.dd-sts.outputs.api_key }}
+          api_key: ${{ steps.dd-wif.outputs.api_key }}
           files: .
           flags: unittests

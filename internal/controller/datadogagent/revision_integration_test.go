@@ -31,14 +31,13 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
 	assert "github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -84,7 +83,6 @@ func newRevisionIntegrationReconciler(t *testing.T) (*Reconciler, client.Client)
 		scheme:       s,
 		platformInfo: kubernetes.PlatformInfo{},
 		recorder:     recorder,
-		forwarders:   dummyManager{},
 		options: ReconcilerOptions{
 			CreateControllerRevisions: true,
 			APIReader:                 c,
