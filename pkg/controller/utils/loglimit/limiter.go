@@ -17,16 +17,17 @@
 //
 // Semantics for throttled calls:
 //
-//   - Calls are keyed by (scope, file, line) via runtime.Caller, so dynamic
-//     text in msg cannot blow up cardinality and distinct call sites logging
-//     the same generic message do not collide. Shared logging helpers should
-//     call logger.WithCallDepth(1) so both caller attribution and rate limiting
-//     key on the helper's caller.
+//   - Calls are keyed by (scope, file, line, isError) via runtime.Caller, so
+//     dynamic text in msg cannot blow up cardinality and distinct call sites
+//     logging the same generic message do not collide. Shared logging helpers
+//     should call logger.WithCallDepth(1) so both caller attribution and rate
+//     limiting key on the helper's caller.
 //   - The first sighting for a given (scope, call site) logs at Info (or Error).
 //   - Subsequent sightings inside the window are demoted to V(1) (debug), so
 //     they remain visible when debug logging is enabled.
 //   - Once the window elapses, the next sighting logs at Info/Error again with
-//     a "suppressed" count of skipped repeats from the prior window.
+//     a best-effort "suppressed" count of skipped repeats from the prior window
+//     (omitted if the entry was pruned at capacity before rolling over).
 //   - When WithObjectScope is used, spec (Generation) or Datadog annotation
 //     changes produce a new scope and re-emit immediately.
 package loglimit
@@ -35,6 +36,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -60,7 +62,7 @@ type limitKey struct {
 	scope   string
 	file    string
 	line    int
-	isError bool   // only used as fallback when runtime.Caller fails
+	isError bool
 	msg     string // only used as fallback when runtime.Caller fails
 }
 
@@ -100,7 +102,7 @@ func NewLimiter(window time.Duration, maxEntries int) *Limiter {
 	}
 }
 
-// allow records a sighting of (scope, file, line) (falling back to
+// allow records a sighting of (scope, file, line, isError) (falling back to
 // (scope, isError, msg) if file is empty) and reports whether it should be
 // suppressed, along with how many prior sightings were suppressed in the
 // elapsed window when rolling over.
@@ -113,15 +115,15 @@ func (l *Limiter) allow(scope, file string, line int, isError bool, msg string, 
 		window = windowOverride
 	}
 
-	now := l.now()
-	key := limitKey{scope: scope, file: file, line: line}
+	key := limitKey{scope: scope, file: file, line: line, isError: isError}
 	if file == "" {
-		key.isError = isError
 		key.msg = msg
 	}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
+	now := l.now()
 
 	if e, ok := l.entries[key]; ok {
 		if now.Sub(e.windowStart) >= window {
@@ -193,7 +195,7 @@ func (l *Limiter) pruneLocked(now time.Time) {
 // or configuration-annotation changes reset throttling immediately while
 // steady-state reconciles reuse the same scope.
 func ScopeFromObject(obj metav1.Object) string {
-	if obj == nil {
+	if isNilObject(obj) {
 		return ""
 	}
 	id := string(obj.GetUID())
@@ -201,6 +203,14 @@ func ScopeFromObject(obj metav1.Object) string {
 		id = obj.GetNamespace() + "/" + obj.GetName()
 	}
 	return fmt.Sprintf("%s:%d:%016x", id, obj.GetGeneration(), hashAnnotations(relevantAnnotations(obj.GetAnnotations())))
+}
+
+func isNilObject(obj metav1.Object) bool {
+	if obj == nil {
+		return true
+	}
+	v := reflect.ValueOf(obj)
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 func relevantAnnotations(all map[string]string) map[string]string {
@@ -262,9 +272,16 @@ func updateRateLimitingSink(sink logr.LogSink, fn func(*rateLimitingSink) *rateL
 	return sink, false
 }
 
-func attachUnderWrappers(sink logr.LogSink, limiter *Limiter, scope string, wrapperDepth int) logr.LogSink {
+func attachUnderWrappers(sink logr.LogSink, limiter *Limiter, scope string, wrapperDepth int) (logr.LogSink, bool) {
+	if sink == nil {
+		return nil, false
+	}
 	if w, ok := sink.(sinkWrapper); ok {
-		return w.RewrapSink(attachUnderWrappers(w.UnwrapSink(), limiter, scope, wrapperDepth+1))
+		inner, attached := attachUnderWrappers(w.UnwrapSink(), limiter, scope, wrapperDepth+1)
+		if !attached {
+			return nil, false
+		}
+		return w.RewrapSink(inner), true
 	}
 	// Account for the extra stack frame added by rateLimitingSink.Info/Error
 	// between logr.Logger and the already-initialized inner sink.
@@ -277,7 +294,7 @@ func attachUnderWrappers(sink logr.LogSink, limiter *Limiter, scope string, wrap
 		limiter:   limiter,
 		scope:     scope,
 		callDepth: wrapperDepth,
-	}
+	}, true
 }
 
 // Attach wraps base with a pass-through sink that carries limiter and scope.
@@ -285,10 +302,11 @@ func attachUnderWrappers(sink logr.LogSink, limiter *Limiter, scope string, wrap
 // ThrottleFor on it (or any child logger derived via WithValues/WithName) to
 // opt a log call into rate limiting.
 //
-// Attach should be applied to the base/request logger before any helper
-// WithCallDepth adjustments. If base is wrapped by sinkWrapper decorators
-// (such as pkg/trace's spanSink), the rateLimitingSink is inserted underneath
-// them so outer wrappers remain outermost.
+// If limiter is nil or base has no sink, Attach is a no-op and returns base
+// unchanged. Attach should be applied to the base/request logger before any
+// helper WithCallDepth adjustments. If base is wrapped by sinkWrapper
+// decorators (such as pkg/trace's spanSink), the rateLimitingSink is inserted
+// underneath them so outer wrappers remain outermost.
 func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
 	if limiter == nil || base.GetSink() == nil {
 		return base
@@ -306,7 +324,10 @@ func Attach(base logr.Logger, limiter *Limiter, scope string) logr.Logger {
 	}); ok {
 		return base.WithSink(updated)
 	}
-	return base.WithSink(attachUnderWrappers(base.GetSink(), limiter, scope, 0))
+	if attached, ok := attachUnderWrappers(base.GetSink(), limiter, scope, 0); ok {
+		return base.WithSink(attached)
+	}
+	return base
 }
 
 // Throttle returns a rate-limited view of logger using the attached Limiter's

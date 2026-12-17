@@ -304,8 +304,11 @@ func TestWithObjectScope_IsolatesObjectsAndResetsOnChanges(t *testing.T) {
 	emitFor(objA)
 	assert.Equal(t, 5, logs.Len())
 
-	// Nil object preserves the existing scope instead of clobbering it with "".
+	// Nil and typed-nil objects preserve the existing scope instead of panicking or clobbering it with "".
+	var typedNil *metav1.ObjectMeta
+	assert.Empty(t, ScopeFromObject(typedNil))
 	ctxNil := WithObjectScope(ctrl.LoggerInto(context.Background(), Attach(base, lim, "ns/dda-nil")), nil)
+	ctxNil = WithObjectScope(ctxNil, typedNil)
 	for range 2 {
 		Throttle(ctrl.LoggerFrom(ctxNil)).Info("nil-obj advisory")
 	}
@@ -346,9 +349,50 @@ func TestAttachAndThrottle_PreserveCallerLocation(t *testing.T) {
 	assert.Equal(t, expectedFile, logs.All()[2].Caller.File)
 	assert.Equal(t, line3+2, logs.All()[2].Caller.Line)
 
-	// Verify limiter entries store the exact caller (file, line) keys.
-	assert.Contains(t, lim.entries, limitKey{scope: "scope-caller", file: expectedFile, line: line2 + 2})
-	assert.Contains(t, lim.entries, limitKey{scope: "scope-caller", file: expectedFile, line: line3 + 2})
+	// Verify limiter entries store the exact caller (file, line, isError) keys.
+	assert.Contains(t, lim.entries, limitKey{scope: "scope-caller", file: expectedFile, line: line2 + 2, isError: false})
+	assert.Contains(t, lim.entries, limitKey{scope: "scope-caller", file: expectedFile, line: line3 + 2, isError: true})
+}
+
+func TestThrottle_HelperWithCallDepthSeparatesInfoAndError(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	logger := Attach(base, lim, "scope-info-err")
+
+	logOutcome := func(err error) {
+		l := Throttle(logger.WithCallDepth(1))
+		if err != nil {
+			l.Error(err, "outcome failed")
+			return
+		}
+		l.Info("outcome ok")
+	}
+
+	// Same caller line invoking a WithCallDepth(1) helper for Info then Error must not collide.
+	for _, err := range []error{nil, nil, errors.New("boom"), errors.New("boom")} {
+		logOutcome(err)
+	}
+
+	require.Equal(t, 2, logs.Len())
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[0].Level)
+	assert.Equal(t, zapcore.ErrorLevel, logs.All()[1].Level)
+	assert.Len(t, lim.entries, 2)
+}
+
+func TestThrottle_CallerFallbackKeysOnMessage(t *testing.T) {
+	lim, _ := newLimiterWithClock(10*time.Minute, 0, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	base, logs := newTestLogger(zapcore.InfoLevel)
+	// Excessive callDepth makes runtime.Caller return ok=false (file==""), exercising message fallback.
+	logger := Attach(base, lim, "scope-fallback").WithCallDepth(1000)
+
+	for range 2 {
+		Throttle(logger).Info("fallback msg A")
+	}
+	Throttle(logger).Info("fallback msg B")
+
+	assert.Equal(t, 2, logs.Len())
+	assert.Contains(t, lim.entries, limitKey{scope: "scope-fallback", msg: "fallback msg A"})
+	assert.Contains(t, lim.entries, limitKey{scope: "scope-fallback", msg: "fallback msg B"})
 }
 
 func TestThrottle_NegativeCallDepthDoesNotCollapseCallSites(t *testing.T) {
