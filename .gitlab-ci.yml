@@ -129,6 +129,31 @@ lint_e2e:
   script:
     - make lint-e2e
 
+.build_operator_image_script:
+  script:
+    # DockerHub login for build to limit rate limit when pulling base images
+    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
+    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
+    - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED METADATA_FILE=build-metadata.json make docker-build-push-ci
+    # Copy by the locally produced immutable digest (avoiding mutable-tag TOCTOU) and sign it.
+    - |
+      set -euo pipefail
+      MEDIA_TYPE="$(jq -er '."containerimage.descriptor".mediaType' build-metadata.json)"
+      case "${MEDIA_TYPE}" in
+        application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json) ;;
+        *) echo "expected single-arch image manifest, got mediaType=${MEDIA_TYPE}" >&2; exit 1 ;;
+      esac
+      DIGEST="$(jq -er '."containerimage.digest"' build-metadata.json)"
+      [[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid build digest: ${DIGEST}" >&2; exit 1; }
+      TARGET_REPO="${TARGET_IMAGE%:*}"
+      CANONICAL_TARGET="${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
+      crane copy "${TARGET_REPO}@${DIGEST}" "${CANONICAL_TARGET}"
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE}"
+        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
+      fi
+      ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
+
 build_operator_image_amd64:
   stage: image
   retry: 2
@@ -144,26 +169,7 @@ build_operator_image_amd64:
     GOARCH: amd64
     TARGET_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}-amd64
     RELEASE_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:$CI_COMMIT_TAG-amd64
-  script:
-    # DockerHub login for build to limit rate limit when pulling base images
-    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
-    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
-    - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED METADATA_FILE=build-metadata.json make docker-build-push-ci
-    # Copy by the locally produced immutable digest (avoiding mutable-tag TOCTOU) and sign it.
-    - |
-      set -euo pipefail
-      DIGEST="$(jq -er '."containerimage.digest"' build-metadata.json)"
-      [[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid build digest: ${DIGEST}" >&2; exit 1; }
-      TARGET_REPO="${TARGET_IMAGE%:*}"
-      CANONICAL_TARGET="${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE}"
-      fi
-      crane copy "${TARGET_REPO}@${DIGEST}" "${CANONICAL_TARGET}"
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
-      fi
-      ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
+  script: !reference [.build_operator_image_script, script]
 
 build_operator_image_fips_amd64:
   extends: build_operator_image_amd64
@@ -190,26 +196,7 @@ build_operator_image_arm64:
     GOARCH: arm64
     TARGET_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}-arm64
     RELEASE_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:$CI_COMMIT_TAG-arm64
-  script:
-    # DockerHub login for build to limit rate limit when pulling base images
-    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
-    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
-    - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED METADATA_FILE=build-metadata.json make docker-build-push-ci
-    # Copy by the locally produced immutable digest (avoiding mutable-tag TOCTOU) and sign it.
-    - |
-      set -euo pipefail
-      DIGEST="$(jq -er '."containerimage.digest"' build-metadata.json)"
-      [[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid build digest: ${DIGEST}" >&2; exit 1; }
-      TARGET_REPO="${TARGET_IMAGE%:*}"
-      CANONICAL_TARGET="${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE}"
-      fi
-      crane copy "${TARGET_REPO}@${DIGEST}" "${CANONICAL_TARGET}"
-      if [ -n "${CI_COMMIT_TAG:-}" ]; then
-        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
-      fi
-      ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
+  script: !reference [.build_operator_image_script, script]
 
 build_operator_image_fips_arm64:
   extends: build_operator_image_arm64
