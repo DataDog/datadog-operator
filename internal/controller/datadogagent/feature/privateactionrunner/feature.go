@@ -144,10 +144,10 @@ func (f *privateActionRunnerFeature) configureNodeAgent(dda metav1.Object, ddaSp
 		f.nodeCoreConfigData = data
 		f.nodeCoreEnabled = enabled
 		f.configErr = errors.Join(f.configErr, err)
-		if override := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
-			if runner := override.Containers[apicommon.PrivateActionRunnerContainerName]; runner != nil {
-				f.nodeRunnerEnv = runner.Env
-			}
+	}
+	if override := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
+		if runner := override.Containers[apicommon.PrivateActionRunnerContainerName]; runner != nil {
+			f.nodeRunnerEnv = runner.Env
 		}
 	}
 	// An older Agent does not serve the capture socket, so the runner would
@@ -385,17 +385,9 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 		ReadOnly:  true,
 	}
 	managers.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.PrivateActionRunnerContainerName)
+	f.mountNodeConfigInCore(managers, volMount)
 
 	if f.splitEnabled {
-		// The split-mode control plane and executor must load the same typed
-		// allowlist, including an explicit empty override of the main config.
-		managers.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.CoreAgentContainerName)
-		for i := range managers.PodTemplateSpec().Spec.Containers {
-			container := &managers.PodTemplateSpec().Spec.Containers[i]
-			if container.Name == string(apicommon.CoreAgentContainerName) {
-				container.Args = append(container.Args, fmt.Sprintf("-E=%s", PrivateActionRunnerConfigPath))
-			}
-		}
 		runVolume := corev1.Volume{
 			Name: privateActionRunnerRunVolumeName,
 			VolumeSource: corev1.VolumeSource{
@@ -446,9 +438,8 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 				break
 			}
 		}
-	} else {
-		f.mirrorNodeConfigToCore(managers, volMount)
 	}
+	f.mirrorNodeEnvToCore(managers)
 
 	// procdir volume mount
 	procdirVol, procdirVolMount := volume.GetVolumes(common.ProcdirVolumeName, common.ProcdirHostPath, common.ProcdirMountPath, true)
@@ -477,7 +468,6 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 	return nil
 }
 
-// ManageSingleContainerNodeAgent allows a feature to configure the Agent container for the Node Agent's corev1.PodTemplateSpec
 const corePrivateActionRunnerFileName = "privateactionrunner-core.yaml"
 
 func nodeConfigForCore(data string) (string, *bool, error) {
@@ -502,25 +492,32 @@ func nodeConfigForCore(data string) (string, *bool, error) {
 	return string(out), enabled, err
 }
 
-func (f *privateActionRunnerFeature) mirrorNodeConfigToCore(managers feature.PodTemplateManagers, mount corev1.VolumeMount) {
+func (f *privateActionRunnerFeature) mountNodeConfigInCore(managers feature.PodTemplateManagers, mount corev1.VolumeMount) {
 	if f.nodeCoreEnabled != nil {
 		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
 			Name: DDPAREnabled, Value: strconv.FormatBool(*f.nodeCoreEnabled),
 		})
 	}
-	if f.nodeCoreConfigData != "" {
+	if !f.splitEnabled {
+		if f.nodeCoreConfigData == "" {
+			return
+		}
 		mount.SubPath = corePrivateActionRunnerFileName
 		mount.MountPath = "/etc/datadog-agent/" + corePrivateActionRunnerFileName
-		managers.VolumeMount().AddVolumeMountToContainer(&mount, apicommon.CoreAgentContainerName)
-		for i := range managers.PodTemplateSpec().Spec.Containers {
-			container := &managers.PodTemplateSpec().Spec.Containers[i]
-			if container.Name == string(apicommon.CoreAgentContainerName) {
-				container.Args = append(container.Args, "-E="+mount.MountPath)
-				break
-			}
-		}
 		managers.Annotation().AddAnnotation(object.GetChecksumAnnotationKey("private-action-runner"), fmt.Sprintf("%x", sha256.Sum256([]byte(f.nodeCoreConfigData))))
 	}
+	// In split mode Core and PAR use the same file, including explicit empty allowlists.
+	managers.VolumeMount().AddVolumeMountToContainer(&mount, apicommon.CoreAgentContainerName)
+	for i := range managers.PodTemplateSpec().Spec.Containers {
+		container := &managers.PodTemplateSpec().Spec.Containers[i]
+		if container.Name == string(apicommon.CoreAgentContainerName) {
+			container.Args = append(container.Args, "-E="+mount.MountPath)
+			break
+		}
+	}
+}
+
+func (f *privateActionRunnerFeature) mirrorNodeEnvToCore(managers feature.PodTemplateManagers) {
 	for _, env := range f.nodeRunnerEnv {
 		key, par := strings.CutPrefix(env.Name, "DD_PRIVATE_ACTION_RUNNER_")
 		if !par || (env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil) {
@@ -534,6 +531,7 @@ func (f *privateActionRunnerFeature) mirrorNodeConfigToCore(managers feature.Pod
 	}
 }
 
+// ManageSingleContainerNodeAgent allows a feature to configure the single Agent container.
 func (f *privateActionRunnerFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplateManagers) error {
 	// Private Action Runner requires a separate container. Still apply explicit disablement.
 	if !f.nodeEnabled {

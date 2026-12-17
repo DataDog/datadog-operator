@@ -228,6 +228,14 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 			Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 				v2alpha1.NodeAgentComponentName: {
 					Image: &v2alpha1.AgentImageConfig{Tag: "7.84.0"},
+					Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
+						apicommon.PrivateActionRunnerContainerName: {
+							Env: []corev1.EnvVar{
+								{Name: DDPARTaskTimeoutSeconds, Value: "45"},
+								{Name: DDPARPrivateKey, Value: "test-key"},
+							},
+						},
+					},
 				},
 			},
 		},
@@ -277,11 +285,15 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 	}
 	assert.True(t, runMountFound)
 
+	coreMounts := managers.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
+	require.Len(t, coreMounts, 1)
+	assert.Equal(t, privateActionRunnerFileName, coreMounts[0].SubPath)
 	coreEnvs := managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 	assert.ElementsMatch(t, []*corev1.EnvVar{
 		{Name: DDPAREnabled, Value: "true"},
 		{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"},
 		{Name: DDPARTaskConcurrency, Value: "7"},
+		{Name: DDPARTaskTimeoutSeconds, Value: "45"},
 	}, coreEnvs)
 
 	envs := managers.EnvVarMgr.EnvVarsByC[apicommon.PrivateActionRunnerContainerName]
