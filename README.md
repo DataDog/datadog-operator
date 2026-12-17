@@ -72,8 +72,9 @@ See the [deprecated configurations and migration guidelines][17] page.
 
 ## Supported versions
 
-Only the latest minor release of the Datadog Operator is supported. When 1.33 is the
-latest minor, only 1.33.x is supported, and 1.32.x and earlier receive no fixes.
+Only the latest minor release of the Datadog Operator is supported. For example, if
+Operator 1.33 is the latest minor, only Operator 1.33.x is supported, and 1.32.x and
+earlier receive no fixes.
 
 - Patch releases of the latest minor, for example 1.33.1, ship fixes that cannot wait for
   the next minor release: high or critical severity vulnerabilities, severe bugs, and
