@@ -1,0 +1,15 @@
+# Kubernetes versions the e2e job runs on, the range each release is tested against.
+# docs/installation.md and docs/getting_started.md point readers here, so keep this the only list.
+.e2e_kubernetes_versions:
+  parallel:
+    matrix:
+      - K8S_VERSION:
+          - "1.19"
+          - "1.22"
+          - "1.24"
+          - "1.25"
+          - "1.26"
+          - "1.29"
+          - "1.30"
+          - "1.32"
+          - "1.36"

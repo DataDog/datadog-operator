@@ -1,5 +1,6 @@
 include:
   - local: .gitlab/ci/e2e-common.yml
+  - local: .gitlab/ci/e2e-kubernetes-versions.yml
 
 image: $GO_BUILDER_IMAGE
 variables:
@@ -400,18 +401,7 @@ e2e:
   id_tokens:
     DDOCTOSTS_ID_TOKEN:
       aud: dd-octo-sts
-  parallel:
-    matrix:
-      - K8S_VERSION:
-          - "1.19"
-          - "1.22"
-          - "1.24"
-          - "1.25"
-          - "1.26"
-          - "1.29"
-          - "1.30"
-          - "1.32"
-          - "1.36"
+  parallel: !reference [.e2e_kubernetes_versions, parallel]
   variables:
     TARGET_IMAGE: $E2E_DOCKER_REGISTRY:${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}
     # Stream Pulumi's per-resource progress during stack up/destroy; by default

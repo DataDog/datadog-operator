@@ -7,7 +7,7 @@ For more details on how to install the Operator and configure the Agent it deplo
 
 Using the Datadog Operator requires the following prerequisites:
 
-- **Kubernetes Cluster version >= v1.20.X**: Tests were performed on Kubernetes versions >= `1.20.0`. It is expected to work on versions `>= v1.11.0`, but for earlier versions the Operator may not work as expected because of limited CRD support.
+- **Kubernetes cluster**: each release supports the Kubernetes versions its end-to-end tests run on, from the lowest to the highest version listed in [`.gitlab/ci/e2e-kubernetes-versions.yml`](../.gitlab/ci/e2e-kubernetes-versions.yml). Older Kubernetes versions may work, but they are not actively tested. For an earlier Operator release, see this page at that release's tag, which states the Kubernetes versions it was tested on.
 - **[Helm][1]** for deploying the Datadog Operator
 - **[`kubectl` CLI][2]** for installing the Datadog Agent
 
