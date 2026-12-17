@@ -108,7 +108,6 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 		log:                  log,
 		recorder:             recorder,
 		secretResolver:       options.SecretResolver,
-		secretFailures:       map[types.UID]secretFailure{},
 	}
 }
 
@@ -532,6 +531,9 @@ func (r *Reconciler) secretRetryDelay(instance *v1alpha1.DatadogGenericResource,
 	f, ok := r.secretFailures[instance.UID]
 	if !ok || f.generation != instance.Generation {
 		f = secretFailure{generation: instance.Generation, since: now}
+		if r.secretFailures == nil {
+			r.secretFailures = map[types.UID]secretFailure{}
+		}
 		r.secretFailures[instance.UID] = f
 	}
 	return max(r.requeuePeriod, min(now.Sub(f.since), maxSecretRetryPeriod))
