@@ -143,7 +143,7 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 				"agent.datadoghq.com/private-action-runner-enabled":       "true",
 				"agent.datadoghq.com/private-action-runner-split-enabled": "false",
 				"agent.datadoghq.com/private-action-runner-configdata": `private_action_runner:
-	enabled: true
+    enabled: true
     private_key: some-key
     urn: urn:dd:apps:on-prem-runner:us1:1:runner-abc
     actions_allowlist:
@@ -205,7 +205,10 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 	capabilities := managers.SecurityContextMgr.CapabilitiesByC[apicommon.PrivateActionRunnerContainerName]
 	assert.Contains(t, capabilities, corev1.Capability("NET_RAW"))
 
-	assert.Empty(t, managers.AnnotationMgr.Annotations)
+	assert.NotEmpty(t, managers.AnnotationMgr.Annotations)
+	coreMount := managers.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
+	require.Len(t, coreMount, 1)
+	assert.Equal(t, corePrivateActionRunnerFileName, coreMount[0].SubPath)
 }
 
 func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {

@@ -80,7 +80,16 @@ func (r *DatadogAgentInternalReconciler) SetupWithManager(mgr ctrl.Manager) erro
 	}
 
 	or := reconcile.AsReconciler[*v1alpha1.DatadogAgentInternal](r.Client, r)
-	if err := builder.For(&v1alpha1.DatadogAgentInternal{}).WithEventFilter(predicate.GenerationChangedPredicate{}).Complete(or); err != nil {
+	internalAnnotationChanged := predicate.And(
+		predicate.NewPredicateFuncs(func(obj client.Object) bool {
+			_, ok := obj.(*v1alpha1.DatadogAgentInternal)
+			return ok
+		}),
+		datadogAnnotationChangedPredicate(),
+	)
+	if err := builder.For(&v1alpha1.DatadogAgentInternal{}).
+		WithEventFilter(predicate.Or(predicate.GenerationChangedPredicate{}, internalAnnotationChanged)).
+		Complete(or); err != nil {
 		return err
 	}
 

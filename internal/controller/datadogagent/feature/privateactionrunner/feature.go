@@ -6,9 +6,11 @@
 package privateactionrunner
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/go-logr/logr"
 	"gopkg.in/yaml.v3"
@@ -22,6 +24,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -51,6 +54,9 @@ type privateActionRunnerFeature struct {
 	nodeEnabled               bool
 	configuredFromSpec        bool
 	nodeConfigData            string
+	nodeCoreConfigData        string
+	nodeCoreEnabled           *bool
+	nodeRunnerEnv             []corev1.EnvVar
 	splitEnabled              bool
 	systemdConfig             systemdHostConfig
 	systemdConfigErr          error
@@ -133,6 +139,17 @@ func (f *privateActionRunnerFeature) configureNodeAgent(dda metav1.Object, ddaSp
 	if featureutils.HasFeatureDisableAnnotation(dda, featureutils.EnablePrivateActionRunnerSplitAnnotation) {
 		f.splitEnabled = false
 	}
+	if !f.splitEnabled {
+		data, enabled, err := nodeConfigForCore(node.configData)
+		f.nodeCoreConfigData = data
+		f.nodeCoreEnabled = enabled
+		f.configErr = errors.Join(f.configErr, err)
+		if override := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
+			if runner := override.Containers[apicommon.PrivateActionRunnerContainerName]; runner != nil {
+				f.nodeRunnerEnv = runner.Env
+			}
+		}
+	}
 	// An older Agent does not serve the capture socket, so the runner would
 	// dial a socket that never exists.
 	if f.packetCaptureConfig.enabled && !pkgutils.IsAboveMinVersion(version, packetCaptureMinVersion, new(true)) {
@@ -209,6 +226,9 @@ func (f *privateActionRunnerFeature) ManageDependencies(managers feature.Resourc
 			},
 		}
 
+		if f.nodeCoreConfigData != "" {
+			cm.Data[corePrivateActionRunnerFileName] = f.nodeCoreConfigData
+		}
 		if err := managers.Store().AddOrUpdate(kubernetes.ConfigMapKind, cm); err != nil {
 			return err
 		}
@@ -427,19 +447,7 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 			}
 		}
 	} else {
-		var config struct {
-			PrivateActionRunner struct {
-				Enabled *string `yaml:"enabled"`
-			} `yaml:"private_action_runner"`
-		}
-		if err := yaml.Unmarshal([]byte(f.nodeConfigData), &config); err == nil && config.PrivateActionRunner.Enabled != nil {
-			if enabled, err := strconv.ParseBool(*config.PrivateActionRunner.Enabled); err == nil {
-				managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
-					Name:  DDPAREnabled,
-					Value: strconv.FormatBool(enabled),
-				})
-			}
-		}
+		f.mirrorNodeConfigToCore(managers, volMount)
 	}
 
 	// procdir volume mount
@@ -470,6 +478,62 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 }
 
 // ManageSingleContainerNodeAgent allows a feature to configure the Agent container for the Node Agent's corev1.PodTemplateSpec
+const corePrivateActionRunnerFileName = "privateactionrunner-core.yaml"
+
+func nodeConfigForCore(data string) (string, *bool, error) {
+	var config struct {
+		Runner map[string]any `yaml:"private_action_runner"`
+	}
+	if err := yaml.Unmarshal([]byte(data), &config); err != nil {
+		return "", nil, err
+	}
+	// Core streams its configuration to remote Agents. Keep runner credentials local.
+	for _, key := range []string{"api_key", "urn", "private_key", "credentials", "opms_extra_headers"} {
+		delete(config.Runner, key)
+	}
+	if len(config.Runner) == 0 {
+		return "", nil, nil
+	}
+	var enabled *bool
+	if value, err := strconv.ParseBool(fmt.Sprint(config.Runner[privateActionRunnerEnabledKey])); err == nil {
+		enabled = new(value)
+	}
+	out, err := yaml.Marshal(config)
+	return string(out), enabled, err
+}
+
+func (f *privateActionRunnerFeature) mirrorNodeConfigToCore(managers feature.PodTemplateManagers, mount corev1.VolumeMount) {
+	if f.nodeCoreEnabled != nil {
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+			Name: DDPAREnabled, Value: strconv.FormatBool(*f.nodeCoreEnabled),
+		})
+	}
+	if f.nodeCoreConfigData != "" {
+		mount.SubPath = corePrivateActionRunnerFileName
+		mount.MountPath = "/etc/datadog-agent/" + corePrivateActionRunnerFileName
+		managers.VolumeMount().AddVolumeMountToContainer(&mount, apicommon.CoreAgentContainerName)
+		for i := range managers.PodTemplateSpec().Spec.Containers {
+			container := &managers.PodTemplateSpec().Spec.Containers[i]
+			if container.Name == string(apicommon.CoreAgentContainerName) {
+				container.Args = append(container.Args, "-E="+mount.MountPath)
+				break
+			}
+		}
+		managers.Annotation().AddAnnotation(object.GetChecksumAnnotationKey("private-action-runner"), fmt.Sprintf("%x", sha256.Sum256([]byte(f.nodeCoreConfigData))))
+	}
+	for _, env := range f.nodeRunnerEnv {
+		key, par := strings.CutPrefix(env.Name, "DD_PRIVATE_ACTION_RUNNER_")
+		if !par || (env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil) {
+			continue
+		}
+		switch key {
+		case "API_KEY", "URN", "PRIVATE_KEY", "CREDENTIALS", "OPMS_EXTRA_HEADERS", "SPLIT_ENABLED", "EXTRA_CONFIG_PATH":
+			continue
+		}
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &env)
+	}
+}
+
 func (f *privateActionRunnerFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplateManagers) error {
 	// Private Action Runner requires a separate container. Still apply explicit disablement.
 	if !f.nodeEnabled {
