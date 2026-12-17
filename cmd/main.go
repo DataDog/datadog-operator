@@ -201,7 +201,7 @@ func (opts *options) Parse() {
 	flag.IntVar(&opts.datadogMonitorMaxWorkers, "datadogMonitorMaxConcurrentReconciles", defaultDatadogMonitorMaxConcurrentReconciles, "Maximum number of concurrent DatadogMonitor reconciles")
 	flag.DurationVar(&opts.datadogMonitorRequeuePeriod, "datadogMonitorRequeuePeriod", defaultDatadogMonitorRequeuePeriod, "DatadogMonitor status polling requeue period, for example 5m")
 	flag.BoolVar(&opts.datadogSLOEnabled, "datadogSLOEnabled", false, "Enable the DatadogSLO controller")
-	flag.BoolVar(&opts.operatorMetricsEnabled, "operatorMetricsEnabled", true, "Enable sending operator metrics to Datadog")
+	flag.BoolVar(&opts.operatorMetricsEnabled, "operatorMetricsEnabled", true, "[DEPRECATED] No-op; the metrics forwarder has been removed. Flag retained to avoid startup failures and will be removed in a future release.")
 	flag.IntVar(&opts.maximumGoroutines, "maximumGoroutines", defaultMaximumGoroutines, "Override health check threshold for maximum number of goroutines.")
 	flag.BoolVar(&opts.introspectionEnabled, "introspectionEnabled", false, "Enable introspection (beta)")
 	flag.BoolVar(&opts.datadogAgentProfileEnabled, "datadogAgentProfileEnabled", false, "Enable DatadogAgentProfile controller")
@@ -279,6 +279,22 @@ func (opts *options) Parse() {
 
 	// Parsing flags
 	flag.Parse()
+
+	// operatorMetricsEnabled is deprecated: the metrics forwarder has been removed.
+	// The flag and env var are still accepted so existing deployments that set them
+	// don't fail to start, but they no longer have any effect.
+	operatorMetricsSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "operatorMetricsEnabled" {
+			operatorMetricsSet = true
+		}
+	})
+	if _, ok := os.LookupEnv("DD_OPERATOR_METRICS_ENABLED"); ok {
+		operatorMetricsSet = true
+	}
+	if operatorMetricsSet {
+		fmt.Fprintln(os.Stderr, "WARNING: --operatorMetricsEnabled / DD_OPERATOR_METRICS_ENABLED is deprecated and has no effect; the metrics forwarder has been removed")
+	}
 }
 
 type envOption struct {
@@ -578,7 +594,6 @@ func run(opts *options) error {
 		DatadogMonitorMaxWorkers:          opts.datadogMonitorMaxWorkers,
 		DatadogMonitorRequeue:             opts.datadogMonitorRequeuePeriod,
 		DatadogSLOEnabled:                 opts.datadogSLOEnabled,
-		OperatorMetricsEnabled:            opts.operatorMetricsEnabled,
 		V2APIEnabled:                      true,
 		IntrospectionEnabled:              opts.introspectionEnabled,
 		DatadogAgentProfileEnabled:        opts.datadogAgentProfileEnabled,

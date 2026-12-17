@@ -75,7 +75,6 @@ type testCase struct {
 func ddaiReconcilerOptionsFromDDA(opts ReconcilerOptions) datadogagentinternal.ReconcilerOptions {
 	return datadogagentinternal.ReconcilerOptions{
 		SupportCilium:            opts.SupportCilium,
-		OperatorMetricsEnabled:   opts.OperatorMetricsEnabled,
 		UntaintControllerEnabled: opts.UntaintControllerEnabled,
 	}
 }
@@ -117,10 +116,9 @@ func runDDAReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 	logf.SetLogger(zap.New(zap.UseDevMode(true)))
 	s := agenttestutils.TestScheme()
 
-	// Create test event recorder and forwarders
+	// Create test event recorder
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(s, corev1.EventSource{Component: "test"})
-	forwarders := dummyManager{}
 
 	c := buildClient(t, tt, s)
 	platformInfo := platformInfoForTest(tt)
@@ -131,7 +129,6 @@ func runDDAReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		scheme:       s,
 		platformInfo: platformInfo,
 		recorder:     recorder,
-		forwarders:   forwarders,
 		options:      opts,
 	}
 
@@ -140,8 +137,7 @@ func runDDAReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		c,
 		platformInfo,
 		s,
-		recorder,
-		forwarders)
+		recorder)
 
 	// Load or create DatadogAgent
 	var dda *v2alpha1.DatadogAgent
@@ -189,10 +185,9 @@ func runFullReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 	logf.SetLogger(zap.New(zap.UseDevMode(true)))
 	s := agenttestutils.TestScheme()
 
-	// Create test event recorder and forwarders
+	// Create test event recorder
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(s, corev1.EventSource{Component: "test"})
-	forwarders := dummyManager{}
 
 	c := buildClient(t, tt, s)
 	platformInfo := platformInfoForTest(tt)
@@ -203,7 +198,6 @@ func runFullReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		scheme:       s,
 		platformInfo: platformInfo,
 		recorder:     recorder,
-		forwarders:   forwarders,
 		options:      opts,
 	}
 
@@ -212,8 +206,7 @@ func runFullReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		c,
 		platformInfo,
 		s,
-		recorder,
-		forwarders)
+		recorder)
 
 	// Load or create DatadogAgent
 	var dda *v2alpha1.DatadogAgent
@@ -3318,7 +3311,7 @@ func TestReconcileDatadogAgentV2_MultipleOverrideConflicts(t *testing.T) {
 			assert.NotNil(t, conflict)
 			assert.Equal(t, "clusterAgent component is set to disabled; clusterChecksRunner component is set to disabled; Agent component is set to disabled", conflict.Message)
 
-			ri := datadogagentinternal.NewReconciler(ddaiReconcilerOptionsFromDDA(ReconcilerOptions{}), c, platformInfoForTest(testCase{}), c.Scheme(), record.NewFakeRecorder(100), dummyManager{})
+			ri := datadogagentinternal.NewReconciler(ddaiReconcilerOptionsFromDDA(ReconcilerOptions{}), c, platformInfoForTest(testCase{}), c.Scheme(), record.NewFakeRecorder(100))
 			// Reconcile again after resolving only the DCA and Node Agent conflicts.
 			delete(ddai.Spec.Override, v2alpha1.ClusterAgentComponentName)
 			delete(ddai.Spec.Override, v2alpha1.NodeAgentComponentName)
