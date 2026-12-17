@@ -105,8 +105,19 @@ type DetectedIssue struct {
 	PodName   string
 	Container string // container the issue relates to, empty for pod-level issues
 	Reason    string // raw Kubernetes reason (OOMKilled, CrashLoopBackOff, Unschedulable, ...)
-	Message   string // human-readable detail
-	Workload  string // for status issues, the affected Deployment/DaemonSet name; empty for pod issues
+	// Message is the raw Kubernetes message for the issue: the termination message
+	// (OOMKilled, crash looping), the PodScheduled condition message
+	// (unschedulable), the waiting message carrying the last pull error (image pull
+	// failure), or a human-readable detail (status issues).
+	Message  string
+	Workload string // for status issues, the affected Deployment/DaemonSet name; empty for pod issues
+
+	// Container-level context, set when available for the issue type.
+	ExitCode      *int32 // exit code of the last termination (OOMKilled, crash looping)
+	RestartCount  int32  // container restart count (crash looping)
+	Image         string // container image (image pull failure)
+	MemoryLimit   string // container memory limit, e.g. "512Mi" (OOMKilled)
+	MemoryRequest string // container memory request (OOMKilled)
 }
 
 // ComponentIssue is a health issue reported at the component (deployment) level:
@@ -127,6 +138,9 @@ type ComponentIssue struct {
 	// issue (status-derived issues). With DatadogAgentProfiles a component can have
 	// several DaemonSets, so this identifies which ones are affected.
 	AffectedWorkloads []string
+	// Occurrences are the per-pod/per-container detections backing the issue,
+	// sorted by pod then container. Empty for resolved issues.
+	Occurrences []DetectedIssue
 
 	// Lifecycle metadata, populated by the controller and reported to the backend
 	// (health-platform PersistedIssue). FirstSeen is when the issue first appeared,
@@ -164,8 +178,8 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 	}
 
 	var issues []DetectedIssue
-	add := func(issueType string, container, reason, msg string) {
-		issues = append(issues, DetectedIssue{
+	newIssue := func(issueType, container, reason, msg string) DetectedIssue {
+		return DetectedIssue{
 			Component: component,
 			IssueType: issueType,
 			Severity:  issueSeverity[issueType],
@@ -174,7 +188,7 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 			Container: container,
 			Reason:    reason,
 			Message:   msg,
-		})
+		}
 	}
 
 	// Scheduling failure: the pod is Pending and the scheduler reported it as
@@ -182,7 +196,7 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 	if pod.Status.Phase == corev1.PodPending {
 		for _, c := range pod.Status.Conditions {
 			if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason == corev1.PodReasonUnschedulable {
-				add(IssueUnschedulable, "", c.Reason, c.Message)
+				issues = append(issues, newIssue(IssueUnschedulable, "", c.Reason, c.Message))
 				break
 			}
 		}
@@ -195,19 +209,29 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 	for _, cs := range statuses {
 		// OOMKilled — a container that is currently Running has recovered; do not
 		// flag it from history.
+		spec := containerSpec(pod, cs.Name)
+
 		if term := oomTermination(cs); term != nil {
-			add(IssueOOMKilled, cs.Name, reasonOOMKilled,
-				fmt.Sprintf("container %q was OOMKilled (exit code %d)", cs.Name, term.ExitCode))
+			issue := newIssue(IssueOOMKilled, cs.Name, reasonOOMKilled, term.Message)
+			issue.ExitCode = &term.ExitCode
+			if spec != nil {
+				issue.MemoryLimit = quantityString(spec.Resources.Limits, corev1.ResourceMemory)
+				issue.MemoryRequest = quantityString(spec.Resources.Requests, corev1.ResourceMemory)
+			}
+			issues = append(issues, issue)
 		}
 
 		if w := cs.State.Waiting; w != nil {
 			switch {
 			case w.Reason == reasonCrashLoopBackOff:
-				add(IssueCrashLooping, cs.Name, w.Reason,
-					fmt.Sprintf("container %q is crash looping: %s", cs.Name, w.Message))
+				issues = append(issues, crashLoopIssue(newIssue, cs, w.Reason))
 			case isImagePullReason(w.Reason):
-				add(IssueImagePullFailure, cs.Name, w.Reason,
-					fmt.Sprintf("container %q cannot pull its image: %s", cs.Name, w.Message))
+				issue := newIssue(IssueImagePullFailure, cs.Name, w.Reason, w.Message)
+				issue.Image = cs.Image
+				if spec != nil && spec.Image != "" {
+					issue.Image = spec.Image
+				}
+				issues = append(issues, issue)
 			}
 		}
 
@@ -220,12 +244,53 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 		if restartThreshold > 0 && cs.RestartCount >= restartThreshold &&
 			cs.State.Running == nil &&
 			!hasIssueForContainer(issues, IssueCrashLooping, cs.Name) {
-			add(IssueCrashLooping, cs.Name, reasonHighRestartCount,
-				fmt.Sprintf("container %q has restarted %d times", cs.Name, cs.RestartCount))
+			issues = append(issues, crashLoopIssue(newIssue, cs, reasonHighRestartCount))
 		}
 	}
 
 	return issues
+}
+
+// crashLoopIssue builds an IssueCrashLooping for a container, carrying its restart
+// count and the exit code and message of its last termination.
+func crashLoopIssue(newIssue func(issueType, container, reason, msg string) DetectedIssue, cs corev1.ContainerStatus, reason string) DetectedIssue {
+	issue := newIssue(IssueCrashLooping, cs.Name, reason, "")
+	issue.RestartCount = cs.RestartCount
+	if term := lastTermination(cs); term != nil {
+		issue.ExitCode = &term.ExitCode
+		issue.Message = term.Message
+	}
+	return issue
+}
+
+// lastTermination returns the container's current terminated state if it is
+// terminated, otherwise its last termination state, or nil if it never terminated.
+func lastTermination(cs corev1.ContainerStatus) *corev1.ContainerStateTerminated {
+	if cs.State.Terminated != nil {
+		return cs.State.Terminated
+	}
+	return cs.LastTerminationState.Terminated
+}
+
+// containerSpec returns the spec of the named regular or init container, or nil.
+func containerSpec(pod *corev1.Pod, name string) *corev1.Container {
+	for _, list := range [][]corev1.Container{pod.Spec.Containers, pod.Spec.InitContainers} {
+		for i := range list {
+			if list[i].Name == name {
+				return &list[i]
+			}
+		}
+	}
+	return nil
+}
+
+// quantityString renders a resource quantity from list, or "" when it is unset.
+func quantityString(list corev1.ResourceList, name corev1.ResourceName) string {
+	q, ok := list[name]
+	if !ok {
+		return ""
+	}
+	return q.String()
 }
 
 // oomTermination returns the terminated state of a container that was OOMKilled,

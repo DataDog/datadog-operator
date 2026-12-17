@@ -32,7 +32,7 @@ require (
 )
 
 require (
-	github.com/DataDog/agent-payload/v5 v5.0.207
+	github.com/DataDog/agent-payload/v5 v5.0.217
 	github.com/DataDog/datadog-agent/pkg/config/create v0.83.2
 	github.com/DataDog/datadog-agent/pkg/config/model v0.83.2
 	github.com/DataDog/datadog-agent/pkg/config/remote v0.83.2
