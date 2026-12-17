@@ -29,9 +29,6 @@ func (r *Reconciler) deleteResource() finalizer.ResourceDeleteFunc {
 
 func (r *Reconciler) finalizeDDAI(ctx context.Context, obj client.Object) error {
 	logger := ctrl.LoggerFrom(ctx)
-	if r.options.OperatorMetricsEnabled {
-		r.forwarders.Unregister(obj)
-	}
 
 	// Namespaced resources from the store are deleted thanks to owner references.
 	// Cluster level resources must be deleted manually since they cannot have an owner reference.

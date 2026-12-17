@@ -29,7 +29,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/config"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
 	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
@@ -421,7 +420,7 @@ func (r *Reconciler) update(ctx context.Context, auth context.Context, handler R
 		return err
 	}
 
-	event := buildEventInfo(instance.Name, instance.Namespace, datadog.UpdateEvent)
+	event := buildEventInfo(instance.Name, instance.Namespace, utils.UpdateEvent)
 	r.recordEvent(instance, event)
 
 	// Set condition and status
@@ -475,7 +474,7 @@ func (r *Reconciler) create(ctx context.Context, auth context.Context, handler R
 	// Write responses carry no ETag; the next read records one.
 	status.Etag = ""
 
-	event := buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent)
+	event := buildEventInfo(instance.Name, instance.Namespace, utils.CreationEvent)
 	r.recordEvent(instance, event)
 
 	// Set condition and status
@@ -621,7 +620,7 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, instance *v1alpha
 }
 
 // buildEventInfo creates a new EventInfo instance.
-func buildEventInfo(name, ns string, eventType datadog.EventType) utils.EventInfo {
+func buildEventInfo(name, ns string, eventType utils.EventType) utils.EventInfo {
 	return utils.BuildEventInfo(name, ns, datadogGenericResourceKind, eventType)
 }
 

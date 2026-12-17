@@ -35,7 +35,6 @@ import (
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	datadogagent "github.com/DataDog/datadog-operator/internal/controller/datadogagent"
 	datadogagentinternal "github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -83,17 +82,6 @@ func (a StaticSCCAuthorizer) CanUseSCC(_ context.Context, _, _, _ string) (bool,
 // DefaultKubernetesVersion is the simulated server version used when
 // Options.KubernetesVersion is empty (>= 1.22, matching a modern cluster).
 const DefaultKubernetesVersion = "v1.28.0"
-
-// noopForwarder satisfies datadog.MetricsForwardersManager with no-op methods.
-// All real methods are guarded by OperatorMetricsEnabled=false so they are never called.
-type noopForwarder struct{}
-
-func (noopForwarder) Register(client.Object)                                              {}
-func (noopForwarder) Unregister(client.Object)                                            {}
-func (noopForwarder) ProcessError(client.Object, error)                                   {}
-func (noopForwarder) ProcessEvent(client.Object, datadog.Event)                           {}
-func (noopForwarder) MetricsForwarderStatusForObj(client.Object) *datadog.ConditionCommon { return nil }
-func (noopForwarder) SetEnabledFeatures(client.Object, []string)                          {}
 
 // BuildScheme returns a runtime.Scheme registered with all the API groups the
 // operator's reconcilers and resource builders need.
@@ -214,7 +202,7 @@ func Render(opts Options) ([]client.Object, *runtime.Scheme, error) {
 		SCCAuthorizer: StaticSCCAuthorizer(opts.SCCAllowed),
 		APIReader:     fakeClient,
 	}
-	ddaReconciler, err := datadogagent.NewReconciler(ddaOpts, fakeClient, platformInfo, scheme, recorder, noopForwarder{})
+	ddaReconciler, err := datadogagent.NewReconciler(ddaOpts, fakeClient, platformInfo, scheme, recorder)
 	if err != nil {
 		return nil, nil, fmt.Errorf("creating DDA reconciler: %w", err)
 	}
@@ -250,7 +238,7 @@ func Render(opts Options) ([]client.Object, *runtime.Scheme, error) {
 		SupportCilium:                   opts.SupportCilium,
 		RolloutOnConfigMapChangeEnabled: true,
 	}
-	ddaiReconciler := datadogagentinternal.NewReconciler(ddaiOpts, fakeClient, platformInfo, scheme, recorder, noopForwarder{})
+	ddaiReconciler := datadogagentinternal.NewReconciler(ddaiOpts, fakeClient, platformInfo, scheme, recorder)
 
 	// Reconcile every DDAI until shared resources stabilize: some resources
 	// (the local Service) converge only after a profile DDAI publishes and the
