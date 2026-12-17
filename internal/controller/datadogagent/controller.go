@@ -18,6 +18,7 @@ import (
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 
@@ -161,6 +162,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, dda *v2alpha1.DatadogAgent) 
 
 	span, ctx := trace.StartReconcileSpan(ctx, "DatadogAgent", ddaOperationName, dda)
 	defer trace.FinishSpan(span, &err)
+
+	ctx = loglimit.WithObjectScope(ctx, dda)
 
 	resp, err = r.internalReconcile(ctx, dda)
 

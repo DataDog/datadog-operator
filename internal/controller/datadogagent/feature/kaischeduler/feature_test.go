@@ -8,8 +8,14 @@ package kaischeduler
 import (
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -18,6 +24,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 )
@@ -231,4 +238,36 @@ func nodeAgentWantFunc(wantEnv bool) *test.ComponentTest {
 			}
 			assert.Equal(t, []*corev1.EnvVar{{Name: DDGPUKAISchedulerEnabled, Value: "true"}}, envVars)
 		})
+}
+
+func Test_kaiSchedulerFeature_RateLimitedAdvisories(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	baseLogger := zapr.NewLogger(zap.New(core))
+	limiter := loglimit.NewLimiter(10*time.Minute, 128)
+
+	dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+		WithAnnotations(map[string]string{
+			featureutils.EnableKAISchedulerAnnotation: "true",
+		}).
+		WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.70.0").
+		Build()
+	dda.Generation = 1
+
+	reconcile := func() {
+		opts := &feature.Options{
+			Logger: loglimit.Attach(baseLogger, limiter, loglimit.ScopeFromObject(dda)),
+		}
+		buildKAISchedulerFeature(opts).Configure(dda, &dda.Spec, nil)
+	}
+
+	reconcile()
+	reconcile()
+	dda.Generation = 2
+	reconcile()
+
+	require.Equal(t, 3, logs.Len())
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[0].Level)
+	assert.Contains(t, logs.All()[0].Message, "KAI Scheduler PodGroup collection needs a newer Cluster Agent")
+	assert.Equal(t, zapcore.DebugLevel, logs.All()[1].Level)
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[2].Level)
 }
