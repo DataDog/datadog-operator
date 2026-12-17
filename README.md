@@ -75,9 +75,10 @@ See the [deprecated configurations and migration guidelines][17] page.
 Only the latest minor release of the Datadog Operator is supported. When 1.33 is the
 latest minor, only 1.33.x is supported, and 1.32.x and earlier receive no fixes.
 
-- Security: a high or critical severity vulnerability that cannot wait for the next
-  minor release is fixed in a patch release of the latest minor, for example 1.33.1.
-- Bug fixes ship in the next minor release and are not backported.
+- Patch releases of the latest minor, for example 1.33.1, ship fixes that cannot wait for
+  the next minor release: high or critical severity vulnerabilities, severe bugs, and
+  updates of the default Agent and Cluster Agent versions to a release that fixes them.
+- Other fixes ship in the next minor release.
 
 To get fixes, upgrade to the latest minor release.
 
