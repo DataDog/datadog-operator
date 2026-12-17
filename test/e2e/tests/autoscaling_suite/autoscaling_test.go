@@ -41,6 +41,9 @@ const (
 	testWorkloadName      = "karpenter-test-workload"
 	testWorkloadNamespace = "default"
 	testWorkloadReplicas  = 5 // Must be > initial number of nodes to force Pending pods
+
+	// karpenterNodePoolLabel is set by Karpenter on the nodes it provisions.
+	karpenterNodePoolLabel = "karpenter.sh/nodepool"
 )
 
 var (
@@ -702,6 +705,19 @@ func (s *autoscalingSuite) verifyCleanUninstall(ctx context.Context) {
 	exists, err := helm.Exists(ctx, actionConfig, "karpenter")
 	s.Assert().NoErrorf(err, "Error checking Helm release")
 	s.Assert().Falsef(exists, "Karpenter Helm release still exists")
+
+	// Verify that no node provisioned by Karpenter is left. Without Karpenter to finalize them, such Node objects
+	// stay NotReady forever, and the pods scheduled to them (for instance the DaemonSet pods of an EKS addon
+	// installed afterwards) stay Pending.
+	nodes, err := s.Env().KubernetesCluster.Client().CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: karpenterNodePoolLabel})
+	s.Assert().NoErrorf(err, "Error listing Karpenter nodes")
+	if nodes != nil {
+		var nodeNames []string
+		for _, node := range nodes.Items {
+			nodeNames = append(nodeNames, node.Name)
+		}
+		s.Assert().Emptyf(nodeNames, "Karpenter nodes still exist")
+	}
 
 	t.Log("Clean uninstall verified successfully")
 }

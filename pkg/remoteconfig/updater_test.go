@@ -8,7 +8,9 @@ package remoteconfig
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"go.etcd.io/bbolt"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -176,163 +179,152 @@ func (stoppedConfigFetcher) ClientGetConfigs(context.Context, *pbgo.ClientGetCon
 	return nil, status.Error(codes.Unimplemented, "stopped test client")
 }
 
-func TestRefreshUpdaterTagsPreservesClientIdentityAndInstallerState(t *testing.T) {
+func TestRefreshUpdaterTagsPreservesClientAndFullInstallerState(t *testing.T) {
 	acknowledgedOperationID := "123e4567-e89b-42d3-a456-426614174010"
-
 	current, err := rcclient.NewClient(stoppedConfigFetcher{}, rcclient.WithoutTufVerification())
 	require.NoError(t, err)
+	t.Cleanup(current.Close)
 	current.ID = "stable-client-id"
-	installerState := []*pbgo.PackageState{{
-		Package:             "datadog-operator",
-		StableConfigVersion: acknowledgedOperationID,
-	}}
-	current.SetInstallerState(&pbgo.ClientUpdater{
-		Tags:     []string{"updater_type:datadog-operator"},
-		Packages: installerState,
-	})
+	originalState := &pbgo.ClientUpdater{
+		Tags:               []string{"updater_type:datadog-operator"},
+		AvailableDiskSpace: 42,
+		SecretsPubKey:      "public-key",
+		Packages: []*pbgo.PackageState{{
+			Package:                 "datadog-operator",
+			StableVersion:           "1.2.3",
+			ExperimentVersion:       "1.2.4",
+			StableConfigVersion:     acknowledgedOperationID,
+			ExperimentConfigVersion: "experiment-config",
+			RunningVersion:          "1.2.3",
+			RunningConfigVersion:    acknowledgedOperationID,
+			HeartbeatTimestamp:      1234,
+			Completion:              0.75,
+			ProcessStates:           map[string]string{"agent": "running"},
+			Task: &pbgo.PackageStateTask{
+				Id:    acknowledgedOperationID,
+				State: pbgo.TaskState_DONE,
+			},
+		}},
+	}
+	current.SetInstallerState(originalState)
 
+	wantTags := append([]string{"updater_type:datadog-operator"}, testAdditionalUpdaterTags...)
+	wantTags = append(wantTags,
+		"managed_agent_installation_ack:"+acknowledgedOperationID,
+		"operator_config_updates:ready",
+	)
 	updater := &RemoteConfigUpdater{
 		rcClient:              current,
 		rcService:             &rcservice.CoreAgentService{},
 		additionalUpdaterTags: testAdditionalUpdaterTags,
 		dynamicUpdaterTags: func(context.Context) ([]string, error) {
-			return []string{
-				"managed_agent_installation_ack:" + acknowledgedOperationID,
-				"operator_config_updates:ready",
-			}, nil
+			return wantTags[len(wantTags)-2:], nil
 		},
-		logger: logr.Discard(),
-		updaterTags: append(
-			[]string{"updater_type:datadog-operator"},
-			testAdditionalUpdaterTags...,
-		),
-	}
-	require.NoError(t, updater.configureService("api-key", "datadoghq.com", "", "", "", "https://config.datadoghq.com"))
-
-	originalNewRemoteConfigClient := newRemoteConfigClient
-	t.Cleanup(func() {
-		newRemoteConfigClient = originalNewRemoteConfigClient
-		updater.rcClient.Close()
-	})
-	createdClients := 0
-	newRemoteConfigClient = func(_ rcclient.ConfigFetcher, options ...func(*rcclient.Options)) (*rcclient.Client, error) {
-		createdClients++
-		options = append(options, rcclient.WithoutTufVerification())
-		return rcclient.NewClient(stoppedConfigFetcher{}, options...)
+		logger:      logr.Discard(),
+		updaterTags: append([]string(nil), originalState.Tags...),
 	}
 
 	require.NoError(t, updater.RefreshUpdaterTags(context.Background()))
-	assert.Equal(t, 1, createdClients)
-	assert.NotSame(t, current, updater.rcClient)
+	assert.Same(t, current, updater.rcClient)
 	assert.Equal(t, "stable-client-id", updater.rcClient.ID)
-	assert.Equal(t, installerState, updater.GetInstallerPackages())
-	assert.Equal(t, []string{"updater_type:datadog-operator"}, updater.rcClient.GetInstallerState().GetTags())
+	refreshed := updater.rcClient.GetInstallerState()
+	assert.NotSame(t, originalState, refreshed)
+	assert.Equal(t, []string{"updater_type:datadog-operator"}, originalState.GetTags(), "the previously published snapshot must remain immutable")
+	assert.Equal(t, wantTags, refreshed.GetTags())
+	wantState := proto.Clone(originalState).(*pbgo.ClientUpdater)
+	wantState.Tags = wantTags
+	assert.True(t, proto.Equal(wantState, refreshed))
+	assert.Equal(t, map[string]string{"agent": "running"}, refreshed.GetPackages()[0].GetProcessStates())
+	refreshed.GetPackages()[0].ProcessStates["agent"] = "stopped"
+	assert.Equal(t, "running", originalState.GetPackages()[0].GetProcessStates()["agent"], "the previous snapshot's process states must remain immutable")
 	assert.Same(t, updater, updater.Client())
 
+	unchanged := updater.rcClient.GetInstallerState()
 	require.NoError(t, updater.RefreshUpdaterTags(context.Background()))
-	assert.Equal(t, 1, createdClients, "unchanged updater tags must not replace the client")
+	assert.Same(t, unchanged, updater.rcClient.GetInstallerState(), "unchanged tags must be a no-op")
 }
 
-func TestRefreshUpdaterTagsWaitsForPreviousClientCallbacks(t *testing.T) {
+func TestRefreshUpdaterTagsSerializesConcurrentPackageUpdates(t *testing.T) {
 	current, err := rcclient.NewClient(stoppedConfigFetcher{}, rcclient.WithoutTufVerification())
 	require.NoError(t, err)
+	t.Cleanup(current.Close)
+	current.SetInstallerState(&pbgo.ClientUpdater{
+		Tags:     []string{"updater_type:datadog-operator"},
+		Packages: []*pbgo.PackageState{{Package: "datadog-operator"}},
+	})
 
+	var dynamicTagMu sync.Mutex
+	dynamicTag := "operator_config_updates:initial"
 	updater := &RemoteConfigUpdater{
-		rcClient:              current,
-		rcService:             &rcservice.CoreAgentService{},
-		additionalUpdaterTags: testAdditionalUpdaterTags,
+		rcClient:  current,
+		rcService: &rcservice.CoreAgentService{},
 		dynamicUpdaterTags: func(context.Context) ([]string, error) {
-			return []string{"operator_config_updates:ready"}, nil
+			dynamicTagMu.Lock()
+			defer dynamicTagMu.Unlock()
+			return []string{dynamicTag}, nil
 		},
-		logger: logr.Discard(),
-		updaterTags: append(
-			[]string{"updater_type:datadog-operator"},
-			testAdditionalUpdaterTags...,
-		),
-	}
-	require.NoError(t, updater.configureService("api-key", "datadoghq.com", "", "", "", "https://config.datadoghq.com"))
-
-	originalNewRemoteConfigClient := newRemoteConfigClient
-	t.Cleanup(func() {
-		newRemoteConfigClient = originalNewRemoteConfigClient
-		if updater.rcClient != nil {
-			updater.rcClient.Close()
-		}
-	})
-	newRemoteConfigClient = func(_ rcclient.ConfigFetcher, options ...func(*rcclient.Options)) (*rcclient.Client, error) {
-		options = append(options, rcclient.WithoutTufVerification())
-		return rcclient.NewClient(stoppedConfigFetcher{}, options...)
+		logger:      logr.Discard(),
+		updaterTags: []string{"updater_type:datadog-operator"},
 	}
 
-	callbackEntered := make(chan struct{})
-	releaseCallback := make(chan struct{})
-	updater.Subscribe("TEST_PRODUCT", func(map[string]state.RawConfig, func(string, state.ApplyStatus)) {
-		close(callbackEntered)
-		<-releaseCallback
-	})
-	currentCallback := updater.wrapRemoteConfigCallback(current, updater.subscriptions[0].callback)
-	go currentCallback(nil, func(string, state.ApplyStatus) {})
-	<-callbackEntered
-
-	refreshResult := make(chan error, 1)
+	const iterations = 50
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		refreshResult <- updater.RefreshUpdaterTags(context.Background())
+		defer wg.Done()
+		<-start
+		for i := 0; i < iterations; i++ {
+			dynamicTagMu.Lock()
+			dynamicTag = fmt.Sprintf("operator_config_updates:%d", i)
+			dynamicTagMu.Unlock()
+			require.NoError(t, updater.RefreshUpdaterTags(context.Background()))
+		}
 	}()
-	select {
-	case err := <-refreshResult:
-		close(releaseCallback)
-		require.Failf(t, "tag refresh returned before the previous callback completed", "error: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := 0; i < iterations; i++ {
+			updater.SetInstallerPackages([]*pbgo.PackageState{{
+				Package:             "datadog-operator",
+				StableConfigVersion: fmt.Sprintf("config-%d", i),
+			}})
+		}
+	}()
+	close(start)
+	wg.Wait()
 
-	close(releaseCallback)
-	require.NoError(t, <-refreshResult)
+	state := current.GetInstallerState()
+	require.Len(t, state.GetPackages(), 1)
+	assert.Equal(t, "config-49", state.GetPackages()[0].GetStableConfigVersion())
+	assert.Len(t, state.GetTags(), 2)
+	assert.Equal(t, "operator_config_updates:49", state.GetTags()[1])
 }
 
-func TestRefreshUpdaterTagsDiscardsRetiredClientCallbacks(t *testing.T) {
+func TestRefreshUpdaterTagsKeepsExistingSubscriptions(t *testing.T) {
 	current, err := rcclient.NewClient(stoppedConfigFetcher{}, rcclient.WithoutTufVerification())
 	require.NoError(t, err)
-
+	t.Cleanup(current.Close)
+	current.SetInstallerState(&pbgo.ClientUpdater{Tags: []string{"updater_type:datadog-operator"}})
 	updater := &RemoteConfigUpdater{
-		rcClient:              current,
-		rcService:             &rcservice.CoreAgentService{},
-		additionalUpdaterTags: testAdditionalUpdaterTags,
+		rcClient:  current,
+		rcService: &rcservice.CoreAgentService{},
 		dynamicUpdaterTags: func(context.Context) ([]string, error) {
 			return []string{"operator_config_updates:ready"}, nil
 		},
-		logger: logr.Discard(),
-		updaterTags: append(
-			[]string{"updater_type:datadog-operator"},
-			testAdditionalUpdaterTags...,
-		),
-	}
-	require.NoError(t, updater.configureService("api-key", "datadoghq.com", "", "", "", "https://config.datadoghq.com"))
-
-	originalNewRemoteConfigClient := newRemoteConfigClient
-	t.Cleanup(func() {
-		newRemoteConfigClient = originalNewRemoteConfigClient
-		if updater.rcClient != nil {
-			updater.rcClient.Close()
-		}
-	})
-	newRemoteConfigClient = func(_ rcclient.ConfigFetcher, options ...func(*rcclient.Options)) (*rcclient.Client, error) {
-		options = append(options, rcclient.WithoutTufVerification())
-		return rcclient.NewClient(stoppedConfigFetcher{}, options...)
+		logger:      logr.Discard(),
+		updaterTags: []string{"updater_type:datadog-operator"},
 	}
 
 	callbackCalls := 0
 	updater.Subscribe("TEST_PRODUCT", func(map[string]state.RawConfig, func(string, state.ApplyStatus)) {
 		callbackCalls++
 	})
-	retiredCallback := updater.wrapRemoteConfigCallback(current, updater.subscriptions[0].callback)
+	callback := updater.wrapRemoteConfigCallback(current, updater.subscriptions[0].callback)
 
 	require.NoError(t, updater.RefreshUpdaterTags(context.Background()))
-	replacement := updater.rcClient
-	replacementCallback := updater.wrapRemoteConfigCallback(replacement, updater.subscriptions[0].callback)
-
-	retiredCallback(nil, func(string, state.ApplyStatus) {})
-	assert.Zero(t, callbackCalls)
-	replacementCallback(nil, func(string, state.ApplyStatus) {})
+	assert.Same(t, current, updater.rcClient)
+	callback(nil, func(string, state.ApplyStatus) {})
 	assert.Equal(t, 1, callbackCalls)
 }
 
@@ -471,10 +463,17 @@ func TestInitialUpdaterTagsExcludeDynamicTags(t *testing.T) {
 	assert.NotContains(t, tags, "operator_config_updates:ready")
 }
 
-func TestRefreshUpdaterTagsPreservesCurrentClientWhenDynamicTagsAreUnavailable(t *testing.T) {
+func TestRefreshUpdaterTagsPublishesStaticTagsWhenDynamicTagsAreUnavailable(t *testing.T) {
 	current, err := rcclient.NewClient(stoppedConfigFetcher{}, rcclient.WithoutTufVerification())
 	require.NoError(t, err)
 	t.Cleanup(current.Close)
+	staleTags := append([]string{"updater_type:datadog-operator"}, testAdditionalUpdaterTags...)
+	staleTags = append(staleTags, "managed_agent_installation_ack:stale", "operator_config_updates:ready")
+	current.SetInstallerState(&pbgo.ClientUpdater{
+		Tags:               staleTags,
+		AvailableDiskSpace: 42,
+		SecretsPubKey:      "public-key",
+	})
 
 	updater := &RemoteConfigUpdater{
 		rcClient:              current,
@@ -483,18 +482,18 @@ func TestRefreshUpdaterTagsPreservesCurrentClientWhenDynamicTagsAreUnavailable(t
 		dynamicUpdaterTags: func(context.Context) ([]string, error) {
 			return nil, errors.New("dynamic updater tags unavailable")
 		},
-		logger: logr.Discard(),
-		updaterTags: append(
-			[]string{"updater_type:datadog-operator"},
-			testAdditionalUpdaterTags...,
-		),
+		logger:      logr.Discard(),
+		updaterTags: append([]string(nil), staleTags...),
 	}
-	require.NoError(t, updater.configureService("api-key", "datadoghq.com", "", "", "", "https://config.datadoghq.com"))
 
 	err = updater.RefreshUpdaterTags(context.Background())
 
 	require.ErrorContains(t, err, "dynamic updater tags unavailable")
 	assert.Same(t, current, updater.rcClient)
+	state := current.GetInstallerState()
+	assert.Equal(t, append([]string{"updater_type:datadog-operator"}, testAdditionalUpdaterTags...), state.GetTags())
+	assert.Equal(t, uint64(42), state.GetAvailableDiskSpace())
+	assert.Equal(t, "public-key", state.GetSecretsPubKey())
 }
 
 func TestRefreshUpdaterTagsRequiresRunningClient(t *testing.T) {
@@ -505,35 +504,6 @@ func TestRefreshUpdaterTagsRequiresRunningClient(t *testing.T) {
 	}
 
 	require.ErrorContains(t, updater.RefreshUpdaterTags(context.Background()), "client is not running")
-}
-
-func TestRefreshUpdaterTagsReturnsReplacementCreationFailure(t *testing.T) {
-	current, err := rcclient.NewClient(stoppedConfigFetcher{}, rcclient.WithoutTufVerification())
-	require.NoError(t, err)
-	t.Cleanup(current.Close)
-
-	updater := &RemoteConfigUpdater{
-		rcClient:  current,
-		rcService: &rcservice.CoreAgentService{},
-		dynamicUpdaterTags: func(context.Context) ([]string, error) {
-			return []string{"operator_config_updates:ready"}, nil
-		},
-		logger: logr.Discard(),
-	}
-	require.NoError(t, updater.configureService("api-key", "datadoghq.com", "", "", "", "https://config.datadoghq.com"))
-
-	wantErr := errors.New("replacement client creation failed")
-	originalNewRemoteConfigClient := newRemoteConfigClient
-	t.Cleanup(func() {
-		newRemoteConfigClient = originalNewRemoteConfigClient
-	})
-	newRemoteConfigClient = func(_ rcclient.ConfigFetcher, _ ...func(*rcclient.Options)) (*rcclient.Client, error) {
-		return nil, wantErr
-	}
-
-	err = updater.RefreshUpdaterTags(context.Background())
-	require.ErrorIs(t, err, wantErr)
-	assert.Same(t, current, updater.rcClient)
 }
 
 func newFakeClient(t *testing.T, objects ...client.Object) client.Client {

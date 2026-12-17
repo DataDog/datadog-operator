@@ -71,6 +71,12 @@ func getLeaderElectionPolicyRuleDCA(dda metav1.Object) []rbacv1.PolicyRule {
 			},
 			Verbs: []string{rbac.GetVerb, rbac.UpdateVerb},
 		},
+		// The leader sets controller.kubernetes.io/pod-deletion-cost on its own pod.
+		{
+			APIGroups: []string{rbac.CoreAPIGroup},
+			Resources: []string{rbac.PodsResource},
+			Verbs:     []string{rbac.PatchVerb},
+		},
 	}
 }
 

@@ -785,6 +785,12 @@ rules:
   - get
   - update
 - apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - patch
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
@@ -1294,7 +1300,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: a6c20ee98336bf6ae12c03f95edc147d
+    agent.datadoghq.com/agentspechash: 9acf2f5b3b336bd56c379a2a5145ad2a
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1806,7 +1812,7 @@ spec:
       hostPID: true
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c

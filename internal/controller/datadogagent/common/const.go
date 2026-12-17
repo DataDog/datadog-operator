@@ -82,6 +82,8 @@ const (
 	DefaultTokenKey = "token"
 	// DefaultClusterAgentServicePort default cluster-agent service port
 	DefaultClusterAgentServicePort = 5005
+	// DefaultClusterChecksRunnerPort default cluster checks runner API port
+	DefaultClusterChecksRunnerPort = 5005
 	// DefaultDogstatsdPort default dogstatsd port
 	DefaultDogstatsdPort = 8125
 	// DefaultSystemProbeSocketPath default System Probe socket path
