@@ -8,12 +8,16 @@ package privateactionrunner
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/go-logr/logr"
+	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	legacyyaml "sigs.k8s.io/yaml"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -50,6 +54,12 @@ type privateActionRunnerFeature struct {
 	nodeEnabled               bool
 	configuredFromSpec        bool
 	nodeConfigData            string
+	nodeCoreConfigData        string
+	nodeCoreEnabled           *bool
+	nodeCoreEnv               []corev1.EnvVar
+	nodeSharedEnv             []corev1.EnvVar
+	nodeRunnerEnv             []corev1.EnvVar
+	nodeRunnerName            string
 	splitEnabled              bool
 	systemdConfig             systemdHostConfig
 	systemdConfigErr          error
@@ -132,6 +142,20 @@ func (f *privateActionRunnerFeature) configureNodeAgent(dda metav1.Object, ddaSp
 	if featureutils.HasFeatureDisableAnnotation(dda, featureutils.EnablePrivateActionRunnerSplitAnnotation) {
 		f.splitEnabled = false
 	}
+	f.nodeCoreConfigData, f.nodeCoreEnabled = nodeConfigForCore(node.configData)
+	f.nodeRunnerName = string(apicommon.PrivateActionRunnerContainerName)
+	if override := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
+		f.nodeSharedEnv = override.Env
+		if core := override.Containers[apicommon.CoreAgentContainerName]; core != nil {
+			f.nodeCoreEnv = core.Env
+		}
+		if runner := override.Containers[apicommon.PrivateActionRunnerContainerName]; runner != nil {
+			f.nodeRunnerEnv = runner.Env
+			if runner.Name != nil {
+				f.nodeRunnerName = *runner.Name
+			}
+		}
+	}
 	// An older Agent does not serve the capture socket, so the runner would
 	// dial a socket that never exists.
 	if f.packetCaptureConfig.enabled && !pkgutils.IsAboveMinVersion(version, packetCaptureMinVersion, new(true)) {
@@ -208,6 +232,9 @@ func (f *privateActionRunnerFeature) ManageDependencies(managers feature.Resourc
 			},
 		}
 
+		if f.nodeCoreConfigData != "" {
+			cm.Data[corePrivateActionRunnerFileName] = f.nodeCoreConfigData
+		}
 		if err := managers.Store().AddOrUpdate(kubernetes.ConfigMapKind, cm); err != nil {
 			return err
 		}
@@ -366,15 +393,6 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 	managers.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.PrivateActionRunnerContainerName)
 
 	if f.splitEnabled {
-		// The split-mode control plane and executor must load the same typed
-		// allowlist, including an explicit empty override of the main config.
-		managers.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.CoreAgentContainerName)
-		for i := range managers.PodTemplateSpec().Spec.Containers {
-			container := &managers.PodTemplateSpec().Spec.Containers[i]
-			if container.Name == string(apicommon.CoreAgentContainerName) {
-				container.Args = append(container.Args, fmt.Sprintf("-E=%s", PrivateActionRunnerConfigPath))
-			}
-		}
 		runVolume := corev1.Volume{
 			Name: privateActionRunnerRunVolumeName,
 			VolumeSource: corev1.VolumeSource{
@@ -387,22 +405,12 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 			MountPath: privateActionRunnerRunPath,
 		}, apicommon.PrivateActionRunnerContainerName)
 
-		coreEnvs := []*corev1.EnvVar{
-			{Name: DDPAREnabled, Value: "true"},
-			{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"},
-		}
-		nodeConfig, err := parsePrivateActionRunnerConfig(f.nodeConfigData)
-		if err != nil {
-			return fmt.Errorf("invalid Private Action Runner configuration: %w", err)
-		}
-		if nodeConfig.TaskConcurrency != nil {
-			coreEnvs = append(coreEnvs, &corev1.EnvVar{Name: DDPARTaskConcurrency, Value: strconv.FormatInt(int64(*nodeConfig.TaskConcurrency), 10)})
-		}
-		for _, env := range coreEnvs {
-			managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, env)
-		}
+		managers.EnvVar().AddEnvVarToContainers([]apicommon.AgentContainerName{
+			apicommon.CoreAgentContainerName, apicommon.PrivateActionRunnerContainerName,
+		}, &corev1.EnvVar{
+			Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true",
+		})
 		for _, env := range []*corev1.EnvVar{
-			{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"},
 			{Name: "DD_PRIVATE_ACTION_RUNNER_EXTRA_CONFIG_PATH", Value: PrivateActionRunnerConfigPath},
 			{Name: "DD_PM_SOCKET_PATH", Value: privateActionRunnerSocketPath},
 		} {
@@ -426,6 +434,7 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 			}
 		}
 	}
+	f.mountNodeConfigInCore(managers, volMount)
 
 	// procdir volume mount
 	procdirVol, procdirVolMount := volume.GetVolumes(common.ProcdirVolumeName, common.ProcdirHostPath, common.ProcdirMountPath, true)
@@ -454,7 +463,163 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 	return nil
 }
 
-// ManageSingleContainerNodeAgent allows a feature to configure the Agent container for the Node Agent's corev1.PodTemplateSpec
+const (
+	corePrivateActionRunnerFileName   = "privateactionrunner-core.yaml"
+	corePrivateActionRunnerConfigPath = "/etc/datadog-agent/" + corePrivateActionRunnerFileName
+	parEnvPrefix                      = "DD_PRIVATE_ACTION_RUNNER_"
+)
+
+// Core streams configuration to remote Agents. Keep credentials, identity
+// references, potentially sensitive endpoints, and runner startup controls local to PAR.
+var nodePARExcludedSettings = []string{
+	"credentials",
+	"identity_file_path",
+	"identity_secret_name",
+	"opms_extra_headers",
+	"par_dd_url",
+	"private_key",
+	"urn",
+	"extra_config_path",
+	"split_enabled",
+}
+
+func nodeConfigForCore(data string) (string, *bool) {
+	// Match the Agent's permissive YAML parsing for legacy annotations.
+	var config map[string]any
+	if err := legacyyaml.Unmarshal([]byte(data), &config); err != nil {
+		return "", nil
+	}
+	settings := make(map[string]any)
+	for section, value := range config {
+		if nested, ok := value.(map[string]any); ok && strings.EqualFold(section, privateActionRunnerConfigKey) {
+			for key, setting := range nested {
+				settings[strings.ToLower(key)] = setting
+			}
+		}
+	}
+	// Prefer explicit dotted keys over the equivalent nested keys.
+	for key, value := range config {
+		if setting, ok := strings.CutPrefix(strings.ToLower(key), privateActionRunnerConfigKey+"."); ok && setting != "" {
+			settings[setting] = value
+		}
+	}
+	for key := range settings {
+		root, _, _ := strings.Cut(key, ".")
+		if slices.Contains(nodePARExcludedSettings, root) {
+			delete(settings, key)
+		}
+	}
+	if len(settings) == 0 {
+		return "", nil
+	}
+	var enabled *bool
+	if value, err := strconv.ParseBool(fmt.Sprint(settings[privateActionRunnerEnabledKey])); err == nil {
+		enabled = new(value)
+	}
+	out, err := yaml.Marshal(map[string]any{privateActionRunnerConfigKey: settings})
+	if err != nil {
+		return "", nil
+	}
+	return string(out), enabled
+}
+
+func mirrorNodePAREnv(env corev1.EnvVar) bool {
+	setting, ok := strings.CutPrefix(strings.ToUpper(env.Name), parEnvPrefix)
+	if !ok || setting == "" || (env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil) {
+		return false
+	}
+	for _, key := range nodePARExcludedSettings {
+		excluded := strings.ToUpper(key)
+		if setting == excluded || strings.HasPrefix(setting, excluded+"_") {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *privateActionRunnerFeature) mountNodeConfigInCore(managers feature.PodTemplateManagers, mount corev1.VolumeMount) {
+	enabled := f.nodeCoreEnabled
+	if enabled == nil && f.splitEnabled {
+		enabled = new(true)
+	}
+	if enabled != nil {
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+			Name: DDPAREnabled, Value: strconv.FormatBool(*enabled),
+		})
+	}
+	if f.nodeCoreConfigData != "" {
+		mount.SubPath = corePrivateActionRunnerFileName
+		mount.MountPath = corePrivateActionRunnerConfigPath
+		managers.VolumeMount().AddVolumeMountToContainer(&mount, apicommon.CoreAgentContainerName)
+		for i := range managers.PodTemplateSpec().Spec.Containers {
+			core := &managers.PodTemplateSpec().Spec.Containers[i]
+			if core.Name == string(apicommon.CoreAgentContainerName) {
+				core.Command = append(core.Command, "-E="+corePrivateActionRunnerConfigPath)
+				break
+			}
+		}
+	}
+	f.mirrorNodeEnvInCore(managers)
+}
+
+func (f *privateActionRunnerFeature) mirrorNodeEnvInCore(managers feature.PodTemplateManagers) {
+	var defaultRunnerEnv []corev1.EnvVar
+	for _, container := range managers.PodTemplateSpec().Spec.Containers {
+		if container.Name == string(apicommon.PrivateActionRunnerContainerName) {
+			defaultRunnerEnv = container.Env
+			break
+		}
+	}
+	for _, env := range f.nodeRunnerEnv {
+		if !mirrorNodePAREnv(env) {
+			continue
+		}
+		if strings.Contains(strings.ReplaceAll(env.Value, "$$", ""), "$(") {
+			// An existing runner entry retains its position when overrides replace its value.
+			sameName := func(existing corev1.EnvVar) bool { return existing.Name == env.Name }
+			if slices.ContainsFunc(defaultRunnerEnv, sameName) || slices.ContainsFunc(f.nodeSharedEnv, sameName) ||
+				slices.ContainsFunc(f.nodeCoreEnv, sameName) {
+				continue
+			}
+			value, ok := f.sharedNodeEnvLiteral(env.Value)
+			if !ok {
+				continue
+			}
+			env.Value = value
+		}
+		if env.ValueFrom != nil && env.ValueFrom.ResourceFieldRef != nil && env.ValueFrom.ResourceFieldRef.ContainerName == "" {
+			// An implicit resource reference resolves against the container that receives it.
+			env.ValueFrom = env.ValueFrom.DeepCopy()
+			env.ValueFrom.ResourceFieldRef.ContainerName = f.nodeRunnerName
+		}
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &env)
+	}
+}
+
+func (f *privateActionRunnerFeature) sharedNodeEnvLiteral(reference string) (string, bool) {
+	// Component env is applied before new runner entries. Only resolve direct references to shared literals.
+	name, hasPrefix := strings.CutPrefix(reference, "$(")
+	name, hasSuffix := strings.CutSuffix(name, ")")
+	if !hasPrefix || !hasSuffix || name == "" || strings.ContainsAny(name, "$()") {
+		return "", false
+	}
+	if strings.EqualFold(name, "DD_API_KEY") || strings.EqualFold(name, "DD_APP_KEY") ||
+		strings.EqualFold(name, "DD_APPLICATION_KEY") ||
+		(strings.HasPrefix(strings.ToUpper(name), parEnvPrefix) && !mirrorNodePAREnv(corev1.EnvVar{Name: name})) {
+		return "", false
+	}
+	if slices.ContainsFunc(f.nodeRunnerEnv, func(env corev1.EnvVar) bool { return env.Name == name }) {
+		return "", false
+	}
+	for _, env := range slices.Backward(f.nodeSharedEnv) {
+		if env.Name == name {
+			return env.Value, env.ValueFrom == nil && !strings.Contains(env.Value, "$")
+		}
+	}
+	return "", false
+}
+
+// ManageSingleContainerNodeAgent allows a feature to configure the single Agent container.
 func (f *privateActionRunnerFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplateManagers) error {
 	// Private Action Runner requires a separate container. Still apply explicit disablement.
 	if !f.nodeEnabled {
