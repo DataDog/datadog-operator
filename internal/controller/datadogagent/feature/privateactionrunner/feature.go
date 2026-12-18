@@ -59,6 +59,7 @@ type privateActionRunnerFeature struct {
 	nodeCoreEnv               []corev1.EnvVar
 	nodeSharedEnv             []corev1.EnvVar
 	nodeRunnerEnv             []corev1.EnvVar
+	nodeRunnerName            string
 	splitEnabled              bool
 	systemdConfig             systemdHostConfig
 	systemdConfigErr          error
@@ -142,6 +143,7 @@ func (f *privateActionRunnerFeature) configureNodeAgent(dda metav1.Object, ddaSp
 		f.splitEnabled = false
 	}
 	f.nodeCoreConfigData, f.nodeCoreEnabled = nodeConfigForCore(node.configData)
+	f.nodeRunnerName = string(apicommon.PrivateActionRunnerContainerName)
 	if override := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
 		f.nodeSharedEnv = override.Env
 		if core := override.Containers[apicommon.CoreAgentContainerName]; core != nil {
@@ -149,6 +151,9 @@ func (f *privateActionRunnerFeature) configureNodeAgent(dda metav1.Object, ddaSp
 		}
 		if runner := override.Containers[apicommon.PrivateActionRunnerContainerName]; runner != nil {
 			f.nodeRunnerEnv = runner.Env
+			if runner.Name != nil {
+				f.nodeRunnerName = *runner.Name
+			}
 		}
 	}
 	// An older Agent does not serve the capture socket, so the runner would
@@ -581,6 +586,11 @@ func (f *privateActionRunnerFeature) mirrorNodeEnvInCore(managers feature.PodTem
 				continue
 			}
 			env.Value = value
+		}
+		if env.ValueFrom != nil && env.ValueFrom.ResourceFieldRef != nil && env.ValueFrom.ResourceFieldRef.ContainerName == "" {
+			// An implicit resource reference resolves against the container that receives it.
+			env.ValueFrom = env.ValueFrom.DeepCopy()
+			env.ValueFrom.ResourceFieldRef.ContainerName = f.nodeRunnerName
 		}
 		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &env)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -303,6 +304,9 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 func TestManageNodeAgentMirrorsPARSettings(t *testing.T) {
 	for _, split := range []string{"true", "false"} {
 		t.Run("split="+split, func(t *testing.T) {
+			const taskConcurrency = "DD_PRIVATE_ACTION_RUNNER_TASK_CONCURRENCY"
+			implicitRef := corev1.ResourceFieldSelector{Resource: "limits.cpu", Divisor: resource.MustParse("1m")}
+			explicitRef := corev1.ResourceFieldSelector{ContainerName: "renamed-core", Resource: "requests.cpu"}
 			const configData = `private_action_runner:
   enabled: false
   enabled: true
@@ -341,6 +345,8 @@ api_key: runner-only
 					apicommon.PrivateActionRunnerContainerName: {
 						Name: new("renamed-runner"),
 						Env: []corev1.EnvVar{
+							{Name: taskConcurrency, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: implicitRef.DeepCopy()}},
+							{Name: DDPARHTTPTimeoutSeconds, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: explicitRef.DeepCopy()}},
 							{Name: DDPARTaskTimeoutSeconds, Value: "45"},
 							{Name: "DD_PRIVATE_ACTION_RUNNER_SKIP_CONNECTION_CREATION", Value: "true"},
 							{Name: "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES", Value: "runner-only"},
@@ -396,6 +402,11 @@ api_key: runner-only
 				assert.NotContains(t, []string{DDPARHTTPAllowlist, "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES"}, env.Name)
 			}
 			assert.Contains(t, runner.Env, corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES", Value: "runner-only"})
+			assert.Contains(t, runner.Env, corev1.EnvVar{Name: taskConcurrency, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &implicitRef}})
+			mirroredRef := implicitRef
+			mirroredRef.ContainerName = runner.Name
+			assert.Contains(t, core.Env, corev1.EnvVar{Name: taskConcurrency, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &mirroredRef}})
+			assert.Contains(t, core.Env, corev1.EnvVar{Name: DDPARHTTPTimeoutSeconds, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &explicitRef}})
 		})
 	}
 }
