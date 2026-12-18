@@ -131,6 +131,16 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 
 	experimental.ApplyExperimentalOverrides(objLogger, ddai, podManagers)
 
+	if !singleContainerStrategyEnabled && !windowsProfile {
+		for _, feat := range features {
+			if finalizer, ok := feat.(interface {
+				FinalizeNodeAgent(feature.PodTemplateManagers)
+			}); ok {
+				finalizer.FinalizeNodeAgent(podManagers)
+			}
+		}
+	}
+
 	if r.options.UntaintControllerEnabled {
 		componentagent.EnsureAgentNotReadyStartupToleration(objLogger, &podManagers.PodTemplateSpec().Spec)
 	}
