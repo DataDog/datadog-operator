@@ -93,6 +93,34 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		}
 	}
 
+	sbomEnabledEnrichmentUsageDisabled := sbomEnabled.DeepCopy()
+	{
+		sbomEnabledEnrichmentUsageDisabled.Spec.Features.SBOM.Enrichment = &v2alpha1.SBOMEnrichmentConfig{
+			Usage: &v2alpha1.SBOMEnrichmentUsageConfig{Enabled: ptr.To(false)},
+		}
+	}
+
+	// system-probe gets the SBOM settings of the core agent.
+	wantSystemProbeEnvVars := func(t testing.TB, mgr *fake.PodTemplateManagers, containerImage, host string, more ...*corev1.EnvVar) {
+		wantEnvVars := append([]*corev1.EnvVar{
+			{
+				Name:  DDSBOMEnabled,
+				Value: "true",
+			},
+			{
+				Name:  DDSBOMContainerImageEnabled,
+				Value: containerImage,
+			},
+			{
+				Name:  DDSBOMHostEnabled,
+				Value: host,
+			},
+		}, more...)
+
+		nodeSystemProbeEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.SystemProbeContainerName]
+		assert.True(t, apiutils.IsEqualStruct(nodeSystemProbeEnvVars, wantEnvVars), "System probe envvars \ndiff = %s", cmp.Diff(nodeSystemProbeEnvVars, wantEnvVars))
+	}
+
 	sbomNodeAgentWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 		mgr := mgrInterface.(*fake.PodTemplateManagers)
 
@@ -113,6 +141,11 @@ func Test_sbomFeature_Configure(t *testing.T) {
 
 		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
+		wantSystemProbeEnvVars(t, mgr, "false", "false")
+		assert.False(t, mgr.PodTemplateSpec().Spec.HostPID)
+		assert.Empty(t, mgr.SecurityContextMgr.CapabilitiesByC[apicommon.SystemProbeContainerName])
+		assert.Empty(t, mgr.VolumeMgr.Volumes)
+		assert.NotContains(t, mgr.AnnotationMgr.Annotations, common.SystemProbeAppArmorAnnotationKey)
 	}
 
 	sbomWithContainerImageWantFunc := func(storage bool) func(testing.TB, feature.PodTemplateManagers) {
@@ -137,6 +170,7 @@ func Test_sbomFeature_Configure(t *testing.T) {
 			nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 			assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
 			assertContainerImageSettings(t, mgr, storage, false, false)
+			wantSystemProbeEnvVars(t, mgr, "true", "false")
 		}
 	}
 
@@ -165,6 +199,7 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
 		assertContainerImageSettings(t, mgr, false, false, false)
+		wantSystemProbeEnvVars(t, mgr, "true", "true")
 	}
 
 	sbomWithContainerImageOverlayFSWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
@@ -193,6 +228,7 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
 		assertContainerImageSettings(t, mgr, true, false, false)
+		wantSystemProbeEnvVars(t, mgr, "true", "false")
 	}
 
 	sbomWithContainerImageUncompressedLayersWantFunc := func(useMount bool) func(testing.TB, feature.PodTemplateManagers) {
@@ -223,6 +259,7 @@ func Test_sbomFeature_Configure(t *testing.T) {
 			nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 			assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantEnvVars))
 			assertContainerImageSettings(t, mgr, true, true, useMount)
+			wantSystemProbeEnvVars(t, mgr, "true", "false")
 			if useMount {
 				assert.Equal(t, agentAppArmorAnnotationValue, mgr.AnnotationMgr.Annotations[agentAppArmorAnnotationKey])
 			}
@@ -278,6 +315,7 @@ func Test_sbomFeature_Configure(t *testing.T) {
 
 		volumes := mgr.VolumeMgr.Volumes
 		assert.True(t, apiutils.IsEqualStruct(volumes, wantVolumes), "Volumes \ndiff = %s", cmp.Diff(volumes, wantVolumes))
+		wantSystemProbeEnvVars(t, mgr, "false", "true")
 	}
 
 	sbomWithEnrichmentUsageWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
@@ -305,15 +343,52 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantCoreAgentEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantCoreAgentEnvVars))
 
-		wantSystemProbeEnvVars := []*corev1.EnvVar{
+		wantSystemProbeEnvVars(t, mgr, "false", "false", &corev1.EnvVar{
+			Name:  DDSBOMEnrichmentUsageEnabled,
+			Value: "true",
+		})
+		assert.True(t, mgr.PodTemplateSpec().Spec.HostPID)
+		assert.Equal(t, common.SystemProbeAppArmorAnnotationValue, mgr.AnnotationMgr.Annotations[common.SystemProbeAppArmorAnnotationKey])
+		assert.Equal(t, []corev1.Capability{"SYS_ADMIN", "SYS_PTRACE"}, mgr.SecurityContextMgr.CapabilitiesByC[apicommon.SystemProbeContainerName])
+		wantMounts := []*corev1.VolumeMount{
+			{Name: common.DebugfsVolumeName, MountPath: common.DebugfsPath},
+			{Name: common.CgroupsVolumeName, MountPath: common.CgroupsMountPath, ReadOnly: true},
+		}
+		assert.ElementsMatch(t, wantMounts, mgr.VolumeMountMgr.VolumeMountsByC[apicommon.SystemProbeContainerName])
+	}
+
+	sbomWithEnrichmentUsageDisabledWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+		mgr := mgrInterface.(*fake.PodTemplateManagers)
+
+		wantCoreAgentEnvVars := []*corev1.EnvVar{
+			{
+				Name:  DDSBOMEnabled,
+				Value: "true",
+			},
+			{
+				Name:  DDSBOMContainerImageEnabled,
+				Value: "false",
+			},
+			{
+				Name:  DDSBOMHostEnabled,
+				Value: "false",
+			},
 			{
 				Name:  DDSBOMEnrichmentUsageEnabled,
-				Value: "true",
+				Value: "false",
 			},
 		}
 
-		nodeSystemProbeEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.SystemProbeContainerName]
-		assert.True(t, apiutils.IsEqualStruct(nodeSystemProbeEnvVars, wantSystemProbeEnvVars), "System probe envvars \ndiff = %s", cmp.Diff(nodeSystemProbeEnvVars, wantSystemProbeEnvVars))
+		nodeCoreAgentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
+		assert.True(t, apiutils.IsEqualStruct(nodeCoreAgentEnvVars, wantCoreAgentEnvVars), "Core agent envvars \ndiff = %s", cmp.Diff(nodeCoreAgentEnvVars, wantCoreAgentEnvVars))
+		wantSystemProbeEnvVars(t, mgr, "false", "false", &corev1.EnvVar{
+			Name:  DDSBOMEnrichmentUsageEnabled,
+			Value: "false",
+		})
+		assert.False(t, mgr.PodTemplateSpec().Spec.HostPID)
+		assert.Empty(t, mgr.SecurityContextMgr.CapabilitiesByC[apicommon.SystemProbeContainerName])
+		assert.Empty(t, mgr.VolumeMgr.Volumes)
+		assert.NotContains(t, mgr.AnnotationMgr.Annotations, common.SystemProbeAppArmorAnnotationKey)
 	}
 
 	tests := test.FeatureTestSuite{
@@ -424,6 +499,12 @@ func Test_sbomFeature_Configure(t *testing.T) {
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithEnrichmentUsageWantFunc),
 		},
+		{
+			Name:          "SBOM enabled, Enrichment Usage disabled",
+			DDA:           sbomEnabledEnrichmentUsageDisabled,
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(sbomWithEnrichmentUsageDisabledWantFunc),
+		},
 	}
 
 	tests.Run(t, buildSBOMFeature)
@@ -484,4 +565,85 @@ func TestManageSingleContainerNodeAgent(t *testing.T) {
 	require.NoError(t, f.ManageSingleContainerNodeAgent(mgr))
 	assert.Empty(t, storageVolumeNames(mgr))
 	assert.NotContains(t, mgr.AnnotationMgr.Annotations, agentAppArmorAnnotationKey)
+}
+
+// Test_sbomFeature_ConfigureEnrichmentUsage checks that the enrichment
+// requires system-probe only when it is true. Unset, the Agent default
+// applies in the system-probe that CWS runs.
+func Test_sbomFeature_ConfigureEnrichmentUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		enrichment *v2alpha1.SBOMEnrichmentConfig
+		want       []apicommon.AgentContainerName
+	}{
+		{name: "no usage config", enrichment: &v2alpha1.SBOMEnrichmentConfig{}, want: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}},
+		{name: "unset", enrichment: usageConfig(nil), want: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}},
+		{name: "true", enrichment: usageConfig(ptr.To(true)), want: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.SystemProbeContainerName}},
+		{name: "false", enrichment: usageConfig(ptr.To(false)), want: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dda := &v2alpha1.DatadogAgent{
+				Spec: v2alpha1.DatadogAgentSpec{
+					Features: &v2alpha1.DatadogFeatures{
+						SBOM: &v2alpha1.SBOMFeatureConfig{
+							Enabled:    ptr.To(true),
+							Enrichment: tc.enrichment,
+						},
+					},
+				},
+			}
+			reqComp := buildSBOMFeature(nil).Configure(dda, &dda.Spec, nil)
+			assert.Equal(t, tc.want, reqComp.Agent.Containers)
+		})
+	}
+}
+
+func usageConfig(enabled *bool) *v2alpha1.SBOMEnrichmentConfig {
+	return &v2alpha1.SBOMEnrichmentConfig{Usage: &v2alpha1.SBOMEnrichmentUsageConfig{Enabled: enabled}}
+}
+
+// TestManageNodeAgentRemoteConfig checks that the SBOM settings of remote
+// config override the spec in the agent and system-probe containers alike.
+func TestManageNodeAgentRemoteConfig(t *testing.T) {
+	dda := &v2alpha1.DatadogAgent{
+		Spec: v2alpha1.DatadogAgentSpec{
+			Features: &v2alpha1.DatadogFeatures{
+				SBOM: &v2alpha1.SBOMFeatureConfig{
+					Enabled: ptr.To(false),
+					Host:    &v2alpha1.SBOMHostConfig{Enabled: ptr.To(true)},
+				},
+			},
+		},
+		Status: v2alpha1.DatadogAgentStatus{
+			RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
+				Features: &v2alpha1.DatadogFeatures{
+					SBOM: &v2alpha1.SBOMFeatureConfig{
+						Enabled:        ptr.To(true),
+						ContainerImage: &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true)},
+						Host:           &v2alpha1.SBOMHostConfig{Enabled: ptr.To(false)},
+					},
+				},
+			},
+		},
+	}
+	f := buildSBOMFeature(nil)
+	reqComp := f.Configure(dda, &dda.Spec, dda.Status.RemoteConfigConfiguration)
+	require.True(t, reqComp.IsEnabled())
+	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
+	require.NoError(t, f.ManageNodeAgent(mgr))
+
+	want := map[string]string{
+		DDSBOMEnabled:               "true",
+		DDSBOMContainerImageEnabled: "true",
+		DDSBOMHostEnabled:           "false",
+	}
+	for _, c := range []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.SystemProbeContainerName} {
+		env := map[string]string{}
+		for _, e := range mgr.EnvVarMgr.EnvVarsByC[c] {
+			env[e.Name] = e.Value
+		}
+		for name, value := range want {
+			assert.Equal(t, value, env[name], "%s %s", c, name)
+		}
+	}
 }
