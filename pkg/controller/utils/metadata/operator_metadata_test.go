@@ -343,11 +343,11 @@ func Test_UpdateResourceCounts_DDGRByType(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Equal(t, map[string]int{
-		"datadogagent":                    3,
-		"datadoggenericresource":          4,
-		"datadoggenericresource_monitor":  2,
-		"datadoggenericresource_notebook": 1,
-		"datadoggenericresource_unknown":  1,
+		"datadogagent":           3,
+		"datadoggenericresource": 4,
+		"ddgr_monitor":           2,
+		"ddgr_notebook":          1,
+		"ddgr_unknown":           1,
 	}, metadata.Metadata.ResourceCounts)
 	assert.NotContains(t, string(payload), "private-")
 
@@ -356,7 +356,7 @@ func Test_UpdateResourceCounts_DDGRByType(t *testing.T) {
 	}
 	omf.updateResourceCounts()
 	assert.Equal(t, 3, omf.OperatorMetadata.ResourceCounts["datadoggenericresource"])
-	assert.NotContains(t, omf.OperatorMetadata.ResourceCounts, "datadoggenericresource_notebook")
+	assert.NotContains(t, omf.OperatorMetadata.ResourceCounts, "ddgr_notebook")
 }
 
 // Test that GetPayload is safe for concurrent access (no data races)

@@ -27,7 +27,7 @@ const (
 	defaultInterval        = 1 * time.Minute
 	resourceCountsTTL      = 5 * time.Minute // Refresh resource counts every 5 minutes
 	ddgrResourceCountKey   = "datadoggenericresource"
-	ddgrTypeCountPrefix    = ddgrResourceCountKey + "_"
+	ddgrTypeCountPrefix    = "ddgr_"
 )
 
 type OperatorMetadataForwarder struct {
