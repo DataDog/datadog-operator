@@ -217,15 +217,6 @@ rules:
   - list
   - watch
 - apiGroups:
-  - resource.k8s.io
-  resources:
-  - devicetaintrules
-  - resourceclaims
-  - resourceslices
-  verbs:
-  - list
-  - watch
-- apiGroups:
   - storage.k8s.io
   resources:
   - storageclasses
@@ -1265,7 +1256,7 @@ kind: DatadogAgentInternal
 metadata:
   annotations:
     agent.datadoghq.com/cluster-provider: eks-ec2-use-hostname-from-file
-    agent.datadoghq.com/ddaispechash: 4aa209cbf559d486dc4dfdf461eaba01
+    agent.datadoghq.com/ddaispechash: 81ccfa0288b49636412685e8912002fa
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
   labels:
@@ -1421,6 +1412,8 @@ spec:
     clusterChecksRunner:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
+      image:
+        tag: 7.80.0
     nodeAgent:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
@@ -2312,7 +2305,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 0db249d9843991efeba18158786c0636
+    agent.datadoghq.com/agentspechash: 7898a37f43206911c348214bae26d23f
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2434,7 +2427,7 @@ spec:
           value: "true"
         - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
           value: "true"
-        image: registry.datadoghq.com/agent:7.86.2
+        image: registry.datadoghq.com/agent:7.80.0
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -2489,7 +2482,7 @@ spec:
         command:
         - bash
         - -c
-        image: registry.datadoghq.com/agent:7.86.2
+        image: registry.datadoghq.com/agent:7.80.0
         name: init-config
         resources: {}
         volumeMounts:
@@ -2518,7 +2511,7 @@ spec:
         command:
         - bash
         - -c
-        image: registry.datadoghq.com/agent:7.86.2
+        image: registry.datadoghq.com/agent:7.80.0
         name: init-copy-check-assets
         resources: {}
         securityContext:
