@@ -17,6 +17,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/privateactionrunner"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
 func TestRender_PrivateActionRunnerEnvReferences(t *testing.T) {
@@ -85,4 +86,30 @@ func TestRender_PrivateActionRunnerEnvReferences(t *testing.T) {
 	assert.NotContains(t, core, allowlist)
 	assert.NotContains(t, core, logFile)
 	assert.NotContains(t, core, shadowed)
+}
+
+func TestRender_PrivateActionRunnerConfigMapChecksum(t *testing.T) {
+	dda, err := LoadDDA("testdata/minimal-dda.yaml")
+	require.NoError(t, err)
+	par := &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}
+	dda.Spec.Features = &v2alpha1.DatadogFeatures{PrivateActionRunner: par}
+
+	renderChecksum := func() string {
+		t.Helper()
+		objects, _, err := Render(Options{DDA: dda.DeepCopy()})
+		require.NoError(t, err)
+		for _, object := range objects {
+			if ds, ok := object.(*appsv1.DaemonSet); ok {
+				checksum := ds.Spec.Template.Annotations[constants.ConfigMapsChecksumAnnotationKey]
+				require.NotEmpty(t, checksum)
+				return checksum
+			}
+		}
+		t.Fatal("node Agent DaemonSet was not rendered")
+		return ""
+	}
+
+	before := renderChecksum()
+	par.ActionsAllowlist = new([]string{"com.example.test"})
+	assert.NotEqual(t, before, renderChecksum())
 }

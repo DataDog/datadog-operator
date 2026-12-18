@@ -6,6 +6,7 @@
 package privateactionrunner
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -89,6 +90,7 @@ func Test_privateActionRunnerFeature_MirrorNodePARSetting(t *testing.T) {
 		annotation     string
 		configData     string
 		featureEnabled *bool
+		split          bool
 		want           string
 	}{
 		{name: "default config", annotation: "true", want: "true"},
@@ -96,6 +98,8 @@ func Test_privateActionRunnerFeature_MirrorNodePARSetting(t *testing.T) {
 		{name: "disabled in custom config", annotation: "true", configData: "private_action_runner: {enabled: false}", want: "false"},
 		{name: "quoted enablement", annotation: "true", configData: `private_action_runner: {enabled: "true"}`, want: "true"},
 		{name: "enablement omitted from custom config", annotation: "true", configData: "private_action_runner: {self_enroll: true}"},
+		{name: "split mode defaults to enabled", annotation: "true", split: true, configData: "private_action_runner: {self_enroll: true}", want: "true"},
+		{name: "split mode honors explicit disablement", annotation: "true", split: true, configData: "private_action_runner: {enabled: false}", want: "false"},
 		{name: "feature disabled", annotation: "false", configData: "private_action_runner: {enabled: true}"},
 		{name: "spec enables node PAR", featureEnabled: new(true), want: "true"},
 		{name: "spec disables node PAR", featureEnabled: new(false), want: "false"},
@@ -105,7 +109,7 @@ func Test_privateActionRunnerFeature_MirrorNodePARSetting(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			annotations := map[string]string{
 				featureutils.EnablePrivateActionRunnerAnnotation:      tt.annotation,
-				featureutils.EnablePrivateActionRunnerSplitAnnotation: "false",
+				featureutils.EnablePrivateActionRunnerSplitAnnotation: strconv.FormatBool(tt.split),
 			}
 			if tt.configData != "" {
 				annotations[featureutils.PrivateActionRunnerConfigDataAnnotation] = tt.configData
@@ -123,7 +127,12 @@ func Test_privateActionRunnerFeature_MirrorNodePARSetting(t *testing.T) {
 
 			managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 			require.NoError(t, f.ManageNodeAgent(managers))
-			env := managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
+			var env []*corev1.EnvVar
+			for _, candidate := range managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName] {
+				if candidate.Name == DDPAREnabled {
+					env = append(env, candidate)
+				}
+			}
 			if tt.want == "" {
 				assert.Empty(t, env)
 			} else {
@@ -205,7 +214,6 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 	capabilities := managers.SecurityContextMgr.CapabilitiesByC[apicommon.PrivateActionRunnerContainerName]
 	assert.Contains(t, capabilities, corev1.Capability("NET_RAW"))
 
-	assert.NotEmpty(t, managers.AnnotationMgr.Annotations)
 	coreMount := managers.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
 	require.Len(t, coreMount, 1)
 	assert.Equal(t, corePrivateActionRunnerFileName, coreMount[0].SubPath)

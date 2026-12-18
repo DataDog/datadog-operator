@@ -6,7 +6,6 @@
 package privateactionrunner
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -26,7 +25,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -402,14 +400,12 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 			MountPath: privateActionRunnerRunPath,
 		}, apicommon.PrivateActionRunnerContainerName)
 
-		if f.nodeCoreEnabled == nil {
-			managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{Name: DDPAREnabled, Value: "true"})
-		}
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+		managers.EnvVar().AddEnvVarToContainers([]apicommon.AgentContainerName{
+			apicommon.CoreAgentContainerName, apicommon.PrivateActionRunnerContainerName,
+		}, &corev1.EnvVar{
 			Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true",
 		})
 		for _, env := range []*corev1.EnvVar{
-			{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"},
 			{Name: "DD_PRIVATE_ACTION_RUNNER_EXTRA_CONFIG_PATH", Value: PrivateActionRunnerConfigPath},
 			{Name: "DD_PM_SOCKET_PATH", Value: privateActionRunnerSocketPath},
 		} {
@@ -537,15 +533,18 @@ func mirrorNodePAREnv(env corev1.EnvVar) bool {
 }
 
 func (f *privateActionRunnerFeature) mountNodeConfigInCore(managers feature.PodTemplateManagers, mount corev1.VolumeMount) {
-	if f.nodeCoreEnabled != nil {
+	enabled := f.nodeCoreEnabled
+	if enabled == nil && f.splitEnabled {
+		enabled = new(true)
+	}
+	if enabled != nil {
 		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
-			Name: DDPAREnabled, Value: strconv.FormatBool(*f.nodeCoreEnabled),
+			Name: DDPAREnabled, Value: strconv.FormatBool(*enabled),
 		})
 	}
 	if f.nodeCoreConfigData != "" {
 		mount.SubPath = corePrivateActionRunnerFileName
 		mount.MountPath = corePrivateActionRunnerConfigPath
-		managers.Annotation().AddAnnotation(object.GetChecksumAnnotationKey("private-action-runner"), fmt.Sprintf("%x", sha256.Sum256([]byte(f.nodeCoreConfigData))))
 		managers.VolumeMount().AddVolumeMountToContainer(&mount, apicommon.CoreAgentContainerName)
 		for i := range managers.PodTemplateSpec().Spec.Containers {
 			core := &managers.PodTemplateSpec().Spec.Containers[i]
