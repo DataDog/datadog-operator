@@ -17,3 +17,7 @@ PodGroup collection requires Cluster Agent 7.86.0 or newer. Fractional GPU mappi
 Set `clusterAgentEvents` to `true` in the optional `agent.datadoghq.com/kai-scheduler-config` annotation (a JSON object, for example `{"clusterAgentEvents":true}`) to send the KAI PodGroup events from the Cluster Agent leader (the `job_scheduler_events` check). The operator sets `DD_CLUSTER_AGENT_KAI_SCHEDULER_EVENTS_ENABLED=true` on the Cluster Agent. Unknown fields invalidate the configuration and disable the integration.
 
 This requires Cluster Agent 7.87.0 or newer; with an older or unparsable version the setting is ignored. Because the operator does not configure the `kai_scheduler` check, set `collect_podgroup_events: false` in your check configuration, or each event is sent twice.
+
+## GPU topology
+
+Set the `agent.datadoghq.com/gpu-topology-enabled` annotation to `"true"` to send the `gpu.scheduling.topology.*` metrics of the KAI Scheduler node pools from the Cluster Agent. See [GPU topology](gpu_topology.md).
