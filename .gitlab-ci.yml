@@ -21,9 +21,10 @@ variables:
   RH_PARTNER_REGISTRY_USER: "redhat-isv-containers+5e7c8ebc1c86a3163d1a69be-robot"
   RH_PARTNER_REGISTRY_KEY_SSM_KEY: redhat_registry_key
   RH_PARTNER_API_KEY_SSM_KEY: redhat_api_key
-  # Image version from datadog-agent-buildimages (same as datadog-agent main branch)
-  CI_IMAGE_LINUX: v156677152-78523436
-  CI_IMAGE_LINUX_SUFFIX: ""
+  # Test the Linux amd64 image from datadog-agent-buildimages PR #1442.
+  CI_IMAGE_LINUX: v162694792-077d1091-amd64
+  CI_IMAGE_LINUX_SUFFIX: "_test_only"
+  GOTOOLCHAIN: go1.26.12
   FIPS_ENABLED: false
   FF_TIMESTAMPS: true
   GOPATH: "$CI_PROJECT_DIR/.go"
@@ -478,6 +479,7 @@ trigger_autopilot_nightly:
       - PROJECTNAME
       - CI_IMAGE_LINUX
       - CI_IMAGE_LINUX_SUFFIX
+      - GOTOOLCHAIN
       - FF_TIMESTAMPS
   variables:
     PARENT_PIPELINE_ID: $CI_PIPELINE_ID
