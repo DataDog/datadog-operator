@@ -24,5 +24,11 @@ const DDEnableEBPFProbesEnvVar = "DD_GPU_MONITORING_ENABLE_EBPF_PROBES"
 // DDEnableAMDGPUEnvVar is the name of the amd_gpu core-check enablement knob
 const DDEnableAMDGPUEnvVar = "DD_GPU_AMD_ENABLED"
 
+// DDGPUTracingEnabledEnvVar is the name of the Cluster Agent GPU tracer injection enablement knob
+const DDGPUTracingEnabledEnvVar = "DD_GPU_TRACING_ENABLED"
+
+// DDGPUTracingTracerVersionsEnvVar is the name of the Cluster Agent GPU tracer versions knob, a JSON map of language to version
+const DDGPUTracingTracerVersionsEnvVar = "DD_GPU_TRACING_TRACER_VERSIONS"
+
 // AMDVisibleDevicesEnvVar tells the AMD container runtime which GPUs to expose in the container
 const AMDVisibleDevicesEnvVar = "AMD_VISIBLE_DEVICES"

@@ -1118,3 +1118,64 @@ func Test_GPUMonitoringFeature_AMDPrivilegedSkipsNVIDIASystemProbe(t *testing.T)
 		})
 	}
 }
+
+func Test_GPUMonitoringFeature_Tracing(t *testing.T) {
+	newDDA := func(gpuEnabled bool, tracing *v2alpha1.GPUTracingConfig) *v2alpha1.DatadogAgent {
+		return &v2alpha1.DatadogAgent{
+			Spec: v2alpha1.DatadogAgentSpec{
+				Features: &v2alpha1.DatadogFeatures{
+					GPU: &v2alpha1.GPUFeatureConfig{Enabled: ptr.To(gpuEnabled), Tracing: tracing},
+				},
+				Global: &v2alpha1.GlobalConfig{Kubelet: &v2alpha1.KubeletConfig{}},
+			},
+		}
+	}
+	clusterAgentWantFunc := func(want []*corev1.EnvVar) func(testing.TB, feature.PodTemplateManagers) {
+		return func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+			mgr := mgrInterface.(*fake.PodTemplateManagers)
+			assert.Equal(t, want, mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName])
+		}
+	}
+
+	tests := test.FeatureTestSuite{
+		{
+			Name:          "tracing enabled sets the env var on the cluster agent",
+			DDA:           newDDA(true, &v2alpha1.GPUTracingConfig{Enabled: ptr.To(true)}),
+			WantConfigure: true,
+			ClusterAgent: test.NewDefaultComponentTest().WithWantFunc(clusterAgentWantFunc([]*corev1.EnvVar{
+				{Name: DDGPUTracingEnabledEnvVar, Value: "true"},
+			})),
+		},
+		{
+			Name: "tracer versions are passed to the cluster agent as JSON",
+			DDA: newDDA(true, &v2alpha1.GPUTracingConfig{
+				Enabled:        ptr.To(true),
+				TracerVersions: map[string]string{"c": "0", "python": "3"},
+			}),
+			WantConfigure: true,
+			ClusterAgent: test.NewDefaultComponentTest().WithWantFunc(clusterAgentWantFunc([]*corev1.EnvVar{
+				{Name: DDGPUTracingEnabledEnvVar, Value: "true"},
+				{Name: DDGPUTracingTracerVersionsEnvVar, Value: `{"c":"0","python":"3"}`},
+			})),
+		},
+		{
+			Name:          "tracing disabled leaves the cluster agent untouched",
+			DDA:           newDDA(true, &v2alpha1.GPUTracingConfig{Enabled: ptr.To(false)}),
+			WantConfigure: true,
+			ClusterAgent:  test.NewDefaultComponentTest().WithWantFunc(clusterAgentWantFunc(nil)),
+		},
+		{
+			Name:          "tracing unset leaves the cluster agent untouched",
+			DDA:           newDDA(true, nil),
+			WantConfigure: true,
+			ClusterAgent:  test.NewDefaultComponentTest().WithWantFunc(clusterAgentWantFunc(nil)),
+		},
+		{
+			Name:          "tracing is ignored when gpu is disabled",
+			DDA:           newDDA(false, &v2alpha1.GPUTracingConfig{Enabled: ptr.To(true)}),
+			WantConfigure: false,
+		},
+	}
+
+	tests.Run(t, buildFeature)
+}

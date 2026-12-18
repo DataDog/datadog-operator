@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -53,6 +54,8 @@ type gpuFeature struct {
 	vendor v2alpha1.GPUVendor
 	// vendorCheckEnabled is true for a non-NVIDIA vendor whose check the node Agent supports.
 	vendorCheckEnabled bool
+	// tracing is the GPU tracing config, nil when GPU tracing is disabled.
+	tracing *v2alpha1.GPUTracingConfig
 
 	logger logr.Logger
 }
@@ -130,6 +133,14 @@ func (f *gpuFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 	}
 
 	gpu := ddaSpec.Features.GPU
+	if gpu.Tracing != nil && apiutils.BoolValue(gpu.Tracing.Enabled) {
+		f.tracing = gpu.Tracing
+		reqComp.ClusterAgent = feature.RequiredComponent{
+			IsRequired: new(true),
+			Containers: []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName},
+		}
+	}
+
 	f.vendor = nodeVendor(dda, gpu)
 	f.vendorCheckEnabled = f.vendor != v2alpha1.GPUVendorNVIDIA && f.vendorSupportedByAgent(dda, ddaSpec)
 
@@ -185,6 +196,23 @@ func (f *gpuFeature) ManageDependencies(managers feature.ResourceManagers) error
 // ManageClusterAgent allows a feature to configure the ClusterAgent's corev1.PodTemplateSpec
 // It should do nothing if the feature doesn't need to configure it.
 func (f *gpuFeature) ManageClusterAgent(managers feature.PodTemplateManagers) error {
+	if f.tracing == nil {
+		return nil
+	}
+	managers.EnvVar().AddEnvVarToContainer(apicommon.ClusterAgentContainerName, &corev1.EnvVar{
+		Name:  DDGPUTracingEnabledEnvVar,
+		Value: "true",
+	})
+	if f.tracing.TracerVersions != nil {
+		versions, err := json.Marshal(f.tracing.TracerVersions)
+		if err != nil {
+			return err
+		}
+		managers.EnvVar().AddEnvVarToContainer(apicommon.ClusterAgentContainerName, &corev1.EnvVar{
+			Name:  DDGPUTracingTracerVersionsEnvVar,
+			Value: string(versions),
+		})
+	}
 	return nil
 }
 
