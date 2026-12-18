@@ -18,13 +18,11 @@ import (
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -82,36 +80,13 @@ func (r *DatadogAgentInternalReconciler) SetupWithManager(mgr ctrl.Manager) erro
 	}
 
 	or := reconcile.AsReconciler[*v1alpha1.DatadogAgentInternal](r.Client, r)
-	if err := builder.For(&v1alpha1.DatadogAgentInternal{}).
-		WithEventFilter(predicate.Or(predicate.GenerationChangedPredicate{}, nodePARAnnotationChangedPredicate())).
-		Complete(or); err != nil {
+	if err := builder.For(&v1alpha1.DatadogAgentInternal{}).WithEventFilter(predicate.GenerationChangedPredicate{}).Complete(or); err != nil {
 		return err
 	}
 
 	r.internal = datadogagentinternal.NewReconciler(r.Options, r.Client, r.PlatformInfo, r.Scheme, r.Recorder)
 
 	return nil
-}
-
-func nodePARAnnotationChangedPredicate() predicate.Predicate {
-	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
-		if _, ok := e.ObjectNew.(*v1alpha1.DatadogAgentInternal); !ok {
-			return false
-		}
-		oldAnnotations, newAnnotations := e.ObjectOld.GetAnnotations(), e.ObjectNew.GetAnnotations()
-		for _, key := range []string{
-			featureutils.EnablePrivateActionRunnerAnnotation,
-			featureutils.EnablePrivateActionRunnerSplitAnnotation,
-			featureutils.PrivateActionRunnerConfigDataAnnotation,
-		} {
-			oldValue, oldExists := oldAnnotations[key]
-			newValue, newExists := newAnnotations[key]
-			if oldExists != newExists || oldValue != newValue {
-				return true
-			}
-		}
-		return false
-	}}
 }
 
 func enqueueIfOwnedByDatadogAgentInternal(ctx context.Context, obj client.Object) []reconcile.Request {

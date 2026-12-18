@@ -292,7 +292,7 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 	assert.Contains(t, envs, &corev1.EnvVar{Name: "DD_PM_SOCKET_PATH", Value: privateActionRunnerSocketPath})
 }
 
-func TestFinalizeNodeAgentMirrorsEffectivePARSettings(t *testing.T) {
+func TestManageNodeAgentMirrorsPARSettings(t *testing.T) {
 	for _, split := range []string{"true", "false"} {
 		t.Run("split="+split, func(t *testing.T) {
 			const configData = `private_action_runner:
@@ -300,8 +300,19 @@ func TestFinalizeNodeAgentMirrorsEffectivePARSettings(t *testing.T) {
   enabled: true
   actions_allowlist: []
   Private_Key: runner-only
+  credentials: {values: {token: {value: runner-only}}}
   credentials.values: {example: {value: runner-only}}
+  identity_file_path: runner-only
+  identity_secret_name: runner-only
+  opms_extra_headers: {Authorization: runner-only}
+  urn: runner-only
+  split_enabled: true
   task_concurrency: 7
+  skip_connection_creation: true
+PRIVATE_ACTION_RUNNER.OPMS_EXTRA_HEADERS.Authorization: runner-only
+private_action_runner.par_dd_url: https://runner-only.example
+private_action_runner.task_timeout_seconds: 30
+api_key: runner-only
 `
 			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{
 				Name: "datadog", Namespace: "default",
@@ -323,6 +334,7 @@ func TestFinalizeNodeAgentMirrorsEffectivePARSettings(t *testing.T) {
 						Name: new("renamed-runner"),
 						Env: []corev1.EnvVar{
 							{Name: DDPARTaskTimeoutSeconds, Value: "45"},
+							{Name: "DD_PRIVATE_ACTION_RUNNER_SKIP_CONNECTION_CREATION", Value: "true"},
 							{Name: "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES", Value: "runner-only"},
 							{Name: DDPARHTTPAllowlist, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "allowlist"}}},
 						},
@@ -344,15 +356,16 @@ func TestFinalizeNodeAgentMirrorsEffectivePARSettings(t *testing.T) {
 			require.True(t, found)
 			data := cm.(*corev1.ConfigMap).Data
 			assert.Equal(t, configData, data[privateActionRunnerFileName])
-			assert.YAMLEq(t, "private_action_runner: {enabled: true, actions_allowlist: [], task_concurrency: 7}", data[corePrivateActionRunnerFileName])
+			assert.YAMLEq(t, "private_action_runner: {enabled: true, actions_allowlist: [], skip_connection_creation: true, task_concurrency: 7, task_timeout_seconds: 30}", data[corePrivateActionRunnerFileName])
 
 			template := &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{
-				{Name: string(apicommon.CoreAgentContainerName)},
+				{Name: string(apicommon.CoreAgentContainerName), Command: []string{"agent", "run"}},
 				{Name: string(apicommon.PrivateActionRunnerContainerName)},
 			}}}
 			template.Annotations = map[string]string{}
 			managers := feature.NewPodTemplateManagers(template)
 			require.NoError(t, f.ManageNodeAgent(managers))
+			assert.Contains(t, template.Spec.Containers[0].Env, corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: "45"})
 			for _, env := range nodeOverride.Env {
 				managers.EnvVar().AddEnvVar(&env)
 			}
@@ -366,12 +379,11 @@ func TestFinalizeNodeAgentMirrorsEffectivePARSettings(t *testing.T) {
 				container.Args = override.Args
 				container.Name = *override.Name
 			}
-			f.FinalizeNodeAgent(managers)
-
 			core, runner := template.Spec.Containers[0], template.Spec.Containers[1]
-			assert.Equal(t, []string{"--cfgpath=/etc/datadog-agent", "-E=" + corePrivateActionRunnerConfigPath}, core.Args)
-			assert.Contains(t, core.Env, corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: "45"})
-			assert.NotContains(t, core.Env, corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: "60"})
+			assert.Equal(t, []string{"--cfgpath=/etc/datadog-agent"}, core.Args)
+			assert.Equal(t, []string{"agent", "run", "-E=" + corePrivateActionRunnerConfigPath}, core.Command)
+			assert.Contains(t, core.Env, corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: "60"})
+			assert.Contains(t, core.Env, corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SKIP_CONNECTION_CREATION", Value: "true"})
 			for _, env := range core.Env {
 				assert.NotContains(t, []string{DDPARHTTPAllowlist, "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES"}, env.Name)
 			}
