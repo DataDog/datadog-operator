@@ -918,6 +918,9 @@ trigger_internal_operator_check_nightly_image:
 trigger_custom_operator_image_staging:
   stage: release
   rules: &custom_staging_rules
+    # Skip versioned release branches such as v1.33, v1.33.0, and v1.33.0-rc.3.
+    - if: '$CI_COMMIT_BRANCH =~ /^v[0-9]+\.[0-9]+(\.[0-9]+(-rc\.[0-9]+)?)?$/'
+      when: never
     # Release bundle branches have their own workflow. Mergequeue branches skip the full image builds.
     - if: '$CI_COMMIT_BRANCH =~ /^operator-release\// || $CI_COMMIT_BRANCH =~ /^mq-working-branch-/'
       when: never
