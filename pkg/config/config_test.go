@@ -458,7 +458,7 @@ func TestCacheConfigNodeTransform(t *testing.T) {
 		return &corev1.Node{
 			ObjectMeta: metav1.ObjectMeta{Name: "node-1", Labels: map[string]string{"kubernetes.io/os": "linux"}},
 			Spec:       corev1.NodeSpec{ProviderID: "nebius://computeinstance-x"},
-			Status:     corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{OSImage: "Talos (v1.13.7)"}},
+			Status:     corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{OSImage: "Talos (v1.13.7)", KubeletVersion: "v1.37.0"}},
 		}
 	}
 
@@ -496,6 +496,14 @@ func TestCacheConfigNodeTransform(t *testing.T) {
 				return
 			}
 			assert.Equal(t, "nebius://computeinstance-x", got.Spec.ProviderID)
+		})
+		// Ordered shutdown checks every kubelet's version for native sidecar support.
+		t.Run(name+" keeps Status.NodeInfo.KubeletVersion", func(t *testing.T) {
+			got := transformNode(t, opts)
+			if got == nil {
+				return
+			}
+			assert.Equal(t, "v1.37.0", got.Status.NodeInfo.KubeletVersion)
 		})
 	}
 }
