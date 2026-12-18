@@ -7,6 +7,7 @@ package metadata
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -91,6 +92,38 @@ func Test_CRDProcessKey_NewCRDSends(t *testing.T) {
 	}
 	if _, ok := h.cmf.crdSnapshots.Load(EncodeKey("DatadogAgent", "datadog", "agent")); !ok {
 		t.Errorf("snapshot not stored")
+	}
+}
+
+func Test_CRDMetadata_DDGRReportsOnlyType(t *testing.T) {
+	ddgr := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "monitor",
+			Namespace:   "datadog",
+			UID:         "ddgr-uid",
+			Labels:      map[string]string{"owner": "example"},
+			Annotations: map[string]string{"configuration": "example"},
+		},
+		Spec: v1alpha1.DatadogGenericResourceSpec{
+			Type:     v1alpha1.Monitor,
+			JsonSpec: `{"message":"customer configuration"}`,
+			ID:       "existing-monitor-id",
+		},
+	}
+	h := newCRDTestHarness(t, ddgr)
+	instance, err := h.cmf.fetchCRDInstance(t.Context(), "DatadogGenericResource", ddgr.Namespace, ddgr.Name)
+	if err != nil || instance == nil {
+		t.Fatalf("fetchCRDInstance: instance = %v, error = %v", instance, err)
+	}
+	var payload CRDMetadataPayload
+	if err := json.Unmarshal(h.cmf.buildPayload("cluster-uid", *instance), &payload); err != nil {
+		t.Fatalf("decode CRD metadata: %v", err)
+	}
+	meta := payload.Metadata
+	if meta.CRDKind != "DatadogGenericResource" || meta.CRDUID != string(ddgr.UID) ||
+		meta.CRDAPIVersion != v1alpha1.GroupVersion.String() || meta.CRDSpecFull != `{"type":"monitor"}` ||
+		meta.CRDLabelsJSON != "null" || meta.CRDAnnotationsJSON != "null" {
+		t.Errorf("unexpected DDGR metadata: %+v", meta)
 	}
 }
 

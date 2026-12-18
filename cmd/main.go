@@ -931,8 +931,9 @@ func setupAndStartCRDMetadataForwarder(logger logr.Logger, mgr manager.Manager, 
 		metadata.EnabledCRDKindsConfig{
 			DatadogAgentEnabled: options.datadogAgentEnabled,
 			// Since v1.27, DDAI is always tied to DDA — no separate flag. Kept in telemetry for metric continuity.
-			DatadogAgentInternalEnabled: options.datadogAgentEnabled,
-			DatadogAgentProfileEnabled:  options.datadogAgentProfileEnabled,
+			DatadogAgentInternalEnabled:   options.datadogAgentEnabled,
+			DatadogAgentProfileEnabled:    options.datadogAgentProfileEnabled,
+			DatadogGenericResourceEnabled: options.datadogGenericResourceEnabled,
 		},
 	)
 	return mgr.Add(cmf)
