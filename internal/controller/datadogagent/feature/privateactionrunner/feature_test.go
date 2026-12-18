@@ -400,6 +400,104 @@ api_key: runner-only
 	}
 }
 
+func TestManageNodeAgentMirrorsPAREnvReferences(t *testing.T) {
+	const sharedName = "PAR_TIMEOUT"
+	sharedLiteral := corev1.EnvVar{Name: sharedName, Value: "45"}
+	tests := []struct {
+		name             string
+		value            string
+		sharedEnv        []corev1.EnvVar
+		coreOverrides    []corev1.EnvVar
+		runnerOverrides  []corev1.EnvVar
+		defaultRunnerEnv []corev1.EnvVar
+		want             *string
+	}{
+		{
+			name:      "resolves a shared literal",
+			value:     "$(PAR_TIMEOUT)",
+			sharedEnv: []corev1.EnvVar{sharedLiteral},
+			want:      new("45"),
+		},
+		{
+			name:  "preserves an escaped reference",
+			value: "$$(PAR_TIMEOUT)",
+			want:  new("$$(PAR_TIMEOUT)"),
+		},
+		{
+			name:  "skips a missing shared variable",
+			value: "$(PAR_TIMEOUT)",
+		},
+		{
+			name:      "skips a reference embedded in a string",
+			value:     "prefix-$(PAR_TIMEOUT)",
+			sharedEnv: []corev1.EnvVar{sharedLiteral},
+		},
+		{
+			name:  "skips a secret-backed shared variable",
+			value: "$(PAR_TIMEOUT)",
+			sharedEnv: []corev1.EnvVar{{
+				Name:      sharedName,
+				ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "timeout"}},
+			}},
+		},
+		{
+			name:            "skips a shared variable shadowed by the runner",
+			value:           "$(PAR_TIMEOUT)",
+			sharedEnv:       []corev1.EnvVar{sharedLiteral},
+			runnerOverrides: []corev1.EnvVar{{Name: sharedName, Value: "60"}},
+		},
+		{
+			name:          "leaves an explicit Core override in control",
+			value:         "$(PAR_TIMEOUT)",
+			sharedEnv:     []corev1.EnvVar{sharedLiteral},
+			coreOverrides: []corev1.EnvVar{{Name: DDPARTaskTimeoutSeconds, Value: "60"}},
+		},
+		{
+			name:             "skips a reference overriding a default runner entry",
+			value:            "$(PAR_TIMEOUT)",
+			sharedEnv:        []corev1.EnvVar{sharedLiteral},
+			defaultRunnerEnv: []corev1.EnvVar{{Name: DDPARTaskTimeoutSeconds, Value: "30"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "datadog"}}
+			dda.Spec.Features = &v2alpha1.DatadogFeatures{
+				PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)},
+			}
+			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {
+					Env: tt.sharedEnv,
+					Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
+						apicommon.CoreAgentContainerName: {Env: tt.coreOverrides},
+						apicommon.PrivateActionRunnerContainerName: {Env: append(tt.runnerOverrides,
+							corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: tt.value})},
+					},
+				},
+			}
+			template := &corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{
+					{Name: string(apicommon.CoreAgentContainerName)},
+					{Name: string(apicommon.PrivateActionRunnerContainerName), Env: tt.defaultRunnerEnv},
+				}},
+			}
+			f := buildPrivateActionRunnerFeature(nil)
+			f.Configure(dda, &dda.Spec, nil)
+			require.NoError(t, f.ManageNodeAgent(feature.NewPodTemplateManagers(template)))
+
+			var mirrored *string
+			for _, env := range template.Spec.Containers[0].Env {
+				if env.Name == DDPARTaskTimeoutSeconds {
+					mirrored = &env.Value
+				}
+			}
+			assert.Equal(t, tt.want, mirrored)
+		})
+	}
+}
+
 func Test_privateActionRunnerFeature_ManageNodeAgentMonolithicMode(t *testing.T) {
 	dda := &v2alpha1.DatadogAgent{
 		ObjectMeta: metav1.ObjectMeta{
