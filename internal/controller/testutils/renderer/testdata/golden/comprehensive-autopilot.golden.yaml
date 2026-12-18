@@ -217,15 +217,6 @@ rules:
   - list
   - watch
 - apiGroups:
-  - resource.k8s.io
-  resources:
-  - devicetaintrules
-  - resourceclaims
-  - resourceslices
-  verbs:
-  - list
-  - watch
-- apiGroups:
   - storage.k8s.io
   resources:
   - storageclasses
@@ -1275,7 +1266,7 @@ kind: DatadogAgentInternal
 metadata:
   annotations:
     agent.datadoghq.com/cluster-provider: gke-autopilot
-    agent.datadoghq.com/ddaispechash: a7db4d33f3ddfb4710ce07ee801b6444
+    agent.datadoghq.com/ddaispechash: 902b59111c197ecbdf03bbce79c39345
     experimental.agent.datadoghq.com/autopilot: "true"
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
@@ -1432,6 +1423,8 @@ spec:
     clusterChecksRunner:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
+      image:
+        tag: 7.80.0
     nodeAgent:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
@@ -2258,7 +2251,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 9a2899b20aa74b54ff38eeac28833f2d
+    agent.datadoghq.com/agentspechash: e5c560501757fff930ee0fa11c2b0a4a
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2384,7 +2377,7 @@ spec:
           value: "true"
         - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
           value: "true"
-        image: gcr.io/datadoghq/agent:7.86.2
+        image: gcr.io/datadoghq/agent:7.80.0
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -2439,7 +2432,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.86.2
+        image: gcr.io/datadoghq/agent:7.80.0
         name: init-config
         resources: {}
         volumeMounts:
@@ -2468,7 +2461,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.86.2
+        image: gcr.io/datadoghq/agent:7.80.0
         name: init-copy-check-assets
         resources: {}
         securityContext:
