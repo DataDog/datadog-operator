@@ -58,6 +58,8 @@ type privateActionRunnerFeature struct {
 	nodeConfigData            string
 	nodeCoreConfigData        string
 	nodeCoreEnabled           *bool
+	nodeCoreEnv               []corev1.EnvVar
+	nodeSharedEnv             []corev1.EnvVar
 	nodeRunnerEnv             []corev1.EnvVar
 	splitEnabled              bool
 	systemdConfig             systemdHostConfig
@@ -143,6 +145,10 @@ func (f *privateActionRunnerFeature) configureNodeAgent(dda metav1.Object, ddaSp
 	}
 	f.nodeCoreConfigData, f.nodeCoreEnabled = nodeConfigForCore(node.configData)
 	if override := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; override != nil {
+		f.nodeSharedEnv = override.Env
+		if core := override.Containers[apicommon.CoreAgentContainerName]; core != nil {
+			f.nodeCoreEnv = core.Env
+		}
 		if runner := override.Containers[apicommon.PrivateActionRunnerContainerName]; runner != nil {
 			f.nodeRunnerEnv = runner.Env
 		}
@@ -549,11 +555,59 @@ func (f *privateActionRunnerFeature) mountNodeConfigInCore(managers feature.PodT
 			}
 		}
 	}
-	for _, env := range f.nodeRunnerEnv {
-		if mirrorNodePAREnv(env) {
-			managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &env)
+	f.mirrorNodeEnvInCore(managers)
+}
+
+func (f *privateActionRunnerFeature) mirrorNodeEnvInCore(managers feature.PodTemplateManagers) {
+	var defaultRunnerEnv []corev1.EnvVar
+	for _, container := range managers.PodTemplateSpec().Spec.Containers {
+		if container.Name == string(apicommon.PrivateActionRunnerContainerName) {
+			defaultRunnerEnv = container.Env
+			break
 		}
 	}
+	for _, env := range f.nodeRunnerEnv {
+		if !mirrorNodePAREnv(env) {
+			continue
+		}
+		if strings.Contains(strings.ReplaceAll(env.Value, "$$", ""), "$(") {
+			// An existing runner entry retains its position when overrides replace its value.
+			sameName := func(existing corev1.EnvVar) bool { return existing.Name == env.Name }
+			if slices.ContainsFunc(defaultRunnerEnv, sameName) || slices.ContainsFunc(f.nodeSharedEnv, sameName) ||
+				slices.ContainsFunc(f.nodeCoreEnv, sameName) {
+				continue
+			}
+			value, ok := f.sharedNodeEnvLiteral(env.Value)
+			if !ok {
+				continue
+			}
+			env.Value = value
+		}
+		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &env)
+	}
+}
+
+func (f *privateActionRunnerFeature) sharedNodeEnvLiteral(reference string) (string, bool) {
+	// Component env is applied before new runner entries. Only resolve direct references to shared literals.
+	name, hasPrefix := strings.CutPrefix(reference, "$(")
+	name, hasSuffix := strings.CutSuffix(name, ")")
+	if !hasPrefix || !hasSuffix || name == "" || strings.ContainsAny(name, "$()") {
+		return "", false
+	}
+	if strings.EqualFold(name, "DD_API_KEY") || strings.EqualFold(name, "DD_APP_KEY") ||
+		strings.EqualFold(name, "DD_APPLICATION_KEY") ||
+		(strings.HasPrefix(strings.ToUpper(name), parEnvPrefix) && !mirrorNodePAREnv(corev1.EnvVar{Name: name})) {
+		return "", false
+	}
+	if slices.ContainsFunc(f.nodeRunnerEnv, func(env corev1.EnvVar) bool { return env.Name == name }) {
+		return "", false
+	}
+	for _, env := range slices.Backward(f.nodeSharedEnv) {
+		if env.Name == name {
+			return env.Value, env.ValueFrom == nil && !strings.Contains(env.Value, "$")
+		}
+	}
+	return "", false
 }
 
 // ManageSingleContainerNodeAgent allows a feature to configure the single Agent container.
