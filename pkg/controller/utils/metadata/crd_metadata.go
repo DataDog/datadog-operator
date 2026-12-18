@@ -84,10 +84,9 @@ type CRDInstance struct {
 
 // EnabledCRDKindsConfig specifies which CRD kinds are enabled for metadata collection.
 type EnabledCRDKindsConfig struct {
-	DatadogAgentEnabled           bool
-	DatadogAgentInternalEnabled   bool
-	DatadogAgentProfileEnabled    bool
-	DatadogGenericResourceEnabled bool
+	DatadogAgentEnabled         bool
+	DatadogAgentInternalEnabled bool
+	DatadogAgentProfileEnabled  bool
 }
 
 // NewCRDMetadataForwarder creates a new CRD metadata forwarder. The forwarder must be
@@ -143,14 +142,6 @@ func (cmf *CRDMetadataForwarder) Start(ctx context.Context) error {
 			Group:    "datadoghq.com",
 			Resource: "datadogagentprofiles",
 			Kind:     "DatadogAgentProfile",
-		})
-	}
-	if cmf.enabledCRDs.DatadogGenericResourceEnabled {
-		cmf.runner.AddWatch(ctx, WatchTarget{
-			Object:   &v1alpha1.DatadogGenericResource{},
-			Group:    "datadoghq.com",
-			Resource: "datadoggenericresources",
-			Kind:     "DatadogGenericResource",
 		})
 	}
 
@@ -337,12 +328,6 @@ func (cmf *CRDMetadataForwarder) fetchCRDInstance(ctx context.Context, kind, nam
 			return nil, err
 		}
 		return crdInstanceFromDAP(dap), nil
-	case "DatadogGenericResource":
-		ddgr := &v1alpha1.DatadogGenericResource{}
-		if err := cmf.k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, ddgr); err != nil {
-			return nil, err
-		}
-		return crdInstanceFromDDGR(ddgr), nil
 	default:
 		cmf.logger.V(1).Info("Unknown CRD kind", "kind", kind)
 		return nil, nil
@@ -391,19 +376,6 @@ func crdInstanceFromDAP(dap *v1alpha1.DatadogAgentProfile) *CRDInstance {
 		Spec:        dap.Spec,
 		Labels:      dap.Labels,
 		Annotations: cleanedAnnotations(dap.Annotations),
-	}
-}
-
-func crdInstanceFromDDGR(ddgr *v1alpha1.DatadogGenericResource) *CRDInstance {
-	return &CRDInstance{
-		Kind:       "DatadogGenericResource",
-		Name:       ddgr.Name,
-		Namespace:  ddgr.Namespace,
-		APIVersion: v1alpha1.GroupVersion.String(),
-		UID:        string(ddgr.UID),
-		// The type is sufficient for adoption reporting. The API payload and
-		// Kubernetes labels and annotations can contain customer configuration.
-		Spec: map[string]v1alpha1.SupportedResourcesType{"type": ddgr.Spec.Type},
 	}
 }
 

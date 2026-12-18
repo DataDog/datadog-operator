@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,8 @@ const (
 	userAgentHTTPHeaderKey = "User-Agent"
 	defaultInterval        = 1 * time.Minute
 	resourceCountsTTL      = 5 * time.Minute // Refresh resource counts every 5 minutes
+	ddgrResourceCountKey   = "datadoggenericresource"
+	ddgrTypeCountPrefix    = ddgrResourceCountKey + "_"
 )
 
 type OperatorMetadataForwarder struct {
@@ -220,9 +223,9 @@ func (omf *OperatorMetadataForwarder) updateResourceCounts() {
 	if omf.OperatorMetadata.DatadogGenericResourceEnabled {
 		genericList := &v1alpha1.DatadogGenericResourceList{}
 		if err := omf.k8sClient.List(ctx, genericList); err == nil {
-			omf.OperatorMetadata.ResourceCounts["datadoggenericresource"] = len(genericList.Items)
+			omf.updateDDGRCounts(genericList.Items)
 		} else {
-			omf.logger.V(1).Info("Failed to list DatadogGenericResources, keeping old value", "error", err, "oldCount", omf.OperatorMetadata.ResourceCounts["datadoggenericresource"])
+			omf.logger.V(1).Info("Failed to list DatadogGenericResources, keeping old value", "error", err, "oldCount", omf.OperatorMetadata.ResourceCounts[ddgrResourceCountKey])
 		}
 	}
 
@@ -235,4 +238,28 @@ func (omf *OperatorMetadataForwarder) updateResourceCounts() {
 		}
 	}
 	omf.logger.V(2).Info("Updated resource counts", "counts", omf.OperatorMetadata.ResourceCounts)
+}
+
+// updateDDGRCounts replaces the last successful DDGR inventory with counts per
+// cluster and type. The caller holds omf.mutex.
+func (omf *OperatorMetadataForwarder) updateDDGRCounts(resources []v1alpha1.DatadogGenericResource) {
+	counts := omf.OperatorMetadata.ResourceCounts
+	maps.DeleteFunc(counts, func(key string, _ int) bool {
+		return strings.HasPrefix(key, ddgrTypeCountPrefix)
+	})
+	counts[ddgrResourceCountKey] = len(resources)
+
+	for _, resource := range resources {
+		// Keep the number of metric tag values bounded even if an object was
+		// stored with a type outside the CRD validation enum.
+		resourceType := resource.Spec.Type
+		switch resourceType {
+		case v1alpha1.Dashboard, v1alpha1.Downtime, v1alpha1.Monitor, v1alpha1.MonitorNotificationRule,
+			v1alpha1.Notebook, v1alpha1.SLO, v1alpha1.SLOCorrection, v1alpha1.SoftwareCatalogEntity,
+			v1alpha1.SyntheticsAPITest, v1alpha1.SyntheticsBrowserTest:
+		default:
+			resourceType = "unknown"
+		}
+		counts[ddgrTypeCountPrefix+string(resourceType)]++
+	}
 }
