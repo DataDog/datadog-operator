@@ -18,14 +18,17 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
@@ -255,6 +258,101 @@ func TestReconciler_SpecFixAfterPermanentErrorRetriesImmediately(t *testing.T) {
 	assert.NoError(t, kubeClient.Get(context.TODO(), req.NamespacedName, got))
 	assert.Equal(t, "SLO123", got.Status.ID, "the fixed spec must be created on the very next reconcile")
 	assert.NotEqual(t, ctrl.Result{RequeueAfter: defaultForceSyncPeriod}, result, "a successful reconcile must not stay on the error backstop cadence")
+}
+
+func TestReconciler_StatusConflictAfterCreateDoesNotDuplicateSLO(t *testing.T) {
+	testLogger := zap.New(zap.UseDevMode(true))
+	s := scheme.Scheme
+	s.AddKnownTypes(v1alpha1.GroupVersion, &v1alpha1.DatadogSLO{})
+
+	var creates atomic.Int32
+	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			creates.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(defaultDatadogSLOResponse())
+	}))
+	defer httpServer.Close()
+
+	testConfig := datadogapi.NewConfiguration()
+	testConfig.HTTPClient = httpServer.Client()
+	ddClient := datadogV1.NewServiceLevelObjectivesApi(datadogapi.NewAPIClient(testConfig))
+
+	t.Setenv("DD_URL", httpServer.URL)
+	t.Setenv("DD_API_KEY", "DUMMY_API_KEY")
+	t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
+
+	// Fail the first status write with a conflict, as happens when another
+	// controller touches the object right after the SLO was created.
+	var conflicts atomic.Int32
+	kubeClient := fake.NewClientBuilder().
+		WithStatusSubresource(&v1alpha1.DatadogSLO{}).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourceUpdate: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+				if conflicts.Add(1) == 1 {
+					return apierrors.NewConflict(schema.GroupResource{Group: v1alpha1.GroupVersion.Group, Resource: "datadogslos"}, obj.GetName(), fmt.Errorf("the object has been modified"))
+				}
+				return c.SubResource(subResourceName).Update(ctx, obj, opts...)
+			},
+		}).
+		Build()
+	assert.NoError(t, kubeClient.Create(context.TODO(), defaultSLO()))
+
+	r := &Reconciler{
+		client:        kubeClient,
+		datadogClient: ddClient,
+		credsManager:  config.NewCredentialManager(fake.NewClientBuilder().Build()),
+		recorder:      record.NewFakeRecorder(10),
+		log:           testLogger,
+	}
+	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: resourceNamespace, Name: resourceName}}
+
+	// The first reconcile adds the finalizer, the next ones create the SLO.
+	for range 3 {
+		_, err := r.Reconcile(context.Background(), req)
+		assert.NoError(t, err)
+	}
+
+	got := &v1alpha1.DatadogSLO{}
+	assert.NoError(t, kubeClient.Get(context.TODO(), req.NamespacedName, got))
+	assert.Equal(t, "SLO123", got.Status.ID, "the ID of the created SLO must be stored despite the conflict")
+	assert.Equal(t, int32(1), creates.Load(), "the SLO must be created in Datadog only once")
+}
+
+func TestReconciler_StatusConflictKeepsNewerPersistedID(t *testing.T) {
+	s := scheme.Scheme
+	s.AddKnownTypes(v1alpha1.GroupVersion, &v1alpha1.DatadogSLO{})
+
+	// The object in the API already carries an ID that the reconcile did not observe.
+	persisted := defaultSLO()
+	persisted.Status.ID = "SLO123"
+
+	var writes atomic.Int32
+	kubeClient := fake.NewClientBuilder().
+		WithStatusSubresource(&v1alpha1.DatadogSLO{}).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourceUpdate: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+				writes.Add(1)
+				return apierrors.NewConflict(schema.GroupResource{Group: v1alpha1.GroupVersion.Group, Resource: "datadogslos"}, obj.GetName(), fmt.Errorf("the object has been modified"))
+			},
+		}).
+		WithObjects(persisted).
+		Build()
+
+	r := &Reconciler{client: kubeClient, log: zap.New(zap.UseDevMode(true))}
+
+	// A stale reconcile saw an empty ID and wants to record an empty-ID error status.
+	instance := defaultSLO()
+	stale := v1alpha1.DatadogSLOStatus{SyncStatus: v1alpha1.DatadogSLOSyncStatusCreateError}
+	_, err := r.updateStatusIfNeeded(r.log, instance, &stale, ctrl.Result{})
+	assert.NoError(t, err)
+	assert.Equal(t, int32(1), writes.Load(), "the newer status must be kept without another write")
+	assert.Equal(t, "SLO123", instance.Status.ID)
+
+	got := &v1alpha1.DatadogSLO{}
+	assert.NoError(t, kubeClient.Get(context.TODO(), types.NamespacedName{Namespace: resourceNamespace, Name: resourceName}, got))
+	assert.Equal(t, "SLO123", got.Status.ID)
 }
 
 func defaultSLO() *v1alpha1.DatadogSLO {
