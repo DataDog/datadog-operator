@@ -26,3 +26,6 @@ const DDEnableAMDGPUEnvVar = "DD_GPU_AMD_ENABLED"
 
 // AMDVisibleDevicesEnvVar tells the AMD container runtime which GPUs to expose in the container
 const AMDVisibleDevicesEnvVar = "AMD_VISIBLE_DEVICES"
+
+// DDEnableDriverEventsEnvVar is the name of the gpu_monitoring knob that enables the collection of GPU driver events from the kernel log
+const DDEnableDriverEventsEnvVar = "DD_GPU_MONITORING_DRIVER_EVENTS_ENABLED"

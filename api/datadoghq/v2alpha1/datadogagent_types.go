@@ -1082,6 +1082,23 @@ type GPUFeatureConfig struct {
 	// sets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.
 	// +optional
 	Vendor *GPUVendor `json:"vendor,omitempty"`
+
+	// DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.
+	// Requires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.
+	// +optional
+	DriverEvents *GPUDriverEventsConfig `json:"driverEvents,omitempty"`
+}
+
+// GPUDriverEventsConfig contains the configuration of the GPU driver events collection.
+// +k8s:openapi-gen=true
+type GPUDriverEventsConfig struct {
+	// Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from
+	// the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on
+	// hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on
+	// GKE Autopilot.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // GPUVendor is the vendor of the GPUs on the nodes.
