@@ -24,8 +24,6 @@ variables:
   # Image version from datadog-agent-buildimages (same as datadog-agent main branch)
   CI_IMAGE_LINUX: v156677152-78523436
   CI_IMAGE_LINUX_SUFFIX: ""
-  PUSH_IMAGES_TO_STAGING:
-    description: "Set PUSH_IMAGE_TO_STAGING to 'true' if you want to push the operator to internal staging registry."
   FIPS_ENABLED: false
   FF_TIMESTAMPS: true
   GOPATH: "$CI_PROJECT_DIR/.go"
@@ -273,10 +271,6 @@ prepare_e2e_plugins:
     allow_failure: true
   - if: $CI_COMMIT_TAG
     allow_failure: true
-  # Make e2e optional when pushing custom builds to staging
-  - if: $PUSH_IMAGES_TO_STAGING == 'true'
-    when: manual
-    allow_failure: true
   # Disable on Conductor-triggered jobs (ex: nightly)
   - if: '$DDR == "true"'
     when: never
@@ -296,10 +290,6 @@ prepare_e2e_plugins:
   - if: "$CI_COMMIT_BRANCH =~ /^mq-working-branch-/"
     when: never
   - if: $CI_COMMIT_TAG
-    allow_failure: true
-  # Make e2e optional when pushing custom builds to staging
-  - if: $PUSH_IMAGES_TO_STAGING == 'true'
-    when: manual
     allow_failure: true
   # Disable on Conductor-triggered jobs (ex: nightly)
   - if: '$DDR == "true"'
@@ -447,9 +437,6 @@ e2e_autoscaling:
     # Disable on Conductor-triggered jobs (ex: nightly) - must be first so it wins
     - if: '$DDR == "true"'
       when: never
-    # Disable on manual pipelines to test staging images
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: never
     # Skip on mergequeue branches: the suite takes ~2h (EKS cluster setup and
     # repeated install/uninstall cycles), which exceeds the mergequeue 2h timeout
     # and cancels the whole queue pipeline. It still runs on the PR pipeline.
@@ -567,9 +554,6 @@ e2e_untaint:
     # Disable on Conductor-triggered jobs (ex: nightly)
     - if: '$DDR == "true"'
       when: never
-    # Disable on manual pipelines to test staging images
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: never
     # Run automatically on changes to untaint controller / suite code.
     - if: $CI_COMMIT_BRANCH
       changes:
@@ -621,9 +605,6 @@ e2e_componenthealth:
       when: never
     # Disable on Conductor-triggered jobs (ex: nightly)
     - if: '$DDR == "true"'
-      when: never
-    # Disable on manual pipelines to test staging images
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
       when: never
     # Run automatically on changes to component-health controller / suite code.
     - if: $CI_COMMIT_BRANCH
@@ -936,10 +917,16 @@ trigger_internal_operator_check_nightly_image:
 
 trigger_custom_operator_image_staging:
   stage: release
-  rules:
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
+  rules: &custom_staging_rules
+    # Release bundle branches have their own workflow. Mergequeue branches skip the full image builds.
+    - if: '$CI_COMMIT_BRANCH =~ /^operator-release\// || $CI_COMMIT_BRANCH =~ /^mq-working-branch-/'
+      when: never
+    - if: $CI_COMMIT_BRANCH
       when: manual
-    - when: never
+      allow_failure: true
+  needs:
+    - build_operator_image_amd64
+    - build_operator_image_arm64
   trigger:
     project: ddoghq/images
     branch: master
@@ -954,10 +941,10 @@ trigger_custom_operator_image_staging:
 
 trigger_custom_operator_image_fips_staging:
   stage: release
-  rules:
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: manual
-    - when: never
+  rules: *custom_staging_rules
+  needs:
+    - build_operator_image_fips_amd64
+    - build_operator_image_fips_arm64
   trigger:
     project: ddoghq/images
     branch: master
@@ -972,10 +959,10 @@ trigger_custom_operator_image_fips_staging:
 
 trigger_custom_operator_check_image_staging:
   stage: release
-  rules:
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: manual
-    - when: never
+  rules: *custom_staging_rules
+  needs:
+    - build_operator_check_image_amd64
+    - build_operator_check_image_arm64
   trigger:
     project: ddoghq/images
     branch: master
