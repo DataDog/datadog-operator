@@ -76,6 +76,10 @@ aws-vault exec sso-agent-sandbox-account-admin -- make e2e-componenthealth-tests
 
 No `make manifests` / `make generate` is needed unless you touch `api/` types or RBAC markers.
 
+### Step 8: QA
+
+When a PR-built Operator image exists, run `/fr:verify-agent-health-issue` from the `fr` plugin. It runs the staging QA from [QA: Verify Each Hop](https://datadoghq.atlassian.net/wiki/spaces/FRM/pages/7445480972/QA+Verify+Each+Hop): it reads the issue back on the served surfaces, then tests the lifecycle, false positives and false negatives, and the AI prompt. The e2e suite only reaches a fakeintake, so QA runs your image on a kind cluster with both gates on, `DD_SITE` set to staging and a QA-org API key. It writes Artifact A for this PR. Step 7 proves the code builds and its tests pass; QA proves the issue is served, calibrated and fixable.
+
 ## Worked example
 
 Request: *"Report a ComponentHealth issue when a managed component's pod is Evicted."*
@@ -94,6 +98,7 @@ Request: *"Report a ComponentHealth issue when a managed component's pod is Evic
 - [ ] Tests: `detect_test.go` + controller + emitter; e2e active→resolved.
 - [ ] dd-source catalog template added for the `issue_type`, or a follow-up filed/linked.
 - [ ] Gates left off by default; `go test ./pkg/componenthealth/... ./internal/controller/...` and `make gotest` green.
+- [ ] QA run with `/fr:verify-agent-health-issue`; Artifact A attached to this PR.
 
 ## Report back
 
