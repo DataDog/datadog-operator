@@ -10,4 +10,7 @@ const (
 	otelConfigFileName  = "otel-gateway-config.yaml"
 	// DefaultOTelAgentConf default otel agent gateway ConfigMap name
 	defaultOTelAgentGatewayConf string = "otel-agent-gateway-config"
+	// DDOtelCollectorGatewayService is the k8s Service fronting the gateway, which the
+	// collector reports for the Fleet Automation gateway topology.
+	DDOtelCollectorGatewayService = "DD_OTELCOLLECTOR_GATEWAY_SERVICE"
 )
