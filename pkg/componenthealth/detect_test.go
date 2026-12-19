@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -221,6 +222,95 @@ func TestDetectPodIssues(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDetectPodIssues_Context(t *testing.T) {
+	spec := corev1.PodSpec{Containers: []corev1.Container{{
+		Name:  "cluster-agent",
+		Image: "gcr.io/datadoghq/cluster-agent:7.99.0",
+		Resources: corev1.ResourceRequirements{
+			Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("256Mi")},
+			Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("128Mi")},
+		},
+	}}}
+	detectOne := func(t *testing.T, status corev1.PodStatus) DetectedIssue {
+		t.Helper()
+		pod := componentPod(constants.DefaultClusterAgentResourceSuffix, status)
+		pod.Spec = spec
+		issues := DetectPodIssues(pod, defaultTestThreshold)
+		if !assert.Len(t, issues, 1) {
+			t.FailNow()
+		}
+		return issues[0]
+	}
+
+	t.Run("oomkilled", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  "cluster-agent",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+				Reason: "OOMKilled", ExitCode: 137,
+			}},
+		}}})
+		assert.Equal(t, IssueOOMKilled, i.IssueType)
+		assert.Equal(t, "cluster-agent", i.Container)
+		assert.Equal(t, "OOMKilled", i.Reason)
+		assert.Equal(t, int32(137), *i.ExitCode)
+		assert.Equal(t, "256Mi", i.MemoryLimit)
+		assert.Equal(t, "128Mi", i.MemoryRequest)
+	})
+
+	t.Run("crash looping", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:         "cluster-agent",
+			RestartCount: 3,
+			State:        corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff", Message: "back-off 40s"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+				Reason: "Error", ExitCode: 2, Message: "panic: invalid config",
+			}},
+		}}})
+		assert.Equal(t, IssueCrashLooping, i.IssueType)
+		assert.Equal(t, "CrashLoopBackOff", i.Reason)
+		assert.Equal(t, "panic: invalid config", i.Message, "message is the last termination message")
+		assert.Equal(t, int32(2), *i.ExitCode)
+		assert.Equal(t, int32(3), i.RestartCount)
+	})
+
+	t.Run("high restart count", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:         "cluster-agent",
+			RestartCount: 9,
+			State:        corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 1}},
+		}}})
+		assert.Equal(t, IssueCrashLooping, i.IssueType)
+		assert.Equal(t, "HighRestartCount", i.Reason)
+		assert.Equal(t, int32(1), *i.ExitCode)
+		assert.Equal(t, int32(9), i.RestartCount)
+	})
+
+	t.Run("unschedulable", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{
+			Phase: corev1.PodPending,
+			Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+				Reason: corev1.PodReasonUnschedulable, Message: "0/3 nodes are available: insufficient memory",
+			}},
+		})
+		assert.Equal(t, IssueUnschedulable, i.IssueType)
+		assert.Empty(t, i.Container)
+		assert.Equal(t, "0/3 nodes are available: insufficient memory", i.Message)
+	})
+
+	t.Run("image pull failure", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  "cluster-agent",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ErrImagePull", Message: "manifest unknown"}},
+		}}})
+		assert.Equal(t, IssueImagePullFailure, i.IssueType)
+		assert.Equal(t, "ErrImagePull", i.Reason)
+		assert.Equal(t, "gcr.io/datadoghq/cluster-agent:7.99.0", i.Image, "image comes from the container spec")
+		assert.Equal(t, "manifest unknown", i.Message)
+	})
 }
 
 func TestSeverityForIssueType(t *testing.T) {

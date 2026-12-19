@@ -91,13 +91,22 @@ type componentIssueKey struct {
 // componentIssueState is the live state of one component-level issue: the members
 // currently exhibiting it plus its lifecycle timestamps. A member is a pod for
 // pod-derived issues and a DatadogAgentInternal for status-derived issues; it is
-// keyed by the member's stable identity (pod name / DDAI name) and maps to the
-// affected resource name reported to the user (the pod name, or the component's
-// Deployment/DaemonSet name). The issue is active while members is non-empty.
+// keyed by the member's stable identity (pod name / DDAI name). The issue is active
+// while members is non-empty.
 type componentIssueState struct {
-	members   map[string]string
+	members   map[string]issueMember
 	firstSeen time.Time // when the issue first appeared on the component
 	lastSeen  time.Time // last time the issue was observed active
+}
+
+// issueMember is one member's contribution to a component issue.
+type issueMember struct {
+	// resource is the affected resource name reported to the user: the pod name, or
+	// the component's Deployment/DaemonSet name.
+	resource string
+	// occurrences are the raw detections the member currently exhibits for the issue
+	// type (one per affected container for pod-derived issues).
+	occurrences []componenthealth.DetectedIssue
 }
 
 // resolvedIssue is a tombstone for a component-level issue that has cleared: it
@@ -250,9 +259,9 @@ func (r *ComponentHealthReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 func (r *ComponentHealthReconciler) reconcilePod(pod types.NamespacedName, component string, issues []componenthealth.DetectedIssue) {
 	// A pod can carry the same issue type on more than one container (e.g. two
 	// crash-looping containers)
-	current := make(map[string]struct{}, len(issues))
+	current := make(map[string][]componenthealth.DetectedIssue, len(issues))
 	for _, issue := range issues {
-		current[issue.IssueType] = struct{}{}
+		current[issue.IssueType] = append(current[issue.IssueType], issue)
 	}
 
 	r.mu.Lock()
@@ -272,9 +281,9 @@ func (r *ComponentHealthReconciler) reconcilePod(pod types.NamespacedName, compo
 
 	// Register the pod on every issue it currently exhibits. The affected resource
 	// reported for a pod-derived issue is the pod itself.
-	for issueType := range current {
+	for issueType, occurrences := range current {
 		key := componentIssueKey{namespace: pod.Namespace, component: component, issueType: issueType}
-		r.addMember(r.podIssues, key, pod.Name, pod.Name)
+		r.addMember(r.podIssues, key, pod.Name, issueMember{resource: pod.Name, occurrences: occurrences})
 	}
 }
 
@@ -284,15 +293,15 @@ func (r *ComponentHealthReconciler) reconcilePod(pod types.NamespacedName, compo
 // affected member), it counts the issue and logs the edge; the active set itself is
 // reported to the emitter on the snapshot cadence (see Start), not here. Caller
 // holds mu.
-func (r *ComponentHealthReconciler) addMember(store *issueStore, key componentIssueKey, member, resource string) {
+func (r *ComponentHealthReconciler) addMember(store *issueStore, key componentIssueKey, member string, m issueMember) {
 	now := r.clock()
 	state := store.reported[key]
 	if state == nil {
-		state = &componentIssueState{members: map[string]string{}}
+		state = &componentIssueState{members: map[string]issueMember{}}
 		store.reported[key] = state
 	}
 	firstMember := len(state.members) == 0
-	state.members[member] = resource
+	state.members[member] = m
 	// lastSeen advances on every observation of the issue; firstSeen is stamped
 	// once, when it first appears.
 	state.lastSeen = now
@@ -482,14 +491,14 @@ func (r *ComponentHealthReconciler) reconcileDDAIStatus(ddai types.NamespacedNam
 	// With DatadogAgentProfiles a component has several workloads across DDAIs, so
 	// this is what identifies which one is affected. Fall back to the DDAI name when
 	// the workload name is not yet in the status.
-	current := make(map[componentIssueKey]string, len(issues))
+	current := make(map[componentIssueKey]issueMember, len(issues))
 	for _, issue := range issues {
 		key := componentIssueKey{namespace: ddai.Namespace, component: issue.Component, issueType: issue.IssueType}
 		workload := issue.Workload
 		if workload == "" {
 			workload = ddai.Name
 		}
-		current[key] = workload
+		current[key] = issueMember{resource: workload, occurrences: []componenthealth.DetectedIssue{issue}}
 	}
 
 	r.mu.Lock()
@@ -507,8 +516,8 @@ func (r *ComponentHealthReconciler) reconcileDDAIStatus(ddai types.NamespacedNam
 	}
 
 	// Register this DDAI on every status issue it currently exhibits.
-	for key, workload := range current {
-		r.addMember(r.statusIssues, key, ddai.Name, workload)
+	for key, m := range current {
+		r.addMember(r.statusIssues, key, ddai.Name, m)
 	}
 }
 
@@ -753,27 +762,41 @@ func (r *ComponentHealthReconciler) sweepResolved(store *issueStore, observed ma
 func (r *ComponentHealthReconciler) NeedLeaderElection() bool { return true }
 
 // issueFor builds the component-level issue payload from the current state. The
-// affected resource names (the member map values) are reported as AffectedPods for a
-// pod store and as AffectedWorkloads (Deployment/DaemonSet names) for a status store.
+// affected resource names are reported as AffectedPods for a pod store and as
+// AffectedWorkloads (Deployment/DaemonSet names) for a status store; every member's
+// raw detections are carried as Occurrences.
 func (r *ComponentHealthReconciler) issueFor(store *issueStore, key componentIssueKey, state *componentIssueState) componenthealth.ComponentIssue {
 	seen := make(map[string]struct{}, len(state.members))
 	resources := make([]string, 0, len(state.members))
-	for _, resource := range state.members {
-		if _, ok := seen[resource]; ok {
+	var occurrences []componenthealth.DetectedIssue
+	for _, m := range state.members {
+		occurrences = append(occurrences, m.occurrences...)
+		if _, ok := seen[m.resource]; ok {
 			continue
 		}
-		seen[resource] = struct{}{}
-		resources = append(resources, resource)
+		seen[m.resource] = struct{}{}
+		resources = append(resources, m.resource)
 	}
 	sort.Strings(resources)
+	sort.Slice(occurrences, func(i, j int) bool {
+		a, b := occurrences[i], occurrences[j]
+		if a.PodName != b.PodName {
+			return a.PodName < b.PodName
+		}
+		if a.Workload != b.Workload {
+			return a.Workload < b.Workload
+		}
+		return a.Container < b.Container
+	})
 
 	issue := componenthealth.ComponentIssue{
-		Component: key.component,
-		IssueType: key.issueType,
-		Severity:  componenthealth.SeverityForIssueType(key.issueType),
-		Namespace: key.namespace,
-		FirstSeen: state.firstSeen,
-		LastSeen:  state.lastSeen,
+		Component:   key.component,
+		IssueType:   key.issueType,
+		Severity:    componenthealth.SeverityForIssueType(key.issueType),
+		Namespace:   key.namespace,
+		FirstSeen:   state.firstSeen,
+		LastSeen:    state.lastSeen,
+		Occurrences: occurrences,
 	}
 	if store.kind == memberKindPod {
 		issue.AffectedPods = resources
