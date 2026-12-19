@@ -261,7 +261,7 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		}
 
 		// SYS_ADMIN lets an Agent before 7.87 mount each image, and Agent
-		// 7.88 and later read the trusted.overlay.opaque attribute that
+		// 7.87 and later read the trusted.overlay.opaque attribute that
 		// marks a directory a later image layer replaced
 		// (DataDog/datadog-agent#62810).
 		managers.SecurityContext().AddCapabilitiesToContainer(
