@@ -22,8 +22,8 @@ variables:
   RH_PARTNER_REGISTRY_USER: "redhat-isv-containers+5e7c8ebc1c86a3163d1a69be-robot"
   RH_PARTNER_REGISTRY_KEY_SSM_KEY: redhat_registry_key
   RH_PARTNER_API_KEY_SSM_KEY: redhat_api_key
-  # Image version from datadog-agent-buildimages (same as datadog-agent main branch)
-  CI_IMAGE_LINUX: v156677152-78523436
+  # Linux build image published from datadog-agent-buildimages main.
+  CI_IMAGE_LINUX: v162717411-ea3553dc
   CI_IMAGE_LINUX_SUFFIX: ""
   FIPS_ENABLED: false
   FF_TIMESTAMPS: true
