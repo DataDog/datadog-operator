@@ -141,7 +141,8 @@ func (f *orchestratorExplorerFeature) Configure(dda metav1.Object, ddaSpec *v2al
 
 		// A user-provided config may not dispatch the full check, and two instances in the Cluster Agent would skip
 		// each other's resources.
-		f.autoscalingInstance = f.runInClusterChecksRunner && f.customConfig == nil &&
+		f.autoscalingInstance = featureutils.HasFeatureEnableAnnotation(dda, v2alpha1.AnnotationExperimentalClusterAgentAutoscalingInstance) &&
+			f.runInClusterChecksRunner && f.customConfig == nil &&
 			autoscaling != nil && autoscaling.Workload != nil && apiutils.BoolValue(autoscaling.Workload.Enabled) &&
 			utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName), autoscalingInstanceMinVersion, nil)
 		f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
