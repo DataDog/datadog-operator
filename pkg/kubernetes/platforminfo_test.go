@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/version"
 )
 
 func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
@@ -276,4 +277,27 @@ func newApiGroupPointer(apiGroup v1.APIGroup) *v1.APIGroup {
 
 func newApiResourceListPointer(apiResourceList v1.APIResourceList) *v1.APIResourceList {
 	return &apiResourceList
+}
+
+func TestSupportsHPATolerance(t *testing.T) {
+	tests := []struct {
+		name        string
+		versionInfo *version.Info
+		want        bool
+	}{
+		{name: "unknown version", want: false},
+		{name: "empty version", versionInfo: &version.Info{}, want: false},
+		{name: "before the field exists", versionInfo: &version.Info{GitVersion: "v1.32.4"}, want: false},
+		{name: "feature gate disabled by default", versionInfo: &version.Info{GitVersion: "v1.34.2-eks-113cf36"}, want: false},
+		{name: "feature gate enabled by default", versionInfo: &version.Info{GitVersion: "v1.35.0"}, want: true},
+		{name: "provider version", versionInfo: &version.Info{GitVersion: "v1.35.1-gke.1000"}, want: true},
+		{name: "pre-release", versionInfo: &version.Info{GitVersion: "v1.35.0-rc.1"}, want: true},
+		{name: "later version", versionInfo: &version.Info{GitVersion: "v1.36.0"}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			platformInfo := NewPlatformInfoFromVersionMaps(tt.versionInfo, nil, nil)
+			assert.Equal(t, tt.want, platformInfo.SupportsHPATolerance())
+		})
+	}
 }

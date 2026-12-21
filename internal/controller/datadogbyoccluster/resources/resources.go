@@ -43,8 +43,15 @@ func (r *Resources) Component(name string) *ComponentResources {
 	return r.components[name]
 }
 
+// Options describes the Kubernetes API server that the resources are built for.
+type Options struct {
+	// SupportsHPATolerance reports whether the API server keeps the tolerance of HorizontalPodAutoscaler scaling
+	// rules. When it does not, the tolerance is dropped from every HorizontalPodAutoscaler.
+	SupportsHPATolerance bool
+}
+
 // BuildResources builds deterministic Kubernetes resources from a defaulted cluster and resolved images.
-func BuildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byocimage.ResolvedImages) (*Resources, error) {
+func BuildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byocimage.ResolvedImages, options Options) (*Resources, error) {
 	cluster = cluster.DeepCopy()
 
 	nodeConfig, err := newNodeConfig(cluster)
@@ -81,6 +88,9 @@ func BuildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byoci
 		resources, err := newComponentResources(pod, c)
 		if err != nil {
 			return nil, err
+		}
+		if !options.SupportsHPATolerance {
+			dropHPATolerance(resources.HPA)
 		}
 		r.components[c.name] = resources
 		r.objects = append(r.objects, resources.objects()...)

@@ -10,7 +10,10 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
-const appArmorProfileMinimumVersion = "1.30.0-0"
+const (
+	appArmorProfileMinimumVersion = "1.30.0-0"
+	hpaToleranceMinimumVersion    = "1.35.0-0"
+)
 
 type PlatformInfo struct {
 	versionInfo          *version.Info
@@ -124,4 +127,15 @@ func (platformInfo *PlatformInfo) SupportsAppArmorProfile() bool {
 	}
 
 	return utils.IsAboveMinVersion(platformInfo.versionInfo.GitVersion, appArmorProfileMinimumVersion, new(false))
+}
+
+// SupportsHPATolerance returns whether the Kubernetes API server keeps the tolerance of HorizontalPodAutoscaler
+// scaling rules. The HPAConfigurableTolerance feature gate that enables the field is on by default starting with
+// Kubernetes 1.35; older API servers drop the field or, before 1.33, reject it in server-side applies.
+func (platformInfo *PlatformInfo) SupportsHPATolerance() bool {
+	if platformInfo == nil || platformInfo.versionInfo == nil || platformInfo.versionInfo.GitVersion == "" {
+		return false
+	}
+
+	return utils.IsAboveMinVersion(platformInfo.versionInfo.GitVersion, hpaToleranceMinimumVersion, new(false))
 }

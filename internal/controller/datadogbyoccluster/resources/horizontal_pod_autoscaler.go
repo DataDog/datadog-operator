@@ -20,7 +20,19 @@ func newHPA(metadata metav1.ObjectMeta, kind string, autoscaling *datadoghqv1alp
 			MinReplicas:    autoscaling.MinReplicas,
 			MaxReplicas:    *autoscaling.MaxReplicas,
 			Metrics:        autoscaling.Metrics,
-			Behavior:       autoscaling.Behavior,
+			Behavior:       autoscaling.Behavior.DeepCopy(),
 		},
+	}
+}
+
+// dropHPATolerance removes the tolerance of the scaling rules, as the CloudPrem Helm chart does before Kubernetes 1.35.
+func dropHPATolerance(hpa *autoscalingv2.HorizontalPodAutoscaler) {
+	if hpa == nil || hpa.Spec.Behavior == nil {
+		return
+	}
+	for _, rules := range []*autoscalingv2.HPAScalingRules{hpa.Spec.Behavior.ScaleUp, hpa.Spec.Behavior.ScaleDown} {
+		if rules != nil {
+			rules.Tolerance = nil
+		}
 	}
 }

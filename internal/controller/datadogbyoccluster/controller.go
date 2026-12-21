@@ -61,6 +61,8 @@ type Reconciler struct {
 	// APIReader reads directly from the API server for decisions that a stale cache must not drive.
 	APIReader client.Reader
 	Scheme    *runtime.Scheme
+	// SupportsHPATolerance reports whether the API server keeps the tolerance of HorizontalPodAutoscaler scaling rules.
+	SupportsHPATolerance bool
 }
 
 // errWorkerDeleting reports a desired worker that is still being deleted.
@@ -127,7 +129,7 @@ func (r *Reconciler) reconcileResources(ctx context.Context, cluster *datadoghqv
 		return false, false, &reconcileFailure{reason: reasonInvalidConfiguration, err: err, terminal: true}
 	}
 	images := byocimage.Resolve(cluster.Spec.ImageOverrides)
-	resources, err := byocresources.BuildResources(cluster, images)
+	resources, err := byocresources.BuildResources(cluster, images, byocresources.Options{SupportsHPATolerance: r.SupportsHPATolerance})
 	if err != nil {
 		return false, false, &reconcileFailure{reason: reasonInvalidConfiguration, err: err, terminal: true}
 	}

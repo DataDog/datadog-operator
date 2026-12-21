@@ -208,16 +208,17 @@ func startDatadogGenericResource(logger logr.Logger, mgr manager.Manager, pInfo 
 	return genericResourceReconciler.SetupWithManager(mgr)
 }
 
-func startDatadogBYOCCluster(logger logr.Logger, mgr manager.Manager, _ kubernetes.PlatformInfo, options SetupOptions) error {
+func startDatadogBYOCCluster(logger logr.Logger, mgr manager.Manager, pInfo kubernetes.PlatformInfo, options SetupOptions) error {
 	if !options.DatadogBYOCClusterEnabled {
 		logger.Info("Feature disabled, not starting the controller", "controller", byocClusterControllerName)
 		return nil
 	}
 
 	return (&datadogbyoccluster.Reconciler{
-		Client:    mgr.GetClient(),
-		APIReader: mgr.GetAPIReader(),
-		Scheme:    mgr.GetScheme(),
+		Client:               mgr.GetClient(),
+		APIReader:            mgr.GetAPIReader(),
+		Scheme:               mgr.GetScheme(),
+		SupportsHPATolerance: pInfo.SupportsHPATolerance(),
 	}).SetupWithManager(mgr)
 }
 

@@ -34,8 +34,6 @@ const (
 	defaultAutoscalingMinReplicas         int32 = 2
 	defaultAutoscalingMaxReplicas         int32 = 10
 	defaultIndexerTargetCPUUtilization    int32 = 70
-	defaultIndexerScaleUpWindowSeconds    int32 = 0
-	defaultIndexerScaleDownWindowSeconds  int32 = 300
 	defaultPipelineTargetCPUUtilization   int32 = 70
 	defaultPipelineScaleUpWindowSeconds   int32 = 0
 	defaultPipelineScaleDownWindowSeconds int32 = 300
@@ -44,8 +42,7 @@ const (
 	defaultSearcherScaleDownWindowSeconds int32 = 300
 
 	defaultCompactorAutoscalingMinReplicas int32 = 1
-	defaultCompactorTargetCPUUtilization   int32 = 80
-	defaultCompactorScaleUpWindowSeconds   int32 = 60
+	defaultCompactorTargetCPUUtilization   int32 = 75
 
 	// Storage
 	defaultStorageSize = "30Gi"
@@ -95,7 +92,7 @@ func applyPipelineDefaults(pipeline *datadoghqv1alpha1.DatadogBYOCClusterPipelin
 	if pipeline.TerminationGracePeriodSeconds == nil {
 		pipeline.TerminationGracePeriodSeconds = new(defaultPipelineTerminationGracePeriodSeconds)
 	}
-	applyAutoscalingDefaults(pipeline.Autoscaling, defaultAutoscalingMinReplicas, defaultPipelineTargetCPUUtilization, defaultPipelineScaleUpWindowSeconds, new(defaultPipelineScaleDownWindowSeconds))
+	applyAutoscalingDefaults(pipeline.Autoscaling, defaultAutoscalingMinReplicas, defaultPipelineTargetCPUUtilization, stabilizationBehavior(defaultPipelineScaleUpWindowSeconds, defaultPipelineScaleDownWindowSeconds))
 
 	if pipeline.Storage == nil {
 		pipeline.Storage = &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
@@ -126,7 +123,7 @@ func applyIndexerDefaults(indexer *datadoghqv1alpha1.DatadogBYOCClusterStatefulC
 	if indexer.PodManagementPolicy == nil {
 		indexer.PodManagementPolicy = new(appsv1.ParallelPodManagement)
 	}
-	applyAutoscalingDefaults(indexer.Autoscaling, defaultAutoscalingMinReplicas, defaultIndexerTargetCPUUtilization, defaultIndexerScaleUpWindowSeconds, new(defaultIndexerScaleDownWindowSeconds))
+	applyAutoscalingDefaults(indexer.Autoscaling, defaultAutoscalingMinReplicas, defaultIndexerTargetCPUUtilization, indexerBehavior())
 
 	if indexer.Storage == nil {
 		indexer.Storage = &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
@@ -154,7 +151,7 @@ func applySearcherDefaults(searcher *datadoghqv1alpha1.DatadogBYOCClusterStatefu
 	if searcher.PodManagementPolicy == nil {
 		searcher.PodManagementPolicy = new(appsv1.ParallelPodManagement)
 	}
-	applyAutoscalingDefaults(searcher.Autoscaling, defaultAutoscalingMinReplicas, defaultSearcherTargetCPUUtilization, defaultSearcherScaleUpWindowSeconds, new(defaultSearcherScaleDownWindowSeconds))
+	applyAutoscalingDefaults(searcher.Autoscaling, defaultAutoscalingMinReplicas, defaultSearcherTargetCPUUtilization, stabilizationBehavior(defaultSearcherScaleUpWindowSeconds, defaultSearcherScaleDownWindowSeconds))
 	if searcher.Storage == nil {
 		searcher.Storage = &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 			EmptyDir: &corev1.EmptyDirVolumeSource{},
@@ -179,8 +176,7 @@ func applyCompactorDefaults(compactor *datadoghqv1alpha1.DatadogBYOCClusterCompa
 	if compactor.TerminationGracePeriodSeconds == nil {
 		compactor.TerminationGracePeriodSeconds = new(defaultCompactorTerminationGracePeriodSeconds)
 	}
-	// Like the chart, leave the scale-down rules of the Compactor to Kubernetes.
-	applyAutoscalingDefaults(compactor.Autoscaling, defaultCompactorAutoscalingMinReplicas, defaultCompactorTargetCPUUtilization, defaultCompactorScaleUpWindowSeconds, nil)
+	applyAutoscalingDefaults(compactor.Autoscaling, defaultCompactorAutoscalingMinReplicas, defaultCompactorTargetCPUUtilization, compactorBehavior())
 }
 
 func applyPomskyComponentDefaults(component *datadoghqv1alpha1.DatadogBYOCClusterComponentSpec, replicas int32, resources *corev1.ResourceRequirements) {
@@ -210,7 +206,8 @@ func applyComponentDefaults(component *datadoghqv1alpha1.DatadogBYOCClusterCompo
 	}
 }
 
-func applyAutoscalingDefaults(autoscaling *datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec, minReplicas, averageUtilization, scaleUpWindow int32, scaleDownWindow *int32) {
+// applyAutoscalingDefaults defaults the bounds, the CPU target and, when the spec does not set it, the scaling behavior.
+func applyAutoscalingDefaults(autoscaling *datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec, minReplicas, averageUtilization int32, behavior *autoscalingv2.HorizontalPodAutoscalerBehavior) {
 	if autoscaling == nil {
 		return
 	}
@@ -234,12 +231,58 @@ func applyAutoscalingDefaults(autoscaling *datadoghqv1alpha1.DatadogBYOCClusterA
 		}}
 	}
 	if autoscaling.Behavior == nil {
-		autoscaling.Behavior = &autoscalingv2.HorizontalPodAutoscalerBehavior{
-			ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(scaleUpWindow)},
-		}
-		if scaleDownWindow != nil {
-			autoscaling.Behavior.ScaleDown = &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(*scaleDownWindow)}
-		}
+		autoscaling.Behavior = behavior
+	}
+}
+
+// stabilizationBehavior returns a scaling behavior that only sets the stabilization windows.
+func stabilizationBehavior(scaleUpWindow, scaleDownWindow int32) *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(scaleUpWindow)},
+		ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(scaleDownWindow)},
+	}
+}
+
+// indexerBehavior returns the Indexer scaling behavior of the CloudPrem Helm chart: it scales up on any load
+// above the target and scales down gradually. The resources package drops the tolerances on Kubernetes < 1.35.
+func indexerBehavior() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: new(int32(0)),
+			Tolerance:                  new(resource.MustParse("0")),
+			SelectPolicy:               new(autoscalingv2.MaxChangePolicySelect),
+			Policies: []autoscalingv2.HPAScalingPolicy{
+				{Type: autoscalingv2.PercentScalingPolicy, Value: 50, PeriodSeconds: 30},
+				{Type: autoscalingv2.PodsScalingPolicy, Value: 4, PeriodSeconds: 30},
+			},
+		},
+		ScaleDown: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: new(int32(300)),
+			Tolerance:                  new(resource.MustParse("0.1")),
+			SelectPolicy:               new(autoscalingv2.MaxChangePolicySelect),
+			Policies: []autoscalingv2.HPAScalingPolicy{
+				{Type: autoscalingv2.PercentScalingPolicy, Value: 25, PeriodSeconds: 60},
+				{Type: autoscalingv2.PodsScalingPolicy, Value: 3, PeriodSeconds: 60},
+			},
+		},
+	}
+}
+
+// compactorBehavior returns the Compactor scaling behavior of the CloudPrem Helm chart: it scales up on any load
+// above the target. The resources package drops the tolerance on Kubernetes < 1.35.
+func compactorBehavior() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: new(int32(0)),
+			Tolerance:                  new(resource.MustParse("0")),
+			SelectPolicy:               new(autoscalingv2.MaxChangePolicySelect),
+			Policies:                   []autoscalingv2.HPAScalingPolicy{{Type: autoscalingv2.PercentScalingPolicy, Value: 100, PeriodSeconds: 15}},
+		},
+		ScaleDown: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: new(int32(300)),
+			SelectPolicy:               new(autoscalingv2.MaxChangePolicySelect),
+			Policies:                   []autoscalingv2.HPAScalingPolicy{{Type: autoscalingv2.PercentScalingPolicy, Value: 100, PeriodSeconds: 15}},
+		},
 	}
 }
 
