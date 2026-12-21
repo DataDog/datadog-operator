@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -141,4 +142,64 @@ func Test_annotateConfigMapsChecksum_ContentChangeChangesHash(t *testing.T) {
 		podTmpl1.Annotations[constants.ConfigMapsChecksumAnnotationKey],
 		podTmpl2.Annotations[constants.ConfigMapsChecksumAnnotationKey],
 	)
+}
+
+func Test_annotateConfigMapsChecksum_ExcludesInstallInfo(t *testing.T) {
+	installInfoVol := corev1.Volume{
+		Name: common.InstallInfoVolumeName,
+		VolumeSource: corev1.VolumeSource{
+			ConfigMap: &corev1.ConfigMapVolumeSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "dda-install-info"},
+			},
+		},
+	}
+
+	t.Run("only installinfo volume sets no annotation", func(t *testing.T) {
+		cm := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "dda-install-info", Namespace: "ns-1"},
+			Data:       map[string]string{"install_info": "installer_version: v1.33.0"},
+		}
+		r := newChecksumTestReconciler(cm)
+		podTmpl := &corev1.PodTemplateSpec{
+			Spec: corev1.PodSpec{Volumes: []corev1.Volume{installInfoVol}},
+		}
+
+		require.NoError(t, r.annotateConfigMapsChecksum(context.Background(), "ns-1", podTmpl))
+
+		_, ok := podTmpl.Annotations[constants.ConfigMapsChecksumAnnotationKey]
+		assert.False(t, ok)
+	})
+
+	t.Run("installinfo content change does not change hash", func(t *testing.T) {
+		otherCM := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "my-config", Namespace: "ns-1"},
+			Data:       map[string]string{"foo": "bar"},
+		}
+		installInfoV1 := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "dda-install-info", Namespace: "ns-1"},
+			Data:       map[string]string{"install_info": "installer_version: v1.33.0-rc.3"},
+		}
+		installInfoV2 := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "dda-install-info", Namespace: "ns-1"},
+			Data:       map[string]string{"install_info": "installer_version: v1.33.0"},
+		}
+		r1 := newChecksumTestReconciler(otherCM, installInfoV1)
+		r2 := newChecksumTestReconciler(otherCM, installInfoV2)
+
+		podTmpl1 := &corev1.PodTemplateSpec{
+			Spec: corev1.PodSpec{Volumes: []corev1.Volume{configMapVolume("my-config"), installInfoVol}},
+		}
+		podTmpl2 := &corev1.PodTemplateSpec{
+			Spec: corev1.PodSpec{Volumes: []corev1.Volume{configMapVolume("my-config"), installInfoVol}},
+		}
+
+		require.NoError(t, r1.annotateConfigMapsChecksum(context.Background(), "ns-1", podTmpl1))
+		require.NoError(t, r2.annotateConfigMapsChecksum(context.Background(), "ns-1", podTmpl2))
+
+		wantHash := hashConfigMapContents(map[string]configMapContent{
+			"my-config": {Data: map[string]string{"foo": "bar"}},
+		})
+		assert.Equal(t, wantHash, podTmpl1.Annotations[constants.ConfigMapsChecksumAnnotationKey])
+		assert.Equal(t, wantHash, podTmpl2.Annotations[constants.ConfigMapsChecksumAnnotationKey])
+	})
 }

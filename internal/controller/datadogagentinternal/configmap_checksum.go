@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -103,6 +104,11 @@ func referencedConfigMapNames(podTmpl *corev1.PodTemplateSpec) []string {
 	var names []string
 	for _, vol := range podTmpl.Spec.Volumes {
 		if vol.ConfigMap == nil {
+			continue
+		}
+		// Exclude install_info so operator version bumps (installer_version)
+		// don't roll out Agent/DCA/CCR pods when the Agent version hasn't changed.
+		if vol.Name == common.InstallInfoVolumeName {
 			continue
 		}
 		if _, ok := seen[vol.ConfigMap.Name]; ok {
