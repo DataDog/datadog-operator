@@ -6,7 +6,6 @@
 package renderer
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,100 +15,72 @@ import (
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/privateactionrunner"
-	"github.com/DataDog/datadog-operator/pkg/constants"
+	par "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/privateactionrunner"
+	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 )
 
-func TestRender_PrivateActionRunnerEnvReferences(t *testing.T) {
-	dda, err := LoadDDA("testdata/minimal-dda.yaml")
-	require.NoError(t, err)
-	dda.Spec.Features = &v2alpha1.DatadogFeatures{
-		PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)},
-	}
-	const (
-		timeout     = privateactionrunner.DDPARTaskTimeoutSeconds
-		concurrency = privateactionrunner.DDPARTaskConcurrency
-		allowlist   = privateactionrunner.DDPARHTTPAllowlist
-		logFile     = "DD_PRIVATE_ACTION_RUNNER_LOG_FILE"
-		escaped     = "DD_PRIVATE_ACTION_RUNNER_IDLE_TIMEOUT_SECONDS"
-		shadowed    = "DD_PRIVATE_ACTION_RUNNER_HTTP_TIMEOUT_SECONDS"
-	)
-	dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-		v2alpha1.NodeAgentComponentName: {
-			Env: []corev1.EnvVar{
-				{Name: "PAR_TIMEOUT", Value: "45"},
-				{Name: "PAR_HTTP_TIMEOUT", Value: "30"},
-				{Name: "PAR_SECRET", ValueFrom: &corev1.EnvVarSource{
-					SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "par"}, Key: "secret"},
+func TestRender_PrivateActionRunnerSharedConfigFile(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		monolithic   bool
+	}{
+		{name: "split with explicit enabled", config: `private_action_runner: {enabled: "false", task_concurrency: 7, actions_allowlist: []}`},
+		{name: "split without explicit enabled", config: "private_action_runner: {actions_allowlist: []}"},
+		{name: "monolithic", config: "private_action_runner: {enabled: true, actions_allowlist: []}", monolithic: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dda, err := LoadDDA("testdata/minimal-dda.yaml")
+			require.NoError(t, err)
+			dda.Annotations = map[string]string{
+				featureutils.EnablePrivateActionRunnerAnnotation:     "true",
+				featureutils.PrivateActionRunnerConfigDataAnnotation: tc.config,
+			}
+			if tc.monolithic {
+				dda.Annotations[featureutils.EnablePrivateActionRunnerSplitAnnotation] = "false"
+			}
+			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
+					apicommon.CoreAgentContainerName: {Args: []string{"--cfgpath=/etc/datadog-agent"}},
 				}},
-			},
-			Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
-				apicommon.CoreAgentContainerName: {Env: []corev1.EnvVar{{Name: concurrency, Value: "$(PAR_TIMEOUT)"}}},
-				apicommon.PrivateActionRunnerContainerName: {Env: []corev1.EnvVar{
-					{Name: "RUNNER_ONLY", Value: "/var/log/par.log"},
-					{Name: "PAR_HTTP_TIMEOUT", Value: "60"},
-					{Name: timeout, Value: "$(PAR_TIMEOUT)"},
-					{Name: concurrency, Value: "$(PAR_TIMEOUT)"},
-					{Name: allowlist, Value: "$(PAR_SECRET)"},
-					{Name: logFile, Value: "$(RUNNER_ONLY)"},
-					{Name: escaped, Value: "$$(PAR_TIMEOUT)"},
-					{Name: shadowed, Value: "$(PAR_HTTP_TIMEOUT)"},
-				}},
-			},
-		},
-	}
+			}
 
-	objects, _, err := Render(Options{DDA: dda})
-	require.NoError(t, err)
-	envByContainer := make(map[string]map[string]string)
-	var coreOrder []string
-	for _, object := range objects {
-		if ds, ok := object.(*appsv1.DaemonSet); ok {
-			for _, container := range ds.Spec.Template.Spec.Containers {
-				envByContainer[container.Name] = make(map[string]string)
-				for _, env := range container.Env {
-					envByContainer[container.Name][env.Name] = env.Value
-					if container.Name == string(apicommon.CoreAgentContainerName) {
-						coreOrder = append(coreOrder, env.Name)
+			objects, _, err := Render(Options{DDA: dda})
+			require.NoError(t, err)
+			var template *corev1.PodTemplateSpec
+			var configData string
+			for _, object := range objects {
+				switch obj := object.(type) {
+				case *appsv1.DaemonSet:
+					template = &obj.Spec.Template
+				case *corev1.ConfigMap:
+					if obj.Name == dda.Name+"-privateactionrunner" {
+						configData = obj.Data["privateactionrunner.yaml"]
 					}
 				}
 			}
-		}
-	}
-	core := envByContainer[string(apicommon.CoreAgentContainerName)]
-	runner := envByContainer[string(apicommon.PrivateActionRunnerContainerName)]
-	assert.Equal(t, "45", core[timeout])
-	assert.Equal(t, "$(PAR_TIMEOUT)", runner[timeout])
-	assert.Equal(t, "$(PAR_TIMEOUT)", core[concurrency])
-	assert.Less(t, slices.Index(coreOrder, "PAR_TIMEOUT"), slices.Index(coreOrder, concurrency))
-	assert.Equal(t, "$$(PAR_TIMEOUT)", core[escaped])
-	assert.NotContains(t, core, allowlist)
-	assert.NotContains(t, core, logFile)
-	assert.NotContains(t, core, shadowed)
-}
+			require.NotNil(t, template)
+			assert.Equal(t, tc.config, configData)
 
-func TestRender_PrivateActionRunnerConfigMapChecksum(t *testing.T) {
-	dda, err := LoadDDA("testdata/minimal-dda.yaml")
-	require.NoError(t, err)
-	par := &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}
-	dda.Spec.Features = &v2alpha1.DatadogFeatures{PrivateActionRunner: par}
-
-	renderChecksum := func() string {
-		t.Helper()
-		objects, _, err := Render(Options{DDA: dda.DeepCopy()})
-		require.NoError(t, err)
-		for _, object := range objects {
-			if ds, ok := object.(*appsv1.DaemonSet); ok {
-				checksum := ds.Spec.Template.Annotations[constants.ConfigMapsChecksumAnnotationKey]
-				require.NotEmpty(t, checksum)
-				return checksum
+			mounts := map[apicommon.AgentContainerName]corev1.VolumeMount{}
+			for _, container := range template.Spec.Containers {
+				name := apicommon.AgentContainerName(container.Name)
+				for _, mount := range container.VolumeMounts {
+					if mount.MountPath == par.PrivateActionRunnerConfigPath {
+						mounts[name] = mount
+					}
+				}
+				if name == apicommon.CoreAgentContainerName {
+					assert.Contains(t, container.Command, "-E="+par.PrivateActionRunnerConfigPath)
+					assert.Equal(t, []string{"--cfgpath=/etc/datadog-agent"}, container.Args)
+					for _, env := range container.Env {
+						assert.NotEqual(t, par.DDPAREnabled, env.Name)
+						assert.NotEqual(t, par.DDPARTaskConcurrency, env.Name)
+					}
+				}
 			}
-		}
-		t.Fatal("node Agent DaemonSet was not rendered")
-		return ""
+			require.Contains(t, mounts, apicommon.CoreAgentContainerName)
+			assert.Equal(t, mounts[apicommon.CoreAgentContainerName], mounts[apicommon.PrivateActionRunnerContainerName])
+			assert.True(t, mounts[apicommon.CoreAgentContainerName].ReadOnly)
+		})
 	}
-
-	before := renderChecksum()
-	par.ActionsAllowlist = new([]string{"com.example.test"})
-	assert.NotEqual(t, before, renderChecksum())
 }

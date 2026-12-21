@@ -6,7 +6,6 @@
 package privateactionrunner
 
 import (
-	"strconv"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -14,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -24,7 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
-	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -85,64 +82,6 @@ func Test_privateActionRunnerFeature_Configure(t *testing.T) {
 	}
 }
 
-func Test_privateActionRunnerFeature_MirrorNodePARSetting(t *testing.T) {
-	tests := []struct {
-		name           string
-		annotation     string
-		configData     string
-		featureEnabled *bool
-		split          bool
-		want           string
-	}{
-		{name: "default config", annotation: "true", want: "true"},
-		{name: "enabled in custom config", annotation: "true", configData: "private_action_runner: {enabled: true}", want: "true"},
-		{name: "disabled in custom config", annotation: "true", configData: "private_action_runner: {enabled: false}", want: "false"},
-		{name: "quoted enablement", annotation: "true", configData: `private_action_runner: {enabled: "true"}`, want: "true"},
-		{name: "enablement omitted from custom config", annotation: "true", configData: "private_action_runner: {self_enroll: true}"},
-		{name: "split mode defaults to enabled", annotation: "true", split: true, configData: "private_action_runner: {self_enroll: true}", want: "true"},
-		{name: "split mode honors explicit disablement", annotation: "true", split: true, configData: "private_action_runner: {enabled: false}", want: "false"},
-		{name: "feature disabled", annotation: "false", configData: "private_action_runner: {enabled: true}"},
-		{name: "spec enables node PAR", featureEnabled: new(true), want: "true"},
-		{name: "spec disables node PAR", featureEnabled: new(false), want: "false"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			annotations := map[string]string{
-				featureutils.EnablePrivateActionRunnerAnnotation:      tt.annotation,
-				featureutils.EnablePrivateActionRunnerSplitAnnotation: strconv.FormatBool(tt.split),
-			}
-			if tt.configData != "" {
-				annotations[featureutils.PrivateActionRunnerConfigDataAnnotation] = tt.configData
-			}
-			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "test-dda", Annotations: annotations}}
-			if tt.featureEnabled != nil {
-				dda.Spec.Features = &v2alpha1.DatadogFeatures{
-					PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{
-						NodeAgent: &v2alpha1.PrivateActionRunnerComponentConfig{Enabled: tt.featureEnabled},
-					},
-				}
-			}
-			f := buildPrivateActionRunnerFeature(nil)
-			f.Configure(dda, &dda.Spec, nil)
-
-			managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
-			require.NoError(t, f.ManageNodeAgent(managers))
-			var env []*corev1.EnvVar
-			for _, candidate := range managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName] {
-				if candidate.Name == DDPAREnabled {
-					env = append(env, candidate)
-				}
-			}
-			if tt.want == "" {
-				assert.Empty(t, env)
-			} else {
-				assert.Equal(t, []*corev1.EnvVar{{Name: DDPAREnabled, Value: tt.want}}, env)
-			}
-		})
-	}
-}
-
 func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 	f := buildPrivateActionRunnerFeature(nil)
 	dda := &v2alpha1.DatadogAgent{
@@ -153,7 +92,7 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 				"agent.datadoghq.com/private-action-runner-enabled":       "true",
 				"agent.datadoghq.com/private-action-runner-split-enabled": "false",
 				"agent.datadoghq.com/private-action-runner-configdata": `private_action_runner:
-    enabled: true
+	enabled: true
     private_key: some-key
     urn: urn:dd:apps:on-prem-runner:us1:1:runner-abc
     actions_allowlist:
@@ -215,9 +154,7 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 	capabilities := managers.SecurityContextMgr.CapabilitiesByC[apicommon.PrivateActionRunnerContainerName]
 	assert.Contains(t, capabilities, corev1.Capability("NET_RAW"))
 
-	coreMount := managers.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
-	require.Len(t, coreMount, 1)
-	assert.Equal(t, corePrivateActionRunnerFileName, coreMount[0].SubPath)
+	assert.Empty(t, managers.AnnotationMgr.Annotations)
 }
 
 func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
@@ -286,227 +223,13 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 	}
 	assert.True(t, runMountFound)
 
-	coreMounts := managers.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
-	require.Len(t, coreMounts, 1)
-	assert.Equal(t, corePrivateActionRunnerFileName, coreMounts[0].SubPath)
 	coreEnvs := managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
-	assert.ElementsMatch(t, []*corev1.EnvVar{
-		{Name: DDPAREnabled, Value: "true"},
-		{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"},
-	}, coreEnvs)
+	assert.Equal(t, []*corev1.EnvVar{{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"}}, coreEnvs)
 
 	envs := managers.EnvVarMgr.EnvVarsByC[apicommon.PrivateActionRunnerContainerName]
 	assert.Contains(t, envs, &corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"})
 	assert.Contains(t, envs, &corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_EXTRA_CONFIG_PATH", Value: PrivateActionRunnerConfigPath})
 	assert.Contains(t, envs, &corev1.EnvVar{Name: "DD_PM_SOCKET_PATH", Value: privateActionRunnerSocketPath})
-}
-
-func TestManageNodeAgentMirrorsPARSettings(t *testing.T) {
-	for _, split := range []string{"true", "false"} {
-		t.Run("split="+split, func(t *testing.T) {
-			const taskConcurrency = "DD_PRIVATE_ACTION_RUNNER_TASK_CONCURRENCY"
-			implicitRef := corev1.ResourceFieldSelector{Resource: "limits.cpu", Divisor: resource.MustParse("1m")}
-			explicitRef := corev1.ResourceFieldSelector{ContainerName: "renamed-core", Resource: "requests.cpu"}
-			const configData = `private_action_runner:
-  enabled: false
-  enabled: true
-  actions_allowlist: []
-  Private_Key: runner-only
-  credentials: {values: {token: {value: runner-only}}}
-  credentials.values: {example: {value: runner-only}}
-  identity_file_path: runner-only
-  identity_secret_name: runner-only
-  opms_extra_headers: {Authorization: runner-only}
-  urn: runner-only
-  split_enabled: true
-  task_concurrency: 7
-  skip_connection_creation: true
-PRIVATE_ACTION_RUNNER.OPMS_EXTRA_HEADERS.Authorization: runner-only
-private_action_runner.par_dd_url: https://runner-only.example
-private_action_runner.task_timeout_seconds: 30
-api_key: runner-only
-`
-			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{
-				Name: "datadog", Namespace: "default",
-				Annotations: map[string]string{
-					featureutils.EnablePrivateActionRunnerAnnotation:      "true",
-					featureutils.EnablePrivateActionRunnerSplitAnnotation: split,
-					featureutils.PrivateActionRunnerConfigDataAnnotation:  configData,
-				},
-			}}
-			nodeOverride := &v2alpha1.DatadogAgentComponentOverride{
-				Image: &v2alpha1.AgentImageConfig{Tag: "7.84.0"},
-				Env:   []corev1.EnvVar{{Name: DDPARTaskTimeoutSeconds, Value: "60"}},
-				Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
-					apicommon.CoreAgentContainerName: {
-						Args: []string{"--cfgpath=/etc/datadog-agent"},
-						Name: new("renamed-core"),
-					},
-					apicommon.PrivateActionRunnerContainerName: {
-						Name: new("renamed-runner"),
-						Env: []corev1.EnvVar{
-							{Name: taskConcurrency, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: implicitRef.DeepCopy()}},
-							{Name: DDPARHTTPTimeoutSeconds, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: explicitRef.DeepCopy()}},
-							{Name: DDPARTaskTimeoutSeconds, Value: "45"},
-							{Name: "DD_PRIVATE_ACTION_RUNNER_SKIP_CONNECTION_CREATION", Value: "true"},
-							{Name: "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES", Value: "runner-only"},
-							{Name: DDPARHTTPAllowlist, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "allowlist"}}},
-						},
-					},
-				},
-			}
-			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-				v2alpha1.NodeAgentComponentName: nodeOverride,
-			}
-			f := buildPrivateActionRunnerFeature(nil).(*privateActionRunnerFeature)
-			f.Configure(dda, &dda.Spec, nil)
-
-			scheme := runtime.NewScheme()
-			require.NoError(t, corev1.AddToScheme(scheme))
-			require.NoError(t, v2alpha1.AddToScheme(scheme))
-			resources := feature.NewResourceManagers(store.NewStore(dda, &store.StoreOptions{Scheme: scheme}))
-			require.NoError(t, f.ManageDependencies(resources))
-			cm, found := resources.Store().Get(kubernetes.ConfigMapKind, dda.Namespace, f.getConfigMapName())
-			require.True(t, found)
-			data := cm.(*corev1.ConfigMap).Data
-			assert.Equal(t, configData, data[privateActionRunnerFileName])
-			assert.YAMLEq(t, "private_action_runner: {enabled: true, actions_allowlist: [], skip_connection_creation: true, task_concurrency: 7, task_timeout_seconds: 30}", data[corePrivateActionRunnerFileName])
-
-			template := &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{
-				{Name: string(apicommon.CoreAgentContainerName), Command: []string{"agent", "run"}},
-				{Name: string(apicommon.PrivateActionRunnerContainerName)},
-			}}}
-			template.Annotations = map[string]string{}
-			managers := feature.NewPodTemplateManagers(template)
-			require.NoError(t, f.ManageNodeAgent(managers))
-			assert.Contains(t, template.Spec.Containers[0].Env, corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: "45"})
-			for _, env := range nodeOverride.Env {
-				managers.EnvVar().AddEnvVar(&env)
-			}
-			for i := range template.Spec.Containers {
-				container := &template.Spec.Containers[i]
-				name := apicommon.AgentContainerName(container.Name)
-				override := nodeOverride.Containers[name]
-				for _, env := range override.Env {
-					managers.EnvVar().AddEnvVarToContainer(name, &env)
-				}
-				container.Args = override.Args
-				container.Name = *override.Name
-			}
-			core, runner := template.Spec.Containers[0], template.Spec.Containers[1]
-			assert.Equal(t, []string{"--cfgpath=/etc/datadog-agent"}, core.Args)
-			assert.Equal(t, []string{"agent", "run", "-E=" + corePrivateActionRunnerConfigPath}, core.Command)
-			assert.Contains(t, core.Env, corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: "60"})
-			assert.Contains(t, core.Env, corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SKIP_CONNECTION_CREATION", Value: "true"})
-			for _, env := range core.Env {
-				assert.NotContains(t, []string{DDPARHTTPAllowlist, "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES"}, env.Name)
-			}
-			assert.Contains(t, runner.Env, corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_CREDENTIALS_VALUES", Value: "runner-only"})
-			assert.Contains(t, runner.Env, corev1.EnvVar{Name: taskConcurrency, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &implicitRef}})
-			mirroredRef := implicitRef
-			mirroredRef.ContainerName = runner.Name
-			assert.Contains(t, core.Env, corev1.EnvVar{Name: taskConcurrency, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &mirroredRef}})
-			assert.Contains(t, core.Env, corev1.EnvVar{Name: DDPARHTTPTimeoutSeconds, ValueFrom: &corev1.EnvVarSource{ResourceFieldRef: &explicitRef}})
-		})
-	}
-}
-
-func TestManageNodeAgentMirrorsPAREnvReferences(t *testing.T) {
-	const sharedName = "PAR_TIMEOUT"
-	sharedLiteral := corev1.EnvVar{Name: sharedName, Value: "45"}
-	tests := []struct {
-		name             string
-		value            string
-		sharedEnv        []corev1.EnvVar
-		coreOverrides    []corev1.EnvVar
-		runnerOverrides  []corev1.EnvVar
-		defaultRunnerEnv []corev1.EnvVar
-		want             *string
-	}{
-		{
-			name:      "resolves a shared literal",
-			value:     "$(PAR_TIMEOUT)",
-			sharedEnv: []corev1.EnvVar{sharedLiteral},
-			want:      new("45"),
-		},
-		{
-			name:  "preserves an escaped reference",
-			value: "$$(PAR_TIMEOUT)",
-			want:  new("$$(PAR_TIMEOUT)"),
-		},
-		{
-			name:  "skips a missing shared variable",
-			value: "$(PAR_TIMEOUT)",
-		},
-		{
-			name:      "skips a reference embedded in a string",
-			value:     "prefix-$(PAR_TIMEOUT)",
-			sharedEnv: []corev1.EnvVar{sharedLiteral},
-		},
-		{
-			name:  "skips a secret-backed shared variable",
-			value: "$(PAR_TIMEOUT)",
-			sharedEnv: []corev1.EnvVar{{
-				Name:      sharedName,
-				ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "timeout"}},
-			}},
-		},
-		{
-			name:            "skips a shared variable shadowed by the runner",
-			value:           "$(PAR_TIMEOUT)",
-			sharedEnv:       []corev1.EnvVar{sharedLiteral},
-			runnerOverrides: []corev1.EnvVar{{Name: sharedName, Value: "60"}},
-		},
-		{
-			name:          "leaves an explicit Core override in control",
-			value:         "$(PAR_TIMEOUT)",
-			sharedEnv:     []corev1.EnvVar{sharedLiteral},
-			coreOverrides: []corev1.EnvVar{{Name: DDPARTaskTimeoutSeconds, Value: "60"}},
-		},
-		{
-			name:             "skips a reference overriding a default runner entry",
-			value:            "$(PAR_TIMEOUT)",
-			sharedEnv:        []corev1.EnvVar{sharedLiteral},
-			defaultRunnerEnv: []corev1.EnvVar{{Name: DDPARTaskTimeoutSeconds, Value: "30"}},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "datadog"}}
-			dda.Spec.Features = &v2alpha1.DatadogFeatures{
-				PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)},
-			}
-			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-				v2alpha1.NodeAgentComponentName: {
-					Env: tt.sharedEnv,
-					Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
-						apicommon.CoreAgentContainerName: {Env: tt.coreOverrides},
-						apicommon.PrivateActionRunnerContainerName: {Env: append(tt.runnerOverrides,
-							corev1.EnvVar{Name: DDPARTaskTimeoutSeconds, Value: tt.value})},
-					},
-				},
-			}
-			template := &corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
-				Spec: corev1.PodSpec{Containers: []corev1.Container{
-					{Name: string(apicommon.CoreAgentContainerName)},
-					{Name: string(apicommon.PrivateActionRunnerContainerName), Env: tt.defaultRunnerEnv},
-				}},
-			}
-			f := buildPrivateActionRunnerFeature(nil)
-			f.Configure(dda, &dda.Spec, nil)
-			require.NoError(t, f.ManageNodeAgent(feature.NewPodTemplateManagers(template)))
-
-			var mirrored *string
-			for _, env := range template.Spec.Containers[0].Env {
-				if env.Name == DDPARTaskTimeoutSeconds {
-					mirrored = &env.Value
-				}
-			}
-			assert.Equal(t, tt.want, mirrored)
-		})
-	}
 }
 
 func Test_privateActionRunnerFeature_ManageNodeAgentMonolithicMode(t *testing.T) {

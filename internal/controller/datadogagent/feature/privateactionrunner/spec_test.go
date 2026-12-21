@@ -468,9 +468,9 @@ override:
 		{Name: string(apicommon.PrivateActionRunnerContainerName)},
 	}}})
 	require.NoError(t, f.ManageNodeAgent(managers))
-	assert.Contains(t, managers.PodTemplateSpec().Spec.Containers[0].Command, "-E="+corePrivateActionRunnerConfigPath)
+	assert.Contains(t, managers.PodTemplateSpec().Spec.Containers[0].Command, "-E="+PrivateActionRunnerConfigPath)
 	assert.Contains(t, managers.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName], &corev1.VolumeMount{
-		Name: "datadog-" + privateActionRunnerVolumeNameSuffix, MountPath: corePrivateActionRunnerConfigPath, SubPath: corePrivateActionRunnerFileName, ReadOnly: true,
+		Name: "datadog-" + privateActionRunnerVolumeNameSuffix, MountPath: PrivateActionRunnerConfigPath, SubPath: privateActionRunnerFileName, ReadOnly: true,
 	})
 }
 

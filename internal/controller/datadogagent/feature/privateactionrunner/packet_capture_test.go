@@ -155,11 +155,10 @@ func TestPacketCaptureWithTypedPrivateActionRunner(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, *spec.Features.PrivateActionRunner.ActionsAllowlist, config.ActionsAllowlist)
 			managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{
-				{Name: string(apicommon.CoreAgentContainerName), Args: []string{"agent", "run"}},
-				{Name: string(apicommon.PrivateActionRunnerContainerName)},
+				{Name: string(apicommon.CoreAgentContainerName), Command: []string{"agent", "run"}},
 			}}})
 			require.NoError(t, f.ManageNodeAgent(managers))
-			assert.Contains(t, managers.PodTemplateSpec().Spec.Containers[0].Command, "-E="+corePrivateActionRunnerConfigPath)
+			assert.Contains(t, managers.PodTemplateSpec().Spec.Containers[0].Command, "-E="+PrivateActionRunnerConfigPath)
 			assert.Contains(t, managers.EnvVarMgr.EnvVarsByC[apicommon.PrivateActionRunnerContainerName], &corev1.EnvVar{
 				Name: "DD_PACKET_CAPTURE_SOCKET", Value: packetCaptureSocketPath,
 			})
