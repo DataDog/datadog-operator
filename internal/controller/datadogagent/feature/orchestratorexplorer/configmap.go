@@ -76,5 +76,7 @@ instances:
     collectors:
       - deployments
       - replicasets
-`, namespace)
+    crd_collectors:
+      - %s
+`, namespace, currentDatadogPodAutoscalerResource)
 }

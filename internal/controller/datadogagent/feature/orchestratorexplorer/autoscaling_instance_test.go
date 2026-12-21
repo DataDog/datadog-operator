@@ -80,12 +80,25 @@ instances:
     collectors:
       - deployments
       - replicasets
+    crd_collectors:
+      - datadoghq.com/v1alpha2/datadogpodautoscalers
 `, data[autoscalingConfFileName])
 		assert.Contains(t, data[orchestratorExplorerConfFileName], "cluster_check: true")
 
 		require.True(t, hasRole, "missing Role %s", autoscalingRoleName)
 		role, _ := sc.Get(kubernetes.RolesKind, autoscalingTestNamespace, autoscalingRoleName)
-		assert.ElementsMatch(t, getAutoscalingInstanceRBACPolicyRules(), role.(*rbacv1.Role).Rules)
+		assert.ElementsMatch(t, []rbacv1.PolicyRule{
+			{
+				APIGroups: []string{"apps"},
+				Resources: []string{"deployments", "replicasets"},
+				Verbs:     []string{"get", "list", "watch"},
+			},
+			{
+				APIGroups: []string{"datadoghq.com"},
+				Resources: []string{"datadogpodautoscalers"},
+				Verbs:     []string{"get", "list", "watch"},
+			},
+		}, role.(*rbacv1.Role).Rules)
 
 		binding, found := sc.Get(kubernetes.RoleBindingKind, autoscalingTestNamespace, autoscalingRoleName)
 		require.True(t, found, "missing RoleBinding %s", autoscalingRoleName)
