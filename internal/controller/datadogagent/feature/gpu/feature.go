@@ -49,6 +49,7 @@ type gpuFeature struct {
 	podResourcesSocketPath  string
 	isPrivilegedModeEnabled bool
 	patchCgroupPermissions  bool
+	driverEventsEnabled     bool
 	// vendor is the vendor of the GPU nodes: nvidia when unset or unknown, and on Autopilot.
 	vendor v2alpha1.GPUVendor
 	// vendorCheckEnabled is true for a non-NVIDIA vendor whose check the node Agent supports.
@@ -132,6 +133,7 @@ func (f *gpuFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 	gpu := ddaSpec.Features.GPU
 	f.vendor = nodeVendor(dda, gpu)
 	f.vendorCheckEnabled = f.vendor != v2alpha1.GPUVendorNVIDIA && f.vendorSupportedByAgent(dda, ddaSpec)
+	f.driverEventsEnabled = f.driverEventsSupported(dda, gpu)
 
 	// Only NVIDIA defines a standard RuntimeClass; other vendors default to none.
 	switch {
@@ -149,6 +151,24 @@ func (f *gpuFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgent
 	f.podResourcesSocketPath = ddaSpec.Global.Kubelet.PodResourcesSocketPath
 
 	return reqComp
+}
+
+// driverEventsSupported reports whether GPU driver events can be enabled. They are read by System Probe,
+// so they need privilegedMode. GKE Autopilot's WorkloadAllowlist allows neither the SYSLOG
+// capability nor the /dev/kmsg hostPath.
+func (f *gpuFeature) driverEventsSupported(dda metav1.Object, gpu *v2alpha1.GPUFeatureConfig) bool {
+	if gpu.DriverEvents == nil || !apiutils.BoolValue(gpu.DriverEvents.Enabled) {
+		return false
+	}
+	switch {
+	case !f.isPrivilegedModeEnabled:
+		f.logger.Info("Warning: features.gpu.driverEvents.enabled requires features.gpu.privilegedMode, as the events are read by System Probe; not enabling GPU driver events")
+	case experimental.IsAutopilotEnabled(dda):
+		f.logger.Info("Warning: features.gpu.driverEvents.enabled is not supported on GKE Autopilot; not enabling GPU driver events")
+	default:
+		return true
+	}
+	return false
 }
 
 // nodeVendor returns the vendor of the GPU nodes. Autopilot has only NVIDIA GPUs, and an unset or
@@ -322,6 +342,27 @@ func (f *gpuFeature) configureCgroupPermissions(managers feature.PodTemplateMana
 	return nil
 }
 
+// configureDriverEvents lets system-probe read GPU driver events (XIDs, NVLink faults) from the kernel log.
+func (f *gpuFeature) configureDriverEvents(managers feature.PodTemplateManagers) {
+	// Set on both containers: system-probe reads the events, and the core agent polls them from system-probe.
+	driverEventsEnvVar := &corev1.EnvVar{
+		Name:  DDEnableDriverEventsEnvVar,
+		Value: "true",
+	}
+	managers.EnvVar().AddEnvVarToContainer(apicommon.SystemProbeContainerName, driverEventsEnvVar)
+	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, driverEventsEnvVar)
+
+	// system-probe opens /dev/kmsg directly, so mount the host's kernel log device at the same path.
+	kmsgVol, kmsgMount := volume.GetVolumes(kmsgVolumeName, kmsgPath, kmsgPath, true)
+	kmsgVol.HostPath.Type = ptr.To(corev1.HostPathCharDev)
+	managers.Volume().AddVolume(&kmsgVol)
+	managers.VolumeMount().AddVolumeMountToContainer(&kmsgMount, apicommon.SystemProbeContainerName)
+
+	// With kernel.dmesg_restrict=1, reading the kernel log needs CAP_SYSLOG. Kernels up to 6.8
+	// also accepted CAP_SYS_ADMIN as a deprecated fallback, but newer kernels (6.11 onward) don't.
+	managers.SecurityContext().AddCapabilitiesToContainer([]corev1.Capability{"SYSLOG"}, apicommon.SystemProbeContainerName)
+}
+
 // ManageNodeAgent allows a feature to configure the Node Agent's corev1.PodTemplateSpec
 // It should do nothing if the feature doesn't need to configure it.
 func (f *gpuFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
@@ -359,6 +400,10 @@ func (f *gpuFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error
 		if err := f.configureCgroupPermissions(managers); err != nil {
 			return err
 		}
+	}
+
+	if f.driverEventsEnabled {
+		f.configureDriverEvents(managers)
 	}
 
 	// The agent check does not need to be manually enabled, the init config container will

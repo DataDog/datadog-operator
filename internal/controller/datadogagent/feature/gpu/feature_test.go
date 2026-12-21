@@ -72,6 +72,15 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 	ddaGPUCgroupPermissionsEnabled := ddaGPUMonitoringEnabled.DeepCopy()
 	ddaGPUCgroupPermissionsEnabled.Spec.Features.GPU.PatchCgroupPermissions = ptr.To(true)
 
+	ddaGPUDriverEventsEnabled := ddaGPUMonitoringEnabled.DeepCopy()
+	ddaGPUDriverEventsEnabled.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(true)}
+
+	ddaGPUDriverEventsDisabled := ddaGPUMonitoringEnabled.DeepCopy()
+	ddaGPUDriverEventsDisabled.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(false)}
+
+	ddaGPUDriverEventsNoPrivilegedMode := ddaGPUCoreCheckOnly.DeepCopy()
+	ddaGPUDriverEventsNoPrivilegedMode.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(true)}
+
 	GPUMonitoringAgentNodeWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers, expectedRuntimeClass string) {
 		mgr := mgrInterface.(*fake.PodTemplateManagers)
 
@@ -408,6 +417,58 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 		assert.Contains(t, systemProbeVolumeMounts, hostRunVolumeMount, "System Probe should have host run volume mount")
 	}
 
+	kmsgVolume := &corev1.Volume{
+		Name: kmsgVolumeName,
+		VolumeSource: corev1.VolumeSource{
+			HostPath: &corev1.HostPathVolumeSource{
+				Path: kmsgPath,
+				Type: ptr.To(corev1.HostPathCharDev),
+			},
+		},
+	}
+	kmsgVolumeMount := &corev1.VolumeMount{
+		Name:      kmsgVolumeName,
+		MountPath: kmsgPath,
+		ReadOnly:  true,
+	}
+	driverEventsEnvVar := &corev1.EnvVar{
+		Name:  DDEnableDriverEventsEnvVar,
+		Value: "true",
+	}
+
+	GPUDriverEventsWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+		mgr := mgrInterface.(*fake.PodTemplateManagers)
+
+		// SYSLOG is added on top of the default system-probe capabilities
+		sysProbeCapabilities := mgr.SecurityContextMgr.CapabilitiesByC[apicommon.SystemProbeContainerName]
+		wantedCapabilities := agent.DefaultCapabilitiesForSystemProbe()
+		wantedCapabilities = append(wantedCapabilities, corev1.Capability("MKNOD"), corev1.Capability("SYSLOG"))
+		assert.ElementsMatch(t, sysProbeCapabilities, wantedCapabilities)
+		assert.NotContains(t, mgr.SecurityContextMgr.CapabilitiesByC[apicommon.CoreAgentContainerName], corev1.Capability("SYSLOG"))
+
+		// the host's /dev/kmsg is mounted read-only in system-probe only
+		assert.Contains(t, mgr.VolumeMgr.Volumes, kmsgVolume)
+		assert.Contains(t, mgr.VolumeMountMgr.VolumeMountsByC[apicommon.SystemProbeContainerName], kmsgVolumeMount)
+		assert.NotContains(t, mgr.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName], kmsgVolumeMount)
+
+		// driver events are enabled in both system-probe and the core agent
+		assert.Contains(t, mgr.EnvVarMgr.EnvVarsByC[apicommon.SystemProbeContainerName], driverEventsEnvVar)
+		assert.Contains(t, mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName], driverEventsEnvVar)
+	}
+
+	GPUNoDriverEventsWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+		mgr := mgrInterface.(*fake.PodTemplateManagers)
+
+		assert.NotContains(t, mgr.SecurityContextMgr.CapabilitiesByC[apicommon.SystemProbeContainerName], corev1.Capability("SYSLOG"))
+		assert.NotContains(t, mgr.VolumeMgr.Volumes, kmsgVolume)
+		assert.NotContains(t, mgr.VolumeMountMgr.VolumeMountsByC[apicommon.SystemProbeContainerName], kmsgVolumeMount)
+		for _, c := range []apicommon.AgentContainerName{apicommon.SystemProbeContainerName, apicommon.CoreAgentContainerName} {
+			for _, envVar := range mgr.EnvVarMgr.EnvVarsByC[c] {
+				assert.NotEqual(t, DDEnableDriverEventsEnvVar, envVar.Name, "container %s", c)
+			}
+		}
+	}
+
 	tests := test.FeatureTestSuite{
 		{
 			Name:          "gpu monitoring not enabled",
@@ -458,6 +519,30 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 			WantConfigure: true,
 			Agent: test.NewDefaultComponentTest().WithWantFunc(func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 				GPUMonitoringWithCgroupPermissionsWantFunc(t, mgrInterface, defaultGPURuntimeClass)
+			}),
+		},
+		{
+			Name:          "gpu driver events enabled",
+			DDA:           ddaGPUDriverEventsEnabled,
+			WantConfigure: true,
+			Agent:         test.NewDefaultComponentTest().WithWantFunc(GPUDriverEventsWantFunc),
+		},
+		{
+			Name:          "gpu driver events explicitly disabled",
+			DDA:           ddaGPUDriverEventsDisabled,
+			WantConfigure: true,
+			Agent: test.NewDefaultComponentTest().WithWantFunc(func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+				GPUMonitoringAgentNodeWantFunc(t, mgrInterface, defaultGPURuntimeClass)
+				GPUNoDriverEventsWantFunc(t, mgrInterface)
+			}),
+		},
+		{
+			Name:          "gpu driver events without privileged mode are ignored",
+			DDA:           ddaGPUDriverEventsNoPrivilegedMode,
+			WantConfigure: true,
+			Agent: test.NewDefaultComponentTest().WithWantFunc(func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+				GPUCoreCheckOnlyWantFunc(t, mgrInterface, defaultGPURuntimeClass)
+				GPUNoDriverEventsWantFunc(t, mgrInterface)
 			}),
 		},
 	}
@@ -1115,6 +1200,46 @@ func Test_GPUMonitoringFeature_AMDPrivilegedSkipsNVIDIASystemProbe(t *testing.T)
 			for _, c := range []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.SystemProbeContainerName} {
 				assert.Equal(t, wantNVIDIA, slices.Contains(mgr.SecurityContextMgr.CapabilitiesByC[c], corev1.Capability("MKNOD")), "MKNOD on %s", c)
 			}
+		})
+	}
+}
+
+// Test_GPUMonitoringFeature_DriverEventsSupport checks that driver events are only enabled with
+// privileged mode, for any vendor, and never on GKE Autopilot.
+func Test_GPUMonitoringFeature_DriverEventsSupport(t *testing.T) {
+	tests := []struct {
+		name       string
+		vendor     v2alpha1.GPUVendor
+		privileged bool
+		autopilot  bool
+		want       bool
+	}{
+		{name: "nvidia privileged", vendor: v2alpha1.GPUVendorNVIDIA, privileged: true, want: true},
+		{name: "nvidia not privileged", vendor: v2alpha1.GPUVendorNVIDIA},
+		{name: "amd privileged", vendor: v2alpha1.GPUVendorAMD, privileged: true, want: true},
+		{name: "nvidia privileged on GKE Autopilot", vendor: v2alpha1.GPUVendorNVIDIA, privileged: true, autopilot: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := newAMDTestDDA()
+			dda.Spec.Features.GPU.Vendor = ptr.To(tt.vendor)
+			dda.Spec.Features.GPU.PrivilegedMode = ptr.To(tt.privileged)
+			dda.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(true)}
+			if tt.autopilot {
+				dda.Annotations = map[string]string{kubernetes.ProviderAnnotationKey: kubernetes.GKEAutopilotProvider}
+			}
+			f := buildFeature(&feature.Options{Logger: logr.Discard()})
+			f.Configure(dda, &dda.Spec, nil)
+
+			mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
+			require.NoError(t, f.ManageNodeAgent(mgr))
+
+			hasMount := slices.ContainsFunc(mgr.VolumeMountMgr.VolumeMountsByC[apicommon.SystemProbeContainerName], func(m *corev1.VolumeMount) bool { return m.Name == kmsgVolumeName })
+			hasEnv := slices.ContainsFunc(mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName], func(e *corev1.EnvVar) bool { return e.Name == DDEnableDriverEventsEnvVar })
+			hasSyslog := slices.Contains(mgr.SecurityContextMgr.CapabilitiesByC[apicommon.SystemProbeContainerName], corev1.Capability("SYSLOG"))
+			assert.Equal(t, tt.want, hasMount, "kmsg mount")
+			assert.Equal(t, tt.want, hasEnv, "driver events env var")
+			assert.Equal(t, tt.want, hasSyslog, "SYSLOG capability")
 		})
 	}
 }
