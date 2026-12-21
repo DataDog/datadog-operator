@@ -235,7 +235,7 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 	}
 
 	if r.options.RolloutOnConfigMapChangeEnabled {
-		if err := r.annotateConfigMapsChecksum(ctx, ddai.Namespace, &daemonset.Spec.Template); err != nil {
+		if err := r.annotateConfigMapsChecksum(ctx, ddai.Namespace, &daemonset.Spec.Template, common.GetInstallInfoConfigMapName(ddai)); err != nil {
 			return result, err
 		}
 	}

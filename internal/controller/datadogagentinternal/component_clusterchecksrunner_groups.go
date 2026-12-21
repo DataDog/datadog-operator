@@ -20,6 +20,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	componentagent "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -121,7 +122,7 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 	}
 
 	if r.options.RolloutOnConfigMapChangeEnabled {
-		if err := r.annotateConfigMapsChecksum(ctx, deployment.Namespace, &deployment.Spec.Template); err != nil {
+		if err := r.annotateConfigMapsChecksum(ctx, deployment.Namespace, &deployment.Spec.Template, common.GetInstallInfoConfigMapName(ddai)); err != nil {
 			return reconcile.Result{}, err
 		}
 	}

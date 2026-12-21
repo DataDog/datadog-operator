@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"hash/fnv"
+	"slices"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -17,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -34,8 +34,8 @@ type configMapContent struct {
 //
 // Missing ConfigMaps are skipped rather than erroring, since a dangling
 // reference already surfaces elsewhere as a pod mount failure.
-func (r *Reconciler) annotateConfigMapsChecksum(ctx context.Context, namespace string, podTmpl *corev1.PodTemplateSpec) error {
-	names := referencedConfigMapNames(podTmpl)
+func (r *Reconciler) annotateConfigMapsChecksum(ctx context.Context, namespace string, podTmpl *corev1.PodTemplateSpec, excludeConfigMaps ...string) error {
+	names := referencedConfigMapNames(podTmpl, excludeConfigMaps...)
 	if len(names) == 0 {
 		return nil
 	}
@@ -99,16 +99,17 @@ func writeSortedMap[V ~string | ~[]byte](h hash.Hash, m map[string]V) {
 	}
 }
 
-func referencedConfigMapNames(podTmpl *corev1.PodTemplateSpec) []string {
+func referencedConfigMapNames(podTmpl *corev1.PodTemplateSpec, excludeConfigMaps ...string) []string {
 	seen := map[string]struct{}{}
 	var names []string
 	for _, vol := range podTmpl.Spec.Volumes {
 		if vol.ConfigMap == nil {
 			continue
 		}
-		// Exclude install_info so operator version bumps (installer_version)
+		// Callers exclude install_info by ConfigMap name so operator version
+		// bumps (installer_version) and DD_TOOL_VERSION changes (tool_version)
 		// don't roll out Agent/DCA/CCR pods when the Agent version hasn't changed.
-		if vol.Name == common.InstallInfoVolumeName {
+		if slices.Contains(excludeConfigMaps, vol.ConfigMap.Name) {
 			continue
 		}
 		if _, ok := seen[vol.ConfigMap.Name]; ok {
