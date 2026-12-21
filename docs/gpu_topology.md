@@ -6,8 +6,8 @@ The Cluster Agent `gpu_topology` check sends the `gpu.scheduling.topology.*` met
 metadata:
   annotations:
     agent.datadoghq.com/kueue-enabled: "true"         # and/or agent.datadoghq.com/kai-scheduler-enabled: "true"
-    agent.datadoghq.com/gpu-topology-enabled: "true"
-    agent.datadoghq.com/gpu-topology-config: >-
+    experimental.agent.datadoghq.com/gpu-topology-enabled: "true"
+    experimental.agent.datadoghq.com/gpu-topology-config: >-
       {"assumedTolerations":[{"key":"dedicated","operator":"Equal","value":"gpu","effect":"NoSchedule"}],"kai":{"nodePoolLabel":"kai.scheduler/node-pool"},"maxDomainsPerLevel":500}
 ```
 

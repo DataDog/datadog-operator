@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
@@ -24,8 +25,8 @@ import (
 // data. The Kueue and KAI Scheduler features both read these annotations, so that one annotation turns it
 // on for whichever scheduler is enabled.
 const (
-	EnableGPUTopologyAnnotation = "agent.datadoghq.com/gpu-topology-enabled"
-	GPUTopologyConfigAnnotation = "agent.datadoghq.com/gpu-topology-config"
+	EnableGPUTopologyAnnotation = experimental.ExperimentalAnnotationPrefix + "/gpu-topology-enabled"
+	GPUTopologyConfigAnnotation = experimental.ExperimentalAnnotationPrefix + "/gpu-topology-config"
 
 	// GPUTopologyMinVersion is the first Cluster Agent version with the gpu_topology check.
 	// Add "-0" so that prerelease versions are considered sufficient.

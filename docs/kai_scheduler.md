@@ -20,4 +20,4 @@ This requires Cluster Agent 7.87.0 or newer; with an older or unparsable version
 
 ## GPU topology
 
-Set the `agent.datadoghq.com/gpu-topology-enabled` annotation to `"true"` to send the `gpu.scheduling.topology.*` metrics of the KAI Scheduler node pools from the Cluster Agent. See [GPU topology](gpu_topology.md).
+Set the `experimental.agent.datadoghq.com/gpu-topology-enabled` annotation to `"true"` to send the `gpu.scheduling.topology.*` metrics of the KAI Scheduler node pools from the Cluster Agent. See [GPU topology](gpu_topology.md).
