@@ -8,7 +8,12 @@ package upgrade
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,11 +23,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -34,6 +42,8 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	plugincommon "github.com/DataDog/datadog-operator/pkg/plugin/common"
 )
+
+const podTemplateGenerationLabel = "pod-template-generation"
 
 func TestGetDDAIs(t *testing.T) {
 	scheme := runtime.NewScheme()
@@ -219,7 +229,8 @@ func testOptions(t *testing.T, objects ...client.Object) *Options {
 	require.NoError(t, appsv1.AddToScheme(scheme))
 	require.NoError(t, v1alpha1.AddToScheme(scheme))
 	require.NoError(t, v2alpha1.AddToScheme(scheme))
-	return &Options{
+
+	o := &Options{
 		IOStreams: genericclioptions.IOStreams{Out: &bytes.Buffer{}},
 		Options: plugincommon.Options{
 			Client: fake.NewClientBuilder().
@@ -234,6 +245,86 @@ func testOptions(t *testing.T, objects ...client.Object) *Options {
 		skipNotReadyNodes:  true,
 		maxSkippedPct:      10,
 	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var list client.ObjectList
+		var opts []client.ListOption
+		switch {
+		case r.URL.Path == "/api/v1/nodes":
+			list = &corev1.NodeList{}
+		case strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/") && strings.HasSuffix(r.URL.Path, "/pods"):
+			ns := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/"), "/pods")
+			list = &corev1.PodList{}
+			opts = append(opts, client.InNamespace(ns))
+			if rawSel := r.URL.Query().Get("labelSelector"); rawSel != "" {
+				sel, err := labels.Parse(rawSel)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				opts = append(opts, client.MatchingLabelsSelector{Selector: sel})
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if err := o.Client.List(r.Context(), list, opts...); err != nil {
+			var statusErr apierrors.APIStatus
+			if errors.As(err, &statusErr) {
+				s := statusErr.Status()
+				w.WriteHeader(int(s.Code))
+				_ = json.NewEncoder(w).Encode(&s)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(list)
+	}))
+	t.Cleanup(srv.Close)
+
+	clientset, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	require.NoError(t, err)
+	o.Clientset = clientset
+	return o
+}
+
+func testPodSummaries(pods []corev1.Pod) []podSummary {
+	summaries := make([]podSummary, 0, len(pods))
+	for i := range pods {
+		pod := &pods[i]
+		var uid types.UID
+		if owner := metav1.GetControllerOf(pod); owner != nil {
+			uid = owner.UID
+		}
+		summaries = append(summaries, podSummary{
+			ownerUID:           uid,
+			nodeName:           pod.Spec.NodeName,
+			deleting:           pod.DeletionTimestamp != nil,
+			phase:              pod.Status.Phase,
+			templateGeneration: pod.Labels[podTemplateGenerationLabel],
+			revisionHash:       pod.Labels[appsv1.DefaultDaemonSetUniqueLabelKey],
+		})
+	}
+	return summaries
+}
+
+func testNotReadyNodes(nodes []corev1.Node) map[string]bool {
+	notReady := map[string]bool{}
+	for i := range nodes {
+		ready := false
+		for _, cond := range nodes[i].Status.Conditions {
+			if cond.Type == corev1.NodeReady {
+				ready = cond.Status == corev1.ConditionTrue
+				break
+			}
+		}
+		if !ready {
+			notReady[nodes[i].Name] = true
+		}
+	}
+	return notReady
 }
 
 func TestComputeNotReadyNodeDiscount(t *testing.T) {
@@ -283,20 +374,22 @@ func TestComputeNotReadyNodeDiscount(t *testing.T) {
 
 	// Skipped: agent-agent on node-no-condition, node-not-ready and node-unknown, and profile-agent on
 	// node-unknown.
-	skipped, err := computeNotReadyNodeDiscount(daemonSets, pods, nodes, 1, 100)
+	podSummaries := testPodSummaries(pods)
+	notReadyNodes := testNotReadyNodes(nodes)
+	skipped, err := computeNotReadyNodeDiscount(daemonSets, podSummaries, notReadyNodes, 1, 100)
 	require.NoError(t, err)
 	assert.Equal(t, 4, skipped)
 
 	// Misscheduled nodes reduce the discount of their DaemonSet, never below 0: 3 from agent-agent.
 	daemonSets[1].Status.NumberMisscheduled = 5
-	skipped, err = computeNotReadyNodeDiscount(daemonSets, pods, nodes, 1, 100)
+	skipped, err = computeNotReadyNodeDiscount(daemonSets, podSummaries, notReadyNodes, 1, 100)
 	require.NoError(t, err)
 	assert.Equal(t, 3, skipped)
 	daemonSets[1].Status.NumberMisscheduled = 0
 
-	_, err = computeNotReadyNodeDiscount(daemonSets, pods, nodes, 5, 100)
+	_, err = computeNotReadyNodeDiscount(daemonSets, podSummaries, notReadyNodes, 5, 100)
 	require.ErrorIs(t, err, errNoDiscount, "below minSkipped")
-	_, err = computeNotReadyNodeDiscount(daemonSets, pods, nodes, 1, 3)
+	_, err = computeNotReadyNodeDiscount(daemonSets, podSummaries, notReadyNodes, 1, 3)
 	require.ErrorIs(t, err, errNoDiscount, "above maxSkipped")
 }
 
@@ -350,11 +443,15 @@ func TestIsAgentDoneSkippingNotReadyNodesNoAPICall(t *testing.T) {
 }
 
 func TestIsAgentDoneSkippingNotReadyNodesAPIError(t *testing.T) {
+	var listedPods bool
 	o := testOptions(t, deadNodes(nil)...)
 	o.Client = interceptor.NewClient(o.Client.(client.WithWatch), interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-			if _, ok := list.(*corev1.NodeList); ok {
+			switch list.(type) {
+			case *corev1.NodeList:
 				return apierrors.NewForbidden(schema.GroupResource{Resource: "nodes"}, "", nil)
+			case *corev1.PodList:
+				listedPods = true
 			}
 			return c.List(ctx, list, opts...)
 		},
@@ -362,6 +459,7 @@ func TestIsAgentDoneSkippingNotReadyNodesAPIError(t *testing.T) {
 
 	// 37/40 passes if the 3 dead nodes are skipped, but the node List fails: plain threshold.
 	assert.False(t, o.isAgentDoneSkippingNotReadyNodes(context.Background(), &v2alpha1.DaemonSetStatus{Current: 40, UpToDate: 37}))
+	assert.False(t, listedPods, "pods should not be listed after node list fails")
 	assert.Contains(t, o.Out.(*bytes.Buffer).String(), "unable to count not-Ready nodes, not skipping any")
 }
 
@@ -428,4 +526,171 @@ func TestNewOptionsSkipSettings(t *testing.T) {
 			assert.InDelta(t, tt.wantMaxSkipPct, o.maxSkippedPct, 1e-9)
 		})
 	}
+}
+
+func TestStreamListItems(t *testing.T) {
+	t.Run("empty items with surrounding fields", func(t *testing.T) {
+		raw := `{"kind":"PodList","apiVersion":"v1","metadata":{"resourceVersion":"123"},"items":[],"extra":{"nested":[1,2,3]}}`
+		var count int
+		err := streamListItems(strings.NewReader(raw), func(_ *streamPod) error {
+			count++
+			return nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 0, count)
+	})
+
+	t.Run("null items", func(t *testing.T) {
+		raw := `{"kind":"PodList","apiVersion":"v1","items":null}`
+		var count int
+		err := streamListItems(strings.NewReader(raw), func(_ *streamPod) error {
+			count++
+			return nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 0, count)
+	})
+
+	t.Run("items decoded without bleeding fields across elements", func(t *testing.T) {
+		raw := `{
+			"metadata": {"resourceVersion": "42"},
+			"items": [
+				{
+					"metadata": {
+						"deletionTimestamp": "2026-12-21T00:00:00Z",
+						"labels": {"pod-template-generation": "5", "controller-revision-hash": "hash-5", "ignored": "val"},
+						"ownerReferences": [{"uid": "uid-1", "controller": true}]
+					},
+					"spec": {"nodeName": "node-1", "containers": [{"name": "agent"}]},
+					"status": {"phase": "Running"}
+				},
+				{
+					"metadata": {
+						"labels": {"other": "x"}
+					},
+					"spec": {"nodeName": "node-2"},
+					"status": {"phase": "Pending"}
+				}
+			],
+			"trailing": "ok"
+		}`
+		var got []streamPod
+		err := streamListItems(strings.NewReader(raw), func(p *streamPod) error {
+			got = append(got, *p)
+			return nil
+		})
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+
+		assert.NotNil(t, got[0].Metadata.DeletionTimestamp)
+		assert.Equal(t, "5", got[0].Metadata.Labels.TemplateGeneration)
+		assert.Equal(t, "hash-5", got[0].Metadata.Labels.RevisionHash)
+		assert.Equal(t, types.UID("uid-1"), controllerUID(&got[0]))
+		assert.Equal(t, "node-1", got[0].Spec.NodeName)
+		assert.Equal(t, corev1.PodRunning, got[0].Status.Phase)
+
+		assert.Nil(t, got[1].Metadata.DeletionTimestamp)
+		assert.Empty(t, got[1].Metadata.Labels.TemplateGeneration)
+		assert.Empty(t, got[1].Metadata.Labels.RevisionHash)
+		assert.Empty(t, controllerUID(&got[1]))
+		assert.Equal(t, "node-2", got[1].Spec.NodeName)
+		assert.Equal(t, corev1.PodPending, got[1].Status.Phase)
+	})
+
+	t.Run("missing items field", func(t *testing.T) {
+		err := streamListItems(strings.NewReader(`{"kind":"PodList"}`), func(_ *streamPod) error { return nil })
+		require.ErrorContains(t, err, `missing "items"`)
+	})
+
+	t.Run("invalid top-level token", func(t *testing.T) {
+		err := streamListItems(strings.NewReader(`[]`), func(_ *streamPod) error { return nil })
+		require.ErrorContains(t, err, "expected list object start")
+	})
+
+	t.Run("invalid items token", func(t *testing.T) {
+		err := streamListItems(strings.NewReader(`{"items":{}}`), func(_ *streamPod) error { return nil })
+		require.ErrorContains(t, err, "expected items array start")
+	})
+
+	t.Run("malformed item JSON", func(t *testing.T) {
+		err := streamListItems(strings.NewReader(`{"items":[{bad}]}`), func(_ *streamPod) error { return nil })
+		require.ErrorContains(t, err, "decoding list item")
+	})
+
+	t.Run("visit error stops iteration", func(t *testing.T) {
+		stopErr := errors.New("stop")
+		raw := `{"items":[{"metadata":{"name":"n1"}},{"metadata":{"name":"n2"}}]}`
+		var count int
+		err := streamListItems(strings.NewReader(raw), func(_ *streamNode) error {
+			count++
+			return stopErr
+		})
+		require.ErrorIs(t, err, stopErr)
+		assert.Equal(t, 1, count)
+	})
+}
+
+func TestStreamRequestsAndStatusError(t *testing.T) {
+	var seen []*http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/nodes":
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"ready"},"status":{"conditions":[{"type":"Ready","status":"True"}]}},{"metadata":{"name":"down"},"status":{"conditions":[{"type":"Ready","status":"False"}]}}]}`))
+		case "/api/v1/namespaces/test-namespace/pods":
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"ownerReferences":[{"uid":"ds-1","controller":true}],"labels":{"pod-template-generation":"4","controller-revision-hash":"hash-4"}},"spec":{"nodeName":"down"},"status":{"phase":"Running"}},{"metadata":{"ownerReferences":[{"uid":"ds-1","controller":true}],"deletionTimestamp":"2026-12-21T00:00:00Z"},"spec":{"nodeName":"down"},"status":{"phase":"Failed"}},{"metadata":{"ownerReferences":[{"uid":"ds-1","controller":false}]},"spec":{"nodeName":"down"},"status":{"phase":"Running"}}]}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(&metav1.Status{
+				TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Status"},
+				Status:   metav1.StatusFailure,
+				Message:  "forbidden",
+				Reason:   metav1.StatusReasonForbidden,
+				Code:     http.StatusForbidden,
+			})
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	clientset, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	require.NoError(t, err)
+	o := &Options{
+		Options: plugincommon.Options{
+			Clientset:     clientset,
+			UserNamespace: "test-namespace",
+		},
+		datadogAgentName: "agent",
+	}
+
+	notReady, err := o.getNotReadyNodes(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"down": true}, notReady)
+
+	pods, err := o.getAgentPods(context.Background())
+	require.NoError(t, err)
+	require.Len(t, pods, 1)
+	assert.Equal(t, podSummary{
+		ownerUID:           "ds-1",
+		nodeName:           "down",
+		phase:              corev1.PodRunning,
+		templateGeneration: "4",
+		revisionHash:       "hash-4",
+	}, pods[0])
+
+	require.Len(t, seen, 2)
+	assert.Equal(t, "/api/v1/nodes", seen[0].URL.Path)
+	assert.Equal(t, "0", seen[0].URL.Query().Get("resourceVersion"))
+	assert.Equal(t, "application/json", seen[0].Header.Get("Accept"))
+
+	assert.Equal(t, "/api/v1/namespaces/test-namespace/pods", seen[1].URL.Path)
+	assert.Equal(t, "0", seen[1].URL.Query().Get("resourceVersion"))
+	assert.Equal(t, labels.SelectorFromSet(labels.Set(o.agentLabels())).String(), seen[1].URL.Query().Get("labelSelector"))
+	assert.Equal(t, "application/json", seen[1].Header.Get("Accept"))
+
+	// Non-200 HTTP response surfaces as an API error.
+	o.UserNamespace = "forbidden-ns"
+	_, err = o.getAgentPods(context.Background())
+	require.Error(t, err)
+	assert.True(t, apierrors.IsForbidden(err), "expected Forbidden error, got %v", err)
 }

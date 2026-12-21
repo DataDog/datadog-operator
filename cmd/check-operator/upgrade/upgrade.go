@@ -7,8 +7,10 @@ package upgrade
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"time"
@@ -18,9 +20,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -29,9 +33,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/plugin/common"
 )
-
-// podTemplateGenerationLabel is the DaemonSet template generation that Kubernetes sets on the pods.
-const podTemplateGenerationLabel = "pod-template-generation"
 
 // Options provides information required to manage canary.
 type Options struct {
@@ -334,15 +335,16 @@ func (o *Options) getNotReadyNodeDiscount(ctx context.Context, status *v2alpha1.
 		return 0, 0, 0, err
 	}
 
+	// List nodes first so an RBAC error on nodes fails fast without streaming all Agent pods.
+	notReadyNodes, err := o.getNotReadyNodes(ctx)
+	if err != nil {
+		return 0, 0, 0, err
+	}
 	pods, err := o.getAgentPods(ctx)
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	nodes, err := o.getNodes(ctx)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	skipped, err = computeNotReadyNodeDiscount(daemonSets, pods, nodes, minSkipped, maxSkipped)
+	skipped, err = computeNotReadyNodeDiscount(daemonSets, pods, notReadyNodes, minSkipped, maxSkipped)
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -377,21 +379,182 @@ func (o *Options) getAgentDaemonSets(ctx context.Context) ([]appsv1.DaemonSet, e
 	return dsList.Items, nil
 }
 
-// getAgentPods returns the pods of the Agent DaemonSets of the DatadogAgent.
-func (o *Options) getAgentPods(ctx context.Context) ([]corev1.Pod, error) {
-	pods := &corev1.PodList{}
-	if err := o.Client.List(ctx, pods, client.InNamespace(o.UserNamespace), o.agentLabels(), fromWatchCache()); err != nil {
-		return nil, fmt.Errorf("unable to list Agent pods: %w", err)
-	}
-	return pods.Items, nil
+// streamPod contains only the pod fields needed by computeNotReadyNodeDiscount so large pod lists
+// can be decoded item-by-item without buffering full corev1.Pod structs in memory.
+type streamPod struct {
+	Metadata struct {
+		OwnerReferences []struct {
+			UID        types.UID `json:"uid"`
+			Controller *bool     `json:"controller,omitempty"`
+		} `json:"ownerReferences,omitempty"`
+		DeletionTimestamp *metav1.Time `json:"deletionTimestamp,omitempty"`
+		Labels            struct {
+			TemplateGeneration string `json:"pod-template-generation,omitempty"`
+			RevisionHash       string `json:"controller-revision-hash,omitempty"`
+		} `json:"labels"`
+	} `json:"metadata"`
+	Spec struct {
+		NodeName string `json:"nodeName,omitempty"`
+	} `json:"spec"`
+	Status struct {
+		Phase corev1.PodPhase `json:"phase,omitempty"`
+	} `json:"status"`
 }
 
-func (o *Options) getNodes(ctx context.Context) ([]corev1.Node, error) {
-	nodes := &corev1.NodeList{}
-	if err := o.Client.List(ctx, nodes, fromWatchCache()); err != nil {
+// streamNode contains only the node fields needed by computeNotReadyNodeDiscount.
+type streamNode struct {
+	Metadata struct {
+		Name string `json:"name,omitempty"`
+	} `json:"metadata"`
+	Status struct {
+		Conditions []struct {
+			Type   corev1.NodeConditionType `json:"type"`
+			Status corev1.ConditionStatus   `json:"status"`
+		} `json:"conditions,omitempty"`
+	} `json:"status"`
+}
+
+type podSummary struct {
+	ownerUID           types.UID
+	nodeName           string
+	deleting           bool
+	phase              corev1.PodPhase
+	templateGeneration string
+	revisionHash       string
+}
+
+// getAgentPods streams the pods of the Agent DaemonSets of the DatadogAgent and retains only the
+// compact summaries needed for the not-Ready node discount.
+func (o *Options) getAgentPods(ctx context.Context) ([]podSummary, error) {
+	req := o.Clientset.CoreV1().RESTClient().Get().
+		Namespace(o.UserNamespace).
+		Resource("pods").
+		Param("labelSelector", labels.SelectorFromSet(labels.Set(o.agentLabels())).String()).
+		Param("resourceVersion", watchCacheResourceVersion).
+		SetHeader("Accept", "application/json")
+
+	var pods []podSummary
+	if err := streamList(ctx, req, func(pod *streamPod) error {
+		uid := controllerUID(pod)
+		if uid == "" {
+			return nil
+		}
+		summary := podSummary{
+			ownerUID:           uid,
+			nodeName:           pod.Spec.NodeName,
+			deleting:           pod.Metadata.DeletionTimestamp != nil,
+			phase:              pod.Status.Phase,
+			templateGeneration: pod.Metadata.Labels.TemplateGeneration,
+			revisionHash:       pod.Metadata.Labels.RevisionHash,
+		}
+		if isCountedPod(summary) {
+			pods = append(pods, summary)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("unable to list Agent pods: %w", err)
+	}
+	return pods, nil
+}
+
+// getNotReadyNodes streams cluster nodes and returns the set of node names that are not Ready.
+func (o *Options) getNotReadyNodes(ctx context.Context) (map[string]bool, error) {
+	req := o.Clientset.CoreV1().RESTClient().Get().
+		Resource("nodes").
+		Param("resourceVersion", watchCacheResourceVersion).
+		SetHeader("Accept", "application/json")
+
+	notReadyNodes := map[string]bool{}
+	if err := streamList(ctx, req, func(node *streamNode) error {
+		if !isNodeReady(node) {
+			notReadyNodes[node.Metadata.Name] = true
+		}
+		return nil
+	}); err != nil {
 		return nil, fmt.Errorf("unable to list nodes: %w", err)
 	}
-	return nodes.Items, nil
+	return notReadyNodes, nil
+}
+
+func streamList[T any](ctx context.Context, req *rest.Request, visit func(*T) error) error {
+	body, err := req.Stream(ctx)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+
+	return streamListItems(body, visit)
+}
+
+// streamListItems decodes the "items" array of a Kubernetes JSON list response one element at a
+// time, invoking visit for each item without buffering the full response body.
+func streamListItems[T any](r io.Reader, visit func(*T) error) error {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("reading list start token: %w", err)
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return fmt.Errorf("expected list object start '{', got %v", tok)
+	}
+
+	foundItems := false
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("reading list field name: %w", err)
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return fmt.Errorf("expected string field name, got %v", keyTok)
+		}
+		if key != "items" {
+			var skip json.RawMessage
+			if err = dec.Decode(&skip); err != nil {
+				return fmt.Errorf("skipping list field %q: %w", key, err)
+			}
+			continue
+		}
+		foundItems = true
+		arrTok, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("reading items start token: %w", err)
+		}
+		if arrTok == nil {
+			continue
+		}
+		if delim, ok := arrTok.(json.Delim); !ok || delim != '[' {
+			return fmt.Errorf("expected items array start '[', got %v", arrTok)
+		}
+		for dec.More() {
+			var item T
+			if err := dec.Decode(&item); err != nil {
+				return fmt.Errorf("decoding list item: %w", err)
+			}
+			if err := visit(&item); err != nil {
+				return err
+			}
+		}
+		if _, err := dec.Token(); err != nil {
+			return fmt.Errorf("reading items end token: %w", err)
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return fmt.Errorf("reading list end token: %w", err)
+	}
+	if !foundItems {
+		return fmt.Errorf("list response missing \"items\" field")
+	}
+	return nil
+}
+
+func controllerUID(pod *streamPod) types.UID {
+	for _, ref := range pod.Metadata.OwnerReferences {
+		if ref.Controller != nil && *ref.Controller {
+			return ref.UID
+		}
+	}
+	return ""
 }
 
 func (o *Options) agentLabels() client.MatchingLabels {
@@ -404,11 +567,7 @@ func (o *Options) agentLabels() client.MatchingLabels {
 // computeNotReadyNodeDiscount returns the number of not-Ready nodes that the DaemonSet status counts in
 // Current but not in UpToDate, per DaemonSet. It returns errNoDiscount if fewer than minSkipped or more
 // than maxSkipped nodes qualify.
-func computeNotReadyNodeDiscount(daemonSets []appsv1.DaemonSet, pods []corev1.Pod, nodes []corev1.Node, minSkipped, maxSkipped int) (int, error) {
-	notReadyNodes := map[string]bool{}
-	for i := range nodes {
-		notReadyNodes[nodes[i].Name] = !isNodeReady(&nodes[i])
-	}
+func computeNotReadyNodeDiscount(daemonSets []appsv1.DaemonSet, pods []podSummary, notReadyNodes map[string]bool, minSkipped, maxSkipped int) (int, error) {
 	daemonSetsByUID := map[types.UID]*appsv1.DaemonSet{}
 	for i := range daemonSets {
 		daemonSetsByUID[daemonSets[i].UID] = &daemonSets[i]
@@ -419,22 +578,20 @@ func computeNotReadyNodeDiscount(daemonSets []appsv1.DaemonSet, pods []corev1.Po
 		ds   *appsv1.DaemonSet
 		node string
 	}
-	podsByDSNode := map[dsNode][]*corev1.Pod{}
+	podsByDSNode := map[dsNode][]podSummary{}
 	currentHashes := map[*appsv1.DaemonSet]string{}
-	for i := range pods {
-		pod := &pods[i]
-		owner := metav1.GetControllerOf(pod)
-		if owner == nil || !isCountedPod(pod) {
+	for _, pod := range pods {
+		if pod.ownerUID == "" || !isCountedPod(pod) {
 			continue
 		}
-		ds, found := daemonSetsByUID[owner.UID]
+		ds, found := daemonSetsByUID[pod.ownerUID]
 		if !found {
 			continue
 		}
-		key := dsNode{ds: ds, node: pod.Spec.NodeName}
+		key := dsNode{ds: ds, node: pod.nodeName}
 		podsByDSNode[key] = append(podsByDSNode[key], pod)
-		if pod.Labels[podTemplateGenerationLabel] == ds.Annotations[appsv1.DeprecatedTemplateGeneration] {
-			currentHashes[ds] = pod.Labels[appsv1.DefaultDaemonSetUniqueLabelKey]
+		if pod.templateGeneration == ds.Annotations[appsv1.DeprecatedTemplateGeneration] {
+			currentHashes[ds] = pod.revisionHash
 		}
 	}
 
@@ -447,8 +604,8 @@ func computeNotReadyNodeDiscount(daemonSets []appsv1.DaemonSet, pods []corev1.Po
 		case len(nodePods) != 1:
 		// Unknown hash: after a template revert, a pod that the status counts as updated would be skipped.
 		case currentHash == "":
-		case nodePods[0].Labels[podTemplateGenerationLabel] == key.ds.Annotations[appsv1.DeprecatedTemplateGeneration],
-			nodePods[0].Labels[appsv1.DefaultDaemonSetUniqueLabelKey] == currentHash:
+		case nodePods[0].templateGeneration == key.ds.Annotations[appsv1.DeprecatedTemplateGeneration],
+			nodePods[0].revisionHash == currentHash:
 		// Ready and deleted nodes.
 		case !notReadyNodes[key.node]:
 		default:
@@ -473,24 +630,21 @@ func computeNotReadyNodeDiscount(daemonSets []appsv1.DaemonSet, pods []corev1.Po
 	return skipped, nil
 }
 
-// fromWatchCache serves a List from the API server watch cache, not etcd. Before Kubernetes 1.31, a
-// List with a selector otherwise reads every object of its type from etcd. It is built for each call,
-// as the client writes the request options into Raw.
-func fromWatchCache() client.ListOption {
-	return &client.ListOptions{Raw: &metav1.ListOptions{ResourceVersion: "0"}}
-}
+// watchCacheResourceVersion serves a List from the API server watch cache, not etcd. Before
+// Kubernetes 1.31, a List with a selector otherwise reads every object of its type from etcd.
+const watchCacheResourceVersion = "0"
 
 // isCountedPod returns true if the pod is bound to a node, and not both terminal and deleted. The
 // controller also counts unbound pods; ignoring them skips fewer nodes.
-func isCountedPod(pod *corev1.Pod) bool {
-	if pod.Spec.NodeName == "" {
+func isCountedPod(pod podSummary) bool {
+	if pod.nodeName == "" {
 		return false
 	}
-	terminal := pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
-	return pod.DeletionTimestamp == nil || !terminal
+	terminal := pod.phase == corev1.PodSucceeded || pod.phase == corev1.PodFailed
+	return !pod.deleting || !terminal
 }
 
-func isNodeReady(node *corev1.Node) bool {
+func isNodeReady(node *streamNode) bool {
 	for _, condition := range node.Status.Conditions {
 		if condition.Type == corev1.NodeReady {
 			return condition.Status == corev1.ConditionTrue
