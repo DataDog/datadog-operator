@@ -40,7 +40,7 @@ func TestRender_PrivateActionRunnerSharedConfigFile(t *testing.T) {
 			}
 			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 				v2alpha1.NodeAgentComponentName: {Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
-					apicommon.CoreAgentContainerName: {Args: []string{"--cfgpath=/etc/datadog-agent"}},
+					apicommon.CoreAgentContainerName: {Command: []string{"agent", "run", "--pidfile=/tmp/agent.pid"}},
 				}},
 			}
 
@@ -70,8 +70,8 @@ func TestRender_PrivateActionRunnerSharedConfigFile(t *testing.T) {
 					}
 				}
 				if name == apicommon.CoreAgentContainerName {
-					assert.Contains(t, container.Command, "-E="+par.PrivateActionRunnerConfigPath)
-					assert.Equal(t, []string{"--cfgpath=/etc/datadog-agent"}, container.Args)
+					assert.Equal(t, []string{"agent", "run", "--pidfile=/tmp/agent.pid"}, container.Command)
+					assert.Equal(t, []string{"-E=" + par.PrivateActionRunnerConfigPath}, container.Args)
 					for _, env := range container.Env {
 						assert.NotEqual(t, par.DDPAREnabled, env.Name)
 						assert.NotEqual(t, par.DDPARTaskConcurrency, env.Name)
