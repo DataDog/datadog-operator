@@ -210,6 +210,14 @@ func getRBACPolicyRules(logger logr.Logger, crs []string, collectKubernetesNetwo
 				rbac.InferencePoolImportsResource,
 			},
 		},
+		{
+			APIGroups: []string{rbac.ResourceAPIGroup},
+			Resources: []string{
+				rbac.DeviceClassesResource,
+				rbac.ResourceClaimsResource,
+				rbac.ResourceSlicesResource,
+			},
+		},
 	}
 
 	if collectKubernetesNetworkResources {
