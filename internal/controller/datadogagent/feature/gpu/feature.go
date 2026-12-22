@@ -64,8 +64,10 @@ func (f *gpuFeature) ID() feature.IDType {
 }
 
 // NodeAgentProviderCapabilities returns provider-conditional pod-template mutations.
-// On GKE COS (NVIDIA nodes only), the NVIDIA driver libraries are not available at the standard path used
-// by the nvidia-container-runtime; mount them from the host location.
+// On GKE COS (NVIDIA nodes only), the NVIDIA driver libraries live outside the path the
+// nvidia-container-runtime uses, so they are mounted from the host location. The containers that
+// mount them get the path of their NVML library: the Agent looks for it under HOST_ROOT, which host
+// SBOM and CSPM set to /host/root.
 // On Talos, tracefs is a standalone mount rather than nested under the debugfs
 // mount privileged mode adds, so system-probe needs it explicitly.
 // On GKE Autopilot, the CDI hostPath is not in the WorkloadAllowlist, so it is removed.
@@ -84,6 +86,18 @@ func (f *gpuFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabi
 	if f.nvidiaNodes() {
 		vol, volMount := volume.GetVolumes(gkeCOSNVIDIADriverLib64VolumeName, gkeCOSNVIDIADriverLib64HostPath, gkeCOSNVIDIADriverLib64MountPath, true)
 		vol.HostPath.Type = ptr.To(corev1.HostPathDirectoryOrCreate)
+		envVars := []providercaps.EnvVarSet{
+			{
+				EnvVar:     corev1.EnvVar{Name: DDGPUNVMLLibPathEnvVar, Value: gkeCOSNVMLLibPath},
+				Containers: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName},
+			},
+		}
+		if f.isPrivilegedModeEnabled {
+			envVars = append(envVars, providercaps.EnvVarSet{
+				EnvVar:     corev1.EnvVar{Name: DDGPUMonitoringNVMLLibPathEnvVar, Value: gkeCOSNVMLLibPath},
+				Containers: []apicommon.AgentContainerName{apicommon.SystemProbeContainerName},
+			})
+		}
 		caps[kubernetes.GKECosProvider] = providercaps.ProviderCapabilities{
 			Volumes: []providercaps.VolumeAndMount{
 				{
@@ -92,6 +106,7 @@ func (f *gpuFeature) NodeAgentProviderCapabilities() providercaps.ProviderCapabi
 					Containers: containers,
 				},
 			},
+			EnvVars: envVars,
 		}
 	}
 
@@ -460,11 +475,9 @@ func (f *gpuFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error
 		managers.PodTemplateSpec().Spec.RuntimeClassName = &f.podRuntimeClassName
 	}
 
-	// Note: we don't need to mount the NVML library, as it's mounted
-	// automatically by the nvidia-container-runtime. However, if needed, we
-	// could add a config option for that and mount that in the agent and
-	// system-probe folders, and then set the correct configuration option so
-	// that the binaries can find the library.
+	// The nvidia-container-runtime mounts the NVML library in the containers,
+	// apart from GKE COS, where NodeAgentProviderCapabilities mounts it and
+	// sets its path.
 
 	return nil
 }

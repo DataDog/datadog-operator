@@ -552,7 +552,8 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 
 // Test_GPUFeature_NodeAgentProviderCapabilities verifies that the GKE COS
 // NVIDIA driver lib64 host mount is injected only on the gke-cos provider, and
-// only into system-probe when privileged mode is enabled.
+// into system-probe only when privileged mode is enabled, with the path of its
+// NVML library in each container that mounts it.
 func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 	wantVolume := corev1.Volume{
 		Name: gkeCOSNVIDIADriverLib64VolumeName,
@@ -600,6 +601,10 @@ func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		assert.Contains(t, tmpl.Spec.Volumes, wantVolume)
 		assert.Contains(t, getContainer(tmpl, apicommon.CoreAgentContainerName).VolumeMounts, wantMount)
 		assert.Contains(t, getContainer(tmpl, apicommon.SystemProbeContainerName).VolumeMounts, wantMount)
+		assert.Equal(t, []string{"/host/run/nvidia/driver/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1"}, containerEnvValues(getContainer(tmpl, apicommon.CoreAgentContainerName).Env, "DD_GPU_NVML_LIB_PATH"))
+		assert.Equal(t, []string{gkeCOSNVMLLibPath}, containerEnvValues(getContainer(tmpl, apicommon.SystemProbeContainerName).Env, "DD_GPU_MONITORING_NVML_LIB_PATH"))
+		assert.Empty(t, containerEnvValues(getContainer(tmpl, apicommon.SystemProbeContainerName).Env, "DD_GPU_NVML_LIB_PATH"))
+		assert.Empty(t, containerEnvValues(getContainer(tmpl, apicommon.CoreAgentContainerName).Env, "DD_GPU_MONITORING_NVML_LIB_PATH"))
 	})
 
 	t.Run("gke-cos non-privileged mounts into core agent only", func(t *testing.T) {
@@ -612,6 +617,21 @@ func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		assert.Contains(t, tmpl.Spec.Volumes, wantVolume)
 		assert.Contains(t, getContainer(tmpl, apicommon.CoreAgentContainerName).VolumeMounts, wantMount)
 		assert.NotContains(t, getContainer(tmpl, apicommon.SystemProbeContainerName).VolumeMounts, wantMount)
+		assert.Equal(t, []string{gkeCOSNVMLLibPath}, containerEnvValues(getContainer(tmpl, apicommon.CoreAgentContainerName).Env, "DD_GPU_NVML_LIB_PATH"))
+		assert.Empty(t, getContainer(tmpl, apicommon.SystemProbeContainerName).Env)
+	})
+
+	t.Run("gke-cos replaces an NVML path set earlier", func(t *testing.T) {
+		f := &gpuFeature{isPrivilegedModeEnabled: true}
+		tmpl := newPodTemplate()
+		tmpl.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "DD_GPU_NVML_LIB_PATH", Value: "/custom/libnvidia-ml.so.1"}}
+		tmpl.Spec.Containers[1].Env = []corev1.EnvVar{{Name: "DD_GPU_MONITORING_NVML_LIB_PATH", Value: "/custom/probe/libnvidia-ml.so.1"}}
+		mgr := feature.NewPodTemplateManagers(tmpl)
+
+		providercaps.ApplyProviderCapabilities(mgr, kubernetes.GKECosProvider, f.NodeAgentProviderCapabilities())
+
+		assert.Equal(t, []corev1.EnvVar{{Name: "DD_GPU_NVML_LIB_PATH", Value: gkeCOSNVMLLibPath}}, getContainer(tmpl, apicommon.CoreAgentContainerName).Env)
+		assert.Equal(t, []corev1.EnvVar{{Name: "DD_GPU_MONITORING_NVML_LIB_PATH", Value: gkeCOSNVMLLibPath}}, getContainer(tmpl, apicommon.SystemProbeContainerName).Env)
 	})
 
 	t.Run("gke-cos with vendor amd adds no NVIDIA driver libs", func(t *testing.T) {
@@ -624,6 +644,10 @@ func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		assert.Empty(t, tmpl.Spec.Volumes)
 		assert.Empty(t, getContainer(tmpl, apicommon.CoreAgentContainerName).VolumeMounts)
 		assert.Empty(t, getContainer(tmpl, apicommon.SystemProbeContainerName).VolumeMounts)
+		for _, c := range tmpl.Spec.Containers {
+			assert.Empty(t, containerEnvValues(c.Env, "DD_GPU_NVML_LIB_PATH"), c.Name)
+			assert.Empty(t, containerEnvValues(c.Env, "DD_GPU_MONITORING_NVML_LIB_PATH"), c.Name)
+		}
 	})
 
 	t.Run("gke-cos with vendor nvidia mounts the NVIDIA driver libs", func(t *testing.T) {
@@ -635,6 +659,7 @@ func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 
 		assert.Contains(t, tmpl.Spec.Volumes, wantVolume)
 		assert.Contains(t, getContainer(tmpl, apicommon.CoreAgentContainerName).VolumeMounts, wantMount)
+		assert.Equal(t, []string{gkeCOSNVMLLibPath}, containerEnvValues(getContainer(tmpl, apicommon.CoreAgentContainerName).Env, "DD_GPU_NVML_LIB_PATH"))
 	})
 
 	t.Run("gke-autopilot removes the CDI volume and mount", func(t *testing.T) {
@@ -675,6 +700,8 @@ func Test_GPUFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		assert.Empty(t, tmpl.Spec.Volumes)
 		assert.Empty(t, getContainer(tmpl, apicommon.CoreAgentContainerName).VolumeMounts)
 		assert.Empty(t, getContainer(tmpl, apicommon.SystemProbeContainerName).VolumeMounts)
+		assert.Empty(t, getContainer(tmpl, apicommon.CoreAgentContainerName).Env)
+		assert.Empty(t, getContainer(tmpl, apicommon.SystemProbeContainerName).Env)
 	})
 }
 

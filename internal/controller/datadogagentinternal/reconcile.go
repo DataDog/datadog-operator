@@ -65,7 +65,12 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 	now := metav1.NewTime(time.Now())
 	conditionMessages := make(map[string][]string)
 
-	configuredFeatures, enabledFeatures, requiredComponents, unsupportedFeatures := feature.BuildFeatures(instance, &instance.Spec, instance.Status.RemoteConfigConfiguration, r.reconcilerOptionsToFeatureOptions(ctx, instance))
+	featureOptions := r.reconcilerOptionsToFeatureOptions(ctx, instance)
+	// Profile DDAIs don't manage the runner groups or the Cluster Agent.
+	if !isDDAILabeledWithProfile(instance) {
+		featureOptions.ActivatedClusterChecksRunnerGroups = r.activateClusterChecksRunnerGroups(ctx, instance, newStatus, now)
+	}
+	configuredFeatures, enabledFeatures, requiredComponents, unsupportedFeatures := feature.BuildFeatures(instance, &instance.Spec, instance.Status.RemoteConfigConfiguration, featureOptions)
 
 	// Provider-support gate. An enabled feature the provider rejects blocks the whole reconcile
 	// (mirrors Helm's install-time fail) before any dependency/resource is created; a degraded
