@@ -202,6 +202,18 @@ func Test_oomKillFeature_NodeAgentProviderCapabilities(t *testing.T) {
 		return names
 	}
 
+	t.Run("gke-cos strips the src volume and keeps modules", func(t *testing.T) {
+		f := &oomKillFeature{}
+		tmpl := newPodTemplate()
+		mgr := feature.NewPodTemplateManagers(tmpl)
+		require.NoError(t, f.ManageNodeAgent(mgr))
+
+		providercaps.ApplyProviderCapabilities(mgr, kubernetes.GKECosProvider, f.NodeAgentProviderCapabilities())
+
+		assert.NotContains(t, volumeNames(tmpl), common.SrcVolumeName)
+		assert.Contains(t, volumeNames(tmpl), common.ModulesVolumeName)
+	})
+
 	t.Run("talos strips src and modules volumes", func(t *testing.T) {
 		f := &oomKillFeature{}
 		tmpl := newPodTemplate()
