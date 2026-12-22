@@ -32,25 +32,25 @@ const (
 	// Add "-0" so that prerelease versions are considered sufficient.
 	GPUTopologyMinVersion = "7.88.0-0"
 
-	DDGPUTopologyEnabled            = "DD_GPU_TOPOLOGY_ENABLED"
-	DDGPUTopologyAssumedTolerations = "DD_GPU_TOPOLOGY_ASSUMED_TOLERATIONS"
-	DDGPUTopologyKAINodePoolLabel   = "DD_GPU_TOPOLOGY_KAI_NODE_POOL_LABEL"
-	DDGPUTopologyMaxDomainsPerLevel = "DD_GPU_TOPOLOGY_MAX_DOMAINS_PER_LEVEL"
+	DDGPUTopologyEnabled            = "DD_GPU_SCHEDULERS_TOPOLOGY_ENABLED"
+	DDGPUTopologyAssumedTolerations = "DD_GPU_SCHEDULERS_TOPOLOGY_ASSUMED_TOLERATIONS"
+	DDGPUTopologyKAINodePoolLabel   = "DD_GPU_SCHEDULERS_TOPOLOGY_KAI_NODE_POOL_LABEL"
+	DDGPUTopologyMaxDomainsPerLevel = "DD_GPU_SCHEDULERS_TOPOLOGY_MAX_DOMAINS_PER_LEVEL"
 )
 
 // GPUTopologyConfig is experimental and deliberately absent from the DatadogAgent CRD.
 // The annotation can be changed without committing to a stable API shape.
 type GPUTopologyConfig struct {
-	// AssumedTolerations are the tolerations every workload is assumed to have (gpu_topology.assumed_tolerations).
+	// AssumedTolerations are the tolerations every workload is assumed to have (gpu.schedulers.topology.assumed_tolerations).
 	AssumedTolerations []corev1.Toleration   `json:"assumedTolerations,omitempty"`
 	KAI                *GPUTopologyKAIConfig `json:"kai,omitempty"`
-	// MaxDomainsPerLevel caps the per-domain series of one topology level (gpu_topology.max_domains_per_level).
+	// MaxDomainsPerLevel caps the per-domain series of one topology level (gpu.schedulers.topology.max_domains_per_level).
 	MaxDomainsPerLevel *int32 `json:"maxDomainsPerLevel,omitempty"`
 }
 
 // GPUTopologyKAIConfig holds the KAI Scheduler settings of the GPU topology.
 type GPUTopologyKAIConfig struct {
-	// NodePoolLabel is the node label key of the KAI node pools (gpu_topology.kai.node_pool_label).
+	// NodePoolLabel is the node label key of the KAI node pools (gpu.schedulers.topology.kai.node_pool_label).
 	NodePoolLabel *string `json:"nodePoolLabel,omitempty"`
 }
 

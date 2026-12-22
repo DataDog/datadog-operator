@@ -62,7 +62,7 @@ func schedulerFeatures(t *testing.T, dda *v2alpha1.DatadogAgent, opts *feature.O
 }
 
 // Both scheduler features read the same GPU topology annotations; the Cluster Agent must get each
-// DD_GPU_TOPOLOGY_* env var once, and each feature's ClusterRole grants the pods/nodes access it needs.
+// DD_GPU_SCHEDULERS_TOPOLOGY_* env var once, and each feature's ClusterRole grants the pods/nodes access it needs.
 func TestGPUTopologyWithKueueAndKAIScheduler(t *testing.T) {
 	dda := gpuTopologyDDA(`{"assumedTolerations":[{"key":"dedicated","operator":"Exists","effect":"NoSchedule"}],"kai":{"nodePoolLabel":"example.com/pool"},"maxDomainsPerLevel":100}`)
 	feats := schedulerFeatures(t, dda, &feature.Options{Logger: testLogger()})
@@ -78,7 +78,7 @@ func TestGPUTopologyWithKueueAndKAIScheduler(t *testing.T) {
 
 	gpuTopologyEnv := map[string]string{}
 	for _, env := range podTemplate.Spec.Containers[0].Env {
-		if strings.HasPrefix(env.Name, "DD_GPU_TOPOLOGY_") {
+		if strings.HasPrefix(env.Name, "DD_GPU_SCHEDULERS_TOPOLOGY_") {
 			_, duplicate := gpuTopologyEnv[env.Name]
 			assert.False(t, duplicate, "env var %s is set more than once", env.Name)
 			gpuTopologyEnv[env.Name] = env.Value

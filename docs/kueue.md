@@ -26,4 +26,4 @@ This requires Cluster Agent 7.87.0 or newer. With an older or unparsable Cluster
 
 ## GPU topology
 
-Set the `experimental.agent.datadoghq.com/gpu-topology-enabled` annotation to `"true"` to send the `gpu.scheduling.topology.*` metrics of the Kueue Topology-Aware Scheduling flavors from the Cluster Agent. See [GPU topology](gpu_topology.md).
+Set the `experimental.agent.datadoghq.com/gpu-topology-enabled` annotation to `"true"` to send the `gpu.scheduling.topology.*` metrics of the Kueue Topology-Aware Scheduling flavors from the Cluster Agent. See [GPU topology](gpu.schedulers.topology.md).
