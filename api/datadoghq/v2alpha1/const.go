@@ -36,19 +36,27 @@ const (
 )
 
 // AnnotationExperimentalClusterChecksRunnerGroups holds a JSON list of ClusterChecksRunnerGroup.
-const AnnotationExperimentalClusterChecksRunnerGroups = "agent.datadoghq.com/experimental-cluster-checks-runner-groups"
+const AnnotationExperimentalClusterChecksRunnerGroups = "experimental.agent.datadoghq.com/cluster-checks-runner-groups"
 
 // AnnotationExperimentalCoreChecksRunnerDefault enables the built-in core runner group when "true".
-const AnnotationExperimentalCoreChecksRunnerDefault = "agent.datadoghq.com/experimental-core-checks-runner-default"
+const AnnotationExperimentalCoreChecksRunnerDefault = "experimental.agent.datadoghq.com/core-checks-runner-enabled"
 
 // AnnotationExperimentalCoreGroupSizing turns off sizing the core runner group from the cluster's size when "false", so
 // an autoscaler can own its replica count.
-const AnnotationExperimentalCoreGroupSizing = "agent.datadoghq.com/experimental-core-group-sizing"
+const AnnotationExperimentalCoreGroupSizing = "experimental.agent.datadoghq.com/core-group-sizing-enabled"
 
 // AnnotationExperimentalClusterAgentAutoscalingInstance enables, when "true", the Cluster Agent orchestrator instance
 // that collects the Deployments, ReplicaSets and DatadogPodAutoscalers of the DatadogAgent's namespace while the full
 // check runs on runners.
-const AnnotationExperimentalClusterAgentAutoscalingInstance = "agent.datadoghq.com/experimental-cluster-agent-autoscaling-instance"
+const AnnotationExperimentalClusterAgentAutoscalingInstance = "experimental.agent.datadoghq.com/cluster-agent-autoscaling-instance-enabled"
+
+// Keys released in v1.33.0, still read when the experimental.agent.datadoghq.com key isn't set.
+const (
+	// Deprecated: use AnnotationExperimentalClusterChecksRunnerGroups.
+	DeprecatedAnnotationExperimentalClusterChecksRunnerGroups = "agent.datadoghq.com/experimental-cluster-checks-runner-groups"
+	// Deprecated: use AnnotationExperimentalCoreChecksRunnerDefault.
+	DeprecatedAnnotationExperimentalCoreChecksRunnerDefault = "agent.datadoghq.com/experimental-core-checks-runner-default"
+)
 
 // Fleet pending-operation annotations. The fleet daemon writes these
 // annotations to durably track the single in-flight async operation for a DDA
