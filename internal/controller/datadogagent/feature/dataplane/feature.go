@@ -9,7 +9,6 @@ import (
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/yaml"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -73,7 +72,7 @@ func (f *dataPlaneFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 			IsRequired: &f.enabled,
 			Containers: []apicommon.AgentContainerName{apicommon.AgentDataPlaneContainerName},
 		}
-	} else if featureutils.AgentSupportsDataPlaneConfig(ddaSpec) && !dataPlaneEnabledSetInCustomConfig(ddaSpec) {
+	} else if common.ShouldSetDataPlaneDisabled(ddaSpec, v2alpha1.NodeAgentComponentName) {
 		// A disabled Data Plane still configures the Core Agent, without requiring it.
 		f.setDisabled = true
 		reqComp.Agent = feature.RequiredComponent{
@@ -82,30 +81,6 @@ func (f *dataPlaneFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 	}
 
 	return reqComp
-}
-
-// dataPlaneEnabledSetInCustomConfig reports whether the node Agent's custom `datadog.yaml` sets `data_plane.enabled`.
-// The environment variable would override it, so the Operator leaves the user's setting alone. A `datadog.yaml` in a
-// referenced ConfigMap can't be read from the spec and is not considered.
-func dataPlaneEnabledSetInCustomConfig(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
-	nodeAgent := ddaSpec.Override[v2alpha1.NodeAgentComponentName]
-	if nodeAgent == nil {
-		return false
-	}
-	customConfig, ok := nodeAgent.CustomConfigurations[v2alpha1.AgentGeneralConfigFile]
-	if !ok || customConfig.ConfigData == nil {
-		return false
-	}
-	config := map[string]any{}
-	if err := yaml.Unmarshal([]byte(*customConfig.ConfigData), &config); err != nil {
-		return false
-	}
-	dataPlane, ok := config["data_plane"].(map[string]any)
-	if !ok {
-		return false
-	}
-	_, found := dataPlane["enabled"]
-	return found
 }
 
 // ManageDependencies allows a feature to manage its dependencies.
@@ -138,10 +113,8 @@ func (f *dataPlaneFeature) manageNodeAgent(managers feature.PodTemplateManagers,
 		if f.setDisabled {
 			// Keep a value the user already set through `spec.global.env`. Component and container overrides are
 			// applied after features, so they win anyway.
-			_ = managers.EnvVar().AddEnvVarToContainerWithMergeFunc(coreContainer, &corev1.EnvVar{
-				Name:  common.DDDataPlaneEnabled,
-				Value: "false",
-			}, merger.IgnoreNewEnvVarMergeFunction)
+			disabled := common.DataPlaneDisabledEnvVar()
+			_ = managers.EnvVar().AddEnvVarToContainerWithMergeFunc(coreContainer, &disabled, merger.IgnoreNewEnvVarMergeFunction)
 		}
 		return nil
 	}

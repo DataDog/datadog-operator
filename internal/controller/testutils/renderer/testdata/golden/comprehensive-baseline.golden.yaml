@@ -2294,7 +2294,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: cb269485487ab3b96861df49a6f366a0
+    agent.datadoghq.com/agentspechash: 2f84a27dcf6b898dca692c264c73fdc2
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2385,6 +2385,8 @@ spec:
             fieldRef:
               fieldPath: spec.nodeName
         - name: DD_APM_ERROR_TRACKING_STANDALONE_ENABLED
+          value: "false"
+        - name: DD_DATA_PLANE_ENABLED
           value: "false"
         - name: DD_CLUSTER_NAME
           value: test-cluster

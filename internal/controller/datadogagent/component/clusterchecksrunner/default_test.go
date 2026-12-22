@@ -287,3 +287,62 @@ func assertJMXUseContainerSupportEnv(t *testing.T, envVars []corev1.EnvVar, want
 		assert.Zero(t, count)
 	}
 }
+
+func TestDefaultEnvVarsDataPlaneDisabled(t *testing.T) {
+	dataPlaneEnv := func(envVars []corev1.EnvVar) (string, bool) {
+		for _, env := range envVars {
+			if env.Name == common.DDDataPlaneEnabled {
+				return env.Value, true
+			}
+		}
+		return "", false
+	}
+	withCCROverride := func(override v2alpha1.DatadogAgentComponentOverride) *v2alpha1.DatadogAgent {
+		return &v2alpha1.DatadogAgent{
+			ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"},
+			Spec: v2alpha1.DatadogAgentSpec{
+				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.ClusterChecksRunnerComponentName: &override,
+				},
+			},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		dda     *v2alpha1.DatadogAgent
+		wantSet bool
+	}{
+		{
+			name:    "default image runs agent run without a Data Plane",
+			dda:     &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"}},
+			wantSet: true,
+		},
+		{
+			name:    "JMX image, whose checks rely on DogStatsD",
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.80.2-jmx"}}),
+			wantSet: true,
+		},
+		{
+			name:    "Agent too old for data_plane.enabled",
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.71.0"}}),
+			wantSet: false,
+		},
+		{
+			name: "custom datadog.yaml sets data_plane.enabled",
+			dda: withCCROverride(v2alpha1.DatadogAgentComponentOverride{CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+				v2alpha1.AgentGeneralConfigFile: {ConfigData: new("data_plane:\n  enabled: true\n")},
+			}}),
+			wantSet: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			value, set := dataPlaneEnv(defaultEnvVars(tt.dda, &tt.dda.Spec))
+			assert.Equal(t, tt.wantSet, set)
+			if tt.wantSet {
+				assert.Equal(t, "false", value)
+			}
+		})
+	}
+}

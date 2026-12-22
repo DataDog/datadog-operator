@@ -318,6 +318,13 @@ func defaultEnvVars(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) []cor
 		},
 	}
 
+	// The runner runs `agent run` with no Agent Data Plane next to it. Without this, an Agent that defaults
+	// `data_plane.enabled` to true would hand DogStatsD (used by JMX checks when the user enables it) to a Data Plane
+	// that isn't running. Global and override env are applied after these defaults, so a user value still wins.
+	if common.ShouldSetDataPlaneDisabled(ddaSpec, v2alpha1.ClusterChecksRunnerComponentName) {
+		envVars = append(envVars, common.DataPlaneDisabledEnvVar())
+	}
+
 	if images.IsJMXImage(common.AgentImageConfigForComponentSpec(ddaSpec, v2alpha1.ClusterChecksRunnerComponentName)) {
 		envVars = append(envVars, corev1.EnvVar{
 			Name:  common.DDJMXUseContainerSupport,
