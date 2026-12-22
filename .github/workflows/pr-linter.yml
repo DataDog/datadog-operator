@@ -1,7 +1,7 @@
 name: pull request linter
 on:
   pull_request:
-    types: [opened, labeled, unlabeled, synchronize, milestoned, demilestoned]
+    types: [opened, labeled, unlabeled, synchronize, milestoned, demilestoned, ready_for_review, converted_to_draft]
 
 permissions: {}
 
@@ -20,6 +20,7 @@ jobs:
         disable-reviews: true
   check-milestone:
     name: Check Milestone
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
