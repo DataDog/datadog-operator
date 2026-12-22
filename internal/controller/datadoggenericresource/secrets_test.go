@@ -459,3 +459,90 @@ func TestSecretsForceSyncWithinCacheTTL(t *testing.T) {
 	assert.JSONEq(t, `{"key": "DUMMYSECRETV1"}`, mockLastJSONSpec, "a force sync within the TTL sends the cached value")
 	assert.Equal(t, 1, backend.runs)
 }
+
+// failingFor moves the start of every tracked secret failure back by d.
+func (e *secretsTestEnv) failingFor(d time.Duration) {
+	e.r.secretFailuresMu.Lock()
+	defer e.r.secretFailuresMu.Unlock()
+	for uid, f := range e.r.secretFailures {
+		f.since = time.Now().Add(-d)
+		e.r.secretFailures[uid] = f
+	}
+}
+
+func (e *secretsTestEnv) trackedFailures() int {
+	e.r.secretFailuresMu.Lock()
+	defer e.r.secretFailuresMu.Unlock()
+	return len(e.r.secretFailures)
+}
+
+func TestSecretsResolutionFailureBacksOff(t *testing.T) {
+	env := newSecretsTestEnv(t, specWithRef)
+	env.resolver.err = errUnresolved
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter, "the first retry uses the requeue period")
+	assert.Contains(t, env.logs.String(), `"retryIn":"1m0s"`, "the log says when the next attempt is")
+
+	env.failingFor(4 * time.Minute)
+	assert.InDelta(t, 4*time.Minute, env.reconcile(t).RequeueAfter, float64(2*time.Second), "the delay grows with the failure")
+	assert.Contains(t, errorMessage(env.get(t)), unresolvedMsg, "each attempt still reports the failure")
+
+	env.failingFor(2 * time.Hour)
+	assert.Equal(t, maxSecretRetryPeriod, env.reconcile(t).RequeueAfter, "the delay is capped")
+
+	// A spec change starts over. The fake client doesn't bump the generation.
+	obj := env.get(t)
+	obj.Spec.JsonSpec = `{"other": "` + secretRef + `"}`
+	obj.Generation++
+	require.NoError(t, env.r.client.Update(env.ctx, obj))
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
+
+	// A success forgets the failure.
+	env.failingFor(2 * time.Hour)
+	env.resolver.err = nil
+	env.reconcile(t)
+	assert.Zero(t, env.trackedFailures())
+	assert.Empty(t, errorMessage(env.get(t)))
+}
+
+func TestSecretsResolutionFailureBacksOffAfterNotFound(t *testing.T) {
+	env := newSecretsTestEnv(t, specWithRef)
+	env.reconcile(t)
+
+	// The remote object was deleted, so each force sync gets a 404 before resolving secrets.
+	obj := env.get(t)
+	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod))
+	obj.Status.LastForceSyncTime = &stale
+	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	mockGetErr = apiError(http.StatusNotFound, `{"errors":["Not found"]}`)
+	env.resolver.err = errUnresolved
+	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
+
+	env.failingFor(4 * time.Minute)
+	assert.InDelta(t, 4*time.Minute, env.reconcile(t).RequeueAfter, float64(2*time.Second), "the 404 in between must not restart the backoff")
+	assert.Equal(t, 1, mockCreateCalls, "nothing is recreated while the secret can't be resolved")
+}
+
+func TestSecretsFailureForgottenOnDeleteAndOrphan(t *testing.T) {
+	t.Run("delete", func(t *testing.T) {
+		env := newSecretsTestEnv(t, specWithRef)
+		env.resolver.err = errUnresolved
+		env.reconcile(t)
+		require.Equal(t, 1, env.trackedFailures())
+
+		require.NoError(t, env.r.client.Delete(env.ctx, env.get(t)))
+		env.reconcile(t)
+		assert.Zero(t, env.trackedFailures())
+	})
+	t.Run("orphan", func(t *testing.T) {
+		env := newSecretsTestEnv(t, specWithRef)
+		env.resolver.err = errUnresolved
+		env.reconcile(t)
+		require.Equal(t, 1, env.trackedFailures())
+
+		obj := env.get(t)
+		obj.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
+		require.NoError(t, env.r.client.Update(env.ctx, obj))
+		env.reconcile(t)
+		assert.Zero(t, env.trackedFailures())
+	})
+}

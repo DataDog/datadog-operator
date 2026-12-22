@@ -258,6 +258,43 @@ func TestComponentHealth_Snapshot(t *testing.T) {
 	assert.ElementsMatch(t, []string{"pod-a", "pod-b"}, snap[1].AffectedPods)
 }
 
+// TestComponentHealth_SnapshotCarriesOccurrences verifies the per-pod/per-container
+// detection context is kept on the component issue, refreshed on every reconcile,
+// and dropped along with the pod.
+func TestComponentHealth_SnapshotCarriesOccurrences(t *testing.T) {
+	r := newTestReconciler(&recordingEmitter{})
+
+	withContext := func(pod, container string, restarts int32) componenthealth.DetectedIssue {
+		d := detected(componenthealth.IssueCrashLooping, pod)
+		d.Container = container
+		d.RestartCount = restarts
+		return d
+	}
+	r.reconcilePod(podKey("pod-b"), testComponent, []componenthealth.DetectedIssue{withContext("pod-b", "agent", 5)})
+	r.reconcilePod(podKey("pod-a"), testComponent, []componenthealth.DetectedIssue{
+		withContext("pod-a", "sidecar", 6),
+		withContext("pod-a", "agent", 7),
+	})
+
+	issue := activeIssue(r, componenthealth.IssueCrashLooping)
+	require.NotNil(t, issue)
+	require.Len(t, issue.Occurrences, 3)
+	assert.Equal(t, []string{"pod-a/agent", "pod-a/sidecar", "pod-b/agent"}, []string{
+		issue.Occurrences[0].PodName + "/" + issue.Occurrences[0].Container,
+		issue.Occurrences[1].PodName + "/" + issue.Occurrences[1].Container,
+		issue.Occurrences[2].PodName + "/" + issue.Occurrences[2].Container,
+	}, "occurrences are sorted by pod then container")
+
+	r.reconcilePod(podKey("pod-b"), testComponent, []componenthealth.DetectedIssue{withContext("pod-b", "agent", 8)})
+	issue = activeIssue(r, componenthealth.IssueCrashLooping)
+	assert.Equal(t, int32(8), issue.Occurrences[2].RestartCount, "context is refreshed on every reconcile")
+
+	r.forgetPod(podKey("pod-a"))
+	issue = activeIssue(r, componenthealth.IssueCrashLooping)
+	require.Len(t, issue.Occurrences, 1)
+	assert.Equal(t, "pod-b", issue.Occurrences[0].PodName)
+}
+
 // TestComponentHealth_EmitSnapshot verifies the snapshot loop hands the current
 // active-issue set to the emitter.
 func TestComponentHealth_EmitSnapshot(t *testing.T) {

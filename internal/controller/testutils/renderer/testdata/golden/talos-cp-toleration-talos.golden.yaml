@@ -433,6 +433,15 @@ rules:
   - list
   - watch
 - apiGroups:
+  - resource.k8s.io
+  resources:
+  - deviceclasses
+  - resourceclaims
+  - resourceslices
+  verbs:
+  - list
+  - watch
+- apiGroups:
   - serving.kserve.io
   resources:
   - clusterservingruntimes
@@ -1353,7 +1362,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 6619a48b19db529be88f98e033e5d22e
+    agent.datadoghq.com/agentspechash: de42085b6c9369b920498b69bd308e87
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1379,7 +1388,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: 0d4b65b893068054
+        agent.datadoghq.com/configmapshash: 0f7ceaa313c86daa
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
         container.apparmor.security.beta.kubernetes.io/system-probe: unconfined
       labels:
@@ -1910,7 +1919,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: e537b1b0df779e4786bbb11da149fc15
+    agent.datadoghq.com/agentspechash: e561f5875ad8b9ac411239e148a80d0e
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -1938,7 +1947,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: f2dfd6e2aee465c6
+        agent.datadoghq.com/configmapshash: 55b81f1d12318afc
         checksum/cluster_checks-custom-config: f7dc31a1080204b2a0f72ea0cc314033
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       labels:

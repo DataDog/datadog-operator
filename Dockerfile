@@ -9,6 +9,7 @@ FROM registry.datadoghq.com/secret-generic-connector:${SGC_VERSION}${SGC_TAG_SUF
 
 # Build the manager binary
 FROM ${GO_BUILDER_IMAGE} AS builder
+ARG GOPROXY
 
 WORKDIR /workspace
 # Copy the Go Modules manifests

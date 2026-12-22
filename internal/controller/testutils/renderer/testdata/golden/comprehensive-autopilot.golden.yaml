@@ -217,15 +217,6 @@ rules:
   - list
   - watch
 - apiGroups:
-  - resource.k8s.io
-  resources:
-  - devicetaintrules
-  - resourceclaims
-  - resourceslices
-  verbs:
-  - list
-  - watch
-- apiGroups:
   - storage.k8s.io
   resources:
   - storageclasses
@@ -457,6 +448,15 @@ rules:
   - clusterroles
   - rolebindings
   - roles
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - resource.k8s.io
+  resources:
+  - deviceclasses
+  - resourceclaims
+  - resourceslices
   verbs:
   - list
   - watch
@@ -1275,7 +1275,7 @@ kind: DatadogAgentInternal
 metadata:
   annotations:
     agent.datadoghq.com/cluster-provider: gke-autopilot
-    agent.datadoghq.com/ddaispechash: a7db4d33f3ddfb4710ce07ee801b6444
+    agent.datadoghq.com/ddaispechash: 902b59111c197ecbdf03bbce79c39345
     experimental.agent.datadoghq.com/autopilot: "true"
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
@@ -1432,6 +1432,8 @@ spec:
     clusterChecksRunner:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
+      image:
+        tag: 7.80.0
     nodeAgent:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
@@ -1442,7 +1444,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: da24700cba44d631ad9ed07ca44666b3
+    agent.datadoghq.com/agentspechash: 53c8ee478c136793b40ef7c1ad45787d
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1470,7 +1472,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: 2e0fb9e7949d41a5
+        agent.datadoghq.com/configmapshash: aaad95f7ce77399f
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
         container.apparmor.security.beta.kubernetes.io/system-probe: unconfined
       labels:
@@ -2004,7 +2006,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: dcddff9a5d192445b6c2416c6a254b6f
+    agent.datadoghq.com/agentspechash: b73097fcd28f05a52886323fb3845fd4
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -2032,7 +2034,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: 4bb0ce42b5c97687
+        agent.datadoghq.com/configmapshash: 2fc6da6646accd61
         checksum/cluster_checks-custom-config: dd67482b385a64075d38f42c9ae04554
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       labels:
@@ -2258,7 +2260,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 9a2899b20aa74b54ff38eeac28833f2d
+    agent.datadoghq.com/agentspechash: 317577d16c1155f1681d220e6a5c4fff
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2285,7 +2287,6 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: 6281aebca1be6a93
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       labels:
         agent.datadoghq.com/component: cluster-checks-runner
@@ -2384,7 +2385,7 @@ spec:
           value: "true"
         - name: DD_ORCHESTRATOR_EXPLORER_CONTAINER_SCRUBBING_ENABLED
           value: "true"
-        image: gcr.io/datadoghq/agent:7.86.2
+        image: gcr.io/datadoghq/agent:7.80.0
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -2439,7 +2440,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.86.2
+        image: gcr.io/datadoghq/agent:7.80.0
         name: init-config
         resources: {}
         volumeMounts:
@@ -2468,7 +2469,7 @@ spec:
         command:
         - bash
         - -c
-        image: gcr.io/datadoghq/agent:7.86.2
+        image: gcr.io/datadoghq/agent:7.80.0
         name: init-copy-check-assets
         resources: {}
         securityContext:

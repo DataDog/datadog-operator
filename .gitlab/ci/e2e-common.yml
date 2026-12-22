@@ -1,5 +1,6 @@
 # Base configuration for E2E jobs provisioning GCP infrastructure.
 .e2e_gcp_base:
+  extends: .go_module_proxy
   tags:
     - "arch:amd64"
   variables:
@@ -62,6 +63,7 @@
       dd-pkg "${args[@]}"
 
 .prepare_e2e_plugins_base:
+  extends: .go_module_proxy
   stage: deps_fetch
   retry: 2
   image: registry.ddbuild.io/ci/datadog-agent-buildimages/linux$CI_IMAGE_LINUX_SUFFIX:$CI_IMAGE_LINUX
