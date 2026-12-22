@@ -17,8 +17,7 @@ const DDGPUNVMLLibPathEnvVar = "DD_GPU_NVML_LIB_PATH"
 // DDGPUMonitoringNVMLLibPathEnvVar is the name of the system-probe gpu_monitoring module's NVML library path knob
 const DDGPUMonitoringNVMLLibPathEnvVar = "DD_GPU_MONITORING_NVML_LIB_PATH"
 
-// DDEnableNVMLDetectionEnvVar is deprecated and will be removed in a future release
-const DDEnableNVMLDetectionEnvVar = "DD_ENABLE_NVML_DETECTION"
+// NVIDIAVisibleDevicesEnvVar tells the container runtime which GPUs to expose in the container
 const NVIDIAVisibleDevicesEnvVar = "NVIDIA_VISIBLE_DEVICES"
 
 // DDPatchCgroupPermissionsEnvVar is the name of the system-probe gpu_monitoring module cgroup permissions patch knob
