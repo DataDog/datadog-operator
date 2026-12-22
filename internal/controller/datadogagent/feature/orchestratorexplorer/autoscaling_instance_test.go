@@ -14,6 +14,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -91,12 +93,12 @@ instances:
 			{
 				APIGroups: []string{"apps"},
 				Resources: []string{"deployments", "replicasets"},
-				Verbs:     []string{"get", "list", "watch"},
+				Verbs:     []string{"list", "watch"},
 			},
 			{
 				APIGroups: []string{"datadoghq.com"},
 				Resources: []string{"datadogpodautoscalers"},
-				Verbs:     []string{"get", "list", "watch"},
+				Verbs:     []string{"list", "watch"},
 			},
 		}, role.(*rbacv1.Role).Rules)
 
@@ -112,22 +114,26 @@ instances:
 func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 	customConf := "cluster_check: true\ninit_config:\ninstances:\n  - {}\n"
 	enabled, disabled := "true", "false"
+	coreActivated := &feature.Options{ActivatedClusterChecksRunnerGroups: []string{componentccr.CoreGroupName}}
 	tests := test.FeatureTestSuite{
 		{
 			Name:                 "experimental annotation not set",
 			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
+			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "experimental annotation false",
 			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &disabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
+			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "check on the core runners with workload autoscaling",
 			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
+			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(true),
 		},
@@ -140,18 +146,21 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		{
 			Name:                 "workload autoscaling off",
 			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, runners: true, clusterAgentTag: "7.87.0"}),
+			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "Cluster Agent without namespaced orchestrator check",
 			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.86.0"}),
+			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "user-provided orchestrator config",
 			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", customConfigData: &customConf}),
+			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},

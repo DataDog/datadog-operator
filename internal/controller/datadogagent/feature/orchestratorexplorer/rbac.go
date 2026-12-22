@@ -318,7 +318,7 @@ func getRBACPolicyRules(logger logr.Logger, crs []string, collectKubernetesNetwo
 }
 
 func getAutoscalingInstanceRBACPolicyRules() []rbacv1.PolicyRule {
-	verbs := []string{rbac.GetVerb, rbac.ListVerb, rbac.WatchVerb}
+	verbs := []string{rbac.ListVerb, rbac.WatchVerb}
 	return []rbacv1.PolicyRule{
 		{
 			APIGroups: []string{rbac.AppsAPIGroup},
