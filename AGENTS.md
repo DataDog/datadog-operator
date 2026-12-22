@@ -44,6 +44,5 @@ metadata:
 
 ## Pull Requests
 
-- Do **not** set a milestone or `qa/skip-qa` label on draft PRs; the milestone check is skipped for drafts. Add one of them when marking the PR ready for review, as described below.
-- Do **not** simply add `qa/skip-qa` to satisfy the PR linter. Assign the upcoming release milestone instead; only use `qa/skip-qa` when the change truly needs no QA (e.g. docs, tooling, or test-only changes with no impact on shipped behavior).
+- Do **not** simply add `qa/skip-qa` to satisfy the PR linter. Once the PR is ready for review, assign the upcoming release milestone instead; only use `qa/skip-qa` when the change truly needs no QA (e.g. docs, tooling, or test-only changes with no impact on shipped behavior).
 - Include clear QA instructions and how QA was performed locally so the change can be re-tested against the public image once the release candidate is released.
