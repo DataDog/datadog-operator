@@ -1433,7 +1433,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 1f8f648feb66ffcf048acf9795c07f6f
+    agent.datadoghq.com/agentspechash: 100bfe969e566fccc98f7d0c5974bb5f
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1530,6 +1530,8 @@ spec:
           value: /host/var/run/containerd/containerd.sock
         - name: DD_HOSTNAME_FILE
           value: /var/lib/cloud/data/instance-id
+        - name: DD_DATA_PLANE_ENABLED
+          value: "false"
         - name: DD_LANGUAGE_DETECTION_REPORTING_ENABLED
           value: "false"
         - name: DD_EXTRA_CONFIG_PROVIDERS

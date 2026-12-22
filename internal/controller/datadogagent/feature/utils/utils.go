@@ -36,6 +36,10 @@ const (
 	// agent_ipc unix socket transport; older agents ignore it and would silently
 	// lose config sync, so they keep the TCP port.
 	AgentIPCUnixSocketMinVersion = "7.87.0-0"
+	// DataPlaneConfigMinAgentVersion is the first Agent version that knows the `data_plane.enabled` setting. Older
+	// Agents warn about an unknown environment variable, so the Operator only sets DD_DATA_PLANE_ENABLED=false on
+	// this version and later.
+	DataPlaneConfigMinAgentVersion = "7.72.0-0"
 	// DefaultDataPlaneMinAgentVersion is the minimum Agent version that receives the Operator-level Data Plane default.
 	// Explicit Data Plane configuration remains available for older versions.
 	DefaultDataPlaneMinAgentVersion   = "7.84.0-0"
@@ -157,6 +161,13 @@ func DecodeStrictJSON(raw string, out any) error {
 // For older agents the Operator must set DD_USE_DOGSTATSD=false explicitly.
 func AgentSupportsADPDogstatsdDelegation(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
 	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), ADPDogstatsdDelegationMinVersion, nil)
+}
+
+// AgentSupportsDataPlaneConfig returns true if the Agent image selected by the spec knows `data_plane.enabled`.
+// An unparseable version (custom image) defaults to true: setting the variable on an Agent that ignores it only
+// logs a warning, while leaving it unset could let a newer Agent enable the Data Plane on its own.
+func AgentSupportsDataPlaneConfig(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), DataPlaneConfigMinAgentVersion, nil)
 }
 
 // IsDataPlaneEnabled returns true if the Data Plane is enabled. See ResolveDataPlane.

@@ -129,6 +129,13 @@ func TestRender_Golden(t *testing.T) {
 			golden:  "testdata/golden/minimal-baseline.golden.yaml",
 		},
 		{
+			// The single container runs the image entrypoint, which also starts the Data
+			// Plane, so the Core Agent must be told explicitly when the Data Plane is off.
+			name:    "single container dda, baseline (no provider)",
+			ddaFile: "testdata/single-container-dda.yaml",
+			golden:  "testdata/golden/single-container-baseline.golden.yaml",
+		},
+		{
 			// A user override re-adds volumes GKE Autopilot strips. Pre-refactor the
 			// overrides applied last and were stripped; post-refactor removals run
 			// before overrides, so override content survives — a reviewed diff.
