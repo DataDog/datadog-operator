@@ -48,25 +48,34 @@ func GetClusterChecksRunnerGroupName(dda metav1.Object, groupName string) string
 
 // NewClusterChecksRunnerGroupDeployment returns a runner group's Deployment. Its selector includes the
 // group label so it never overlaps the default Cluster Checks Runner or other groups.
-func NewClusterChecksRunnerGroupDeployment(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, groupName string) *appsv1.Deployment {
-	name := GetClusterChecksRunnerGroupName(dda, groupName)
+func NewClusterChecksRunnerGroupDeployment(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, group Group) *appsv1.Deployment {
+	name := GetClusterChecksRunnerGroupName(dda, group.Name)
 	selector := &metav1.LabelSelector{MatchLabels: map[string]string{
 		kubernetes.AppKubernetesInstanceLabelKey:   name,
 		apicommon.AgentDeploymentComponentLabelKey: constants.DefaultClusterChecksRunnerResourceSuffix,
-		ClusterChecksRunnerGroupLabelKey:           groupName,
+		ClusterChecksRunnerGroupLabelKey:           group.Name,
 	}}
-	return newClusterChecksRunnerDeployment(dda, ddaSpec, name, selector)
+	return newClusterChecksRunnerDeployment(dda, ddaSpec, name, selector, GroupDatadogYAMLOverride(ddaSpec, group))
+}
+
+// GroupDatadogYAMLOverride returns the override whose custom `datadog.yaml` a runner group uses: the group's own when it
+// sets one, since the group override is applied after the component-level one, and the component-level one otherwise.
+func GroupDatadogYAMLOverride(ddaSpec *v2alpha1.DatadogAgentSpec, group Group) *v2alpha1.DatadogAgentComponentOverride {
+	if common.HasCustomDatadogYAML(group.Override) {
+		return group.Override
+	}
+	return ddaSpec.Override[v2alpha1.ClusterChecksRunnerComponentName]
 }
 
 // NewDefaultClusterChecksRunnerDeployment return a new default cluster-checks-runner deployment
 func NewDefaultClusterChecksRunnerDeployment(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) *appsv1.Deployment {
-	return newClusterChecksRunnerDeployment(dda, ddaSpec, GetClusterChecksRunnerName(dda), nil)
+	return newClusterChecksRunnerDeployment(dda, ddaSpec, GetClusterChecksRunnerName(dda), nil, ddaSpec.Override[v2alpha1.ClusterChecksRunnerComponentName])
 }
 
-func newClusterChecksRunnerDeployment(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, name string, selector *metav1.LabelSelector) *appsv1.Deployment {
+func newClusterChecksRunnerDeployment(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, name string, selector *metav1.LabelSelector, datadogYAMLOverride *v2alpha1.DatadogAgentComponentOverride) *appsv1.Deployment {
 	deployment := common.NewDeployment(dda, constants.DefaultClusterChecksRunnerResourceSuffix, name, common.GetAgentVersion(dda), selector)
 
-	podTemplate := NewDefaultClusterChecksRunnerPodTemplateSpec(dda, ddaSpec)
+	podTemplate := newClusterChecksRunnerPodTemplateSpec(dda, ddaSpec, datadogYAMLOverride)
 	maps.Copy(podTemplate.Labels, deployment.GetLabels())
 
 	maps.Copy(podTemplate.Annotations, deployment.GetAnnotations())
@@ -78,6 +87,12 @@ func newClusterChecksRunnerDeployment(dda metav1.Object, ddaSpec *v2alpha1.Datad
 
 // NewDefaultClusterChecksRunnerPodTemplateSpec returns a default cluster-checks-runner for the cluster-agent deployment
 func NewDefaultClusterChecksRunnerPodTemplateSpec(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) *corev1.PodTemplateSpec {
+	return newClusterChecksRunnerPodTemplateSpec(dda, ddaSpec, ddaSpec.Override[v2alpha1.ClusterChecksRunnerComponentName])
+}
+
+// newClusterChecksRunnerPodTemplateSpec builds the runner's pod template. datadogYAMLOverride is the override that
+// provides the runner's custom `datadog.yaml`.
+func newClusterChecksRunnerPodTemplateSpec(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, datadogYAMLOverride *v2alpha1.DatadogAgentComponentOverride) *corev1.PodTemplateSpec {
 	volumes := []corev1.Volume{
 		common.GetVolumeInstallInfo(dda),
 		common.GetVolumeForConfig(),
@@ -110,7 +125,7 @@ func NewDefaultClusterChecksRunnerPodTemplateSpec(dda metav1.Object, ddaSpec *v2
 			Labels:      make(map[string]string),
 			Annotations: make(map[string]string),
 		},
-		Spec: defaultPodSpec(dda, volumes, volumeMounts, defaultEnvVars(dda, ddaSpec)),
+		Spec: defaultPodSpec(dda, volumes, volumeMounts, defaultEnvVars(dda, ddaSpec, datadogYAMLOverride)),
 	}
 
 	return template
@@ -238,7 +253,7 @@ func defaultPodSpec(dda metav1.Object, volumes []corev1.Volume, volumeMounts []c
 	return podSpec
 }
 
-func defaultEnvVars(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) []corev1.EnvVar {
+func defaultEnvVars(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, datadogYAMLOverride *v2alpha1.DatadogAgentComponentOverride) []corev1.EnvVar {
 	envVars := []corev1.EnvVar{
 		{
 			Name:  common.DDClusterAgentKubeServiceName,
@@ -321,7 +336,7 @@ func defaultEnvVars(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) []cor
 	// The runner runs `agent run` with no Agent Data Plane next to it. Without this, an Agent that defaults
 	// `data_plane.enabled` to true would hand DogStatsD (used by JMX checks when the user enables it) to a Data Plane
 	// that isn't running. Global and override env are applied after these defaults, so a user value still wins.
-	if common.ShouldSetDataPlaneDisabled(ddaSpec, v2alpha1.ClusterChecksRunnerComponentName) {
+	if common.ShouldSetDataPlaneDisabled(datadogYAMLOverride) {
 		envVars = append(envVars, common.DataPlaneDisabledEnvVar())
 	}
 

@@ -72,9 +72,12 @@ func (f *dataPlaneFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 			IsRequired: &f.enabled,
 			Containers: []apicommon.AgentContainerName{apicommon.AgentDataPlaneContainerName},
 		}
-	} else if common.ShouldSetDataPlaneDisabled(ddaSpec, v2alpha1.NodeAgentComponentName) {
+	} else if nodeAgent := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; common.ShouldSetDataPlaneDisabled(nodeAgent) {
 		// A disabled Data Plane still configures the Core Agent, without requiring it.
 		f.setDisabled = true
+		if common.DataPlaneCustomConfigUnchecked(nodeAgent) {
+			f.logger.V(1).Info("Setting DD_DATA_PLANE_ENABLED=false on the node Agent; data_plane.enabled in the datadog.yaml ConfigMap can't be checked and is overridden. Set DD_DATA_PLANE_ENABLED in the node Agent env to change it.")
+		}
 		reqComp.Agent = feature.RequiredComponent{
 			Containers: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName},
 		}

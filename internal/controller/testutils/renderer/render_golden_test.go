@@ -38,19 +38,14 @@ const goldenFIPSImageTag = "1.1.29"
 // (e.g. testdata/override-dda.yaml already overrides nodeAgent.volumes)
 // instead of replacing it.
 func pinImageTags(dda *datadoghqv2alpha1.DatadogAgent) {
-	pinImageTagsTo(dda, goldenImageTag)
-}
-
-// pinImageTagsTo is pinImageTags with an explicit tag, for cases whose behavior is gated on a newer Agent.
-func pinImageTagsTo(dda *datadoghqv2alpha1.DatadogAgent, tag string) {
 	if dda.Spec.Override == nil {
 		dda.Spec.Override = map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{}
 	}
-	setImageTag(dda, datadoghqv2alpha1.NodeAgentComponentName, tag)
-	setImageTag(dda, datadoghqv2alpha1.ClusterAgentComponentName, tag)
+	setImageTag(dda, datadoghqv2alpha1.NodeAgentComponentName)
+	setImageTag(dda, datadoghqv2alpha1.ClusterAgentComponentName)
 	if dda.Spec.Features != nil && dda.Spec.Features.ClusterChecks != nil &&
 		apiutils.BoolValue(dda.Spec.Features.ClusterChecks.UseClusterChecksRunners) {
-		setImageTag(dda, datadoghqv2alpha1.ClusterChecksRunnerComponentName, tag)
+		setImageTag(dda, datadoghqv2alpha1.ClusterChecksRunnerComponentName)
 	}
 	pinFIPSImageTag(dda)
 }
@@ -64,13 +59,13 @@ func pinFIPSImageTag(dda *datadoghqv2alpha1.DatadogAgent) {
 	dda.Spec.Global.FIPS.Image = &datadoghqv2alpha1.AgentImageConfig{Tag: goldenFIPSImageTag}
 }
 
-func setImageTag(dda *datadoghqv2alpha1.DatadogAgent, component datadoghqv2alpha1.ComponentName, tag string) {
+func setImageTag(dda *datadoghqv2alpha1.DatadogAgent, component datadoghqv2alpha1.ComponentName) {
 	override, ok := dda.Spec.Override[component]
 	if !ok || override == nil {
 		override = &datadoghqv2alpha1.DatadogAgentComponentOverride{}
 		dda.Spec.Override[component] = override
 	}
-	override.Image = &datadoghqv2alpha1.AgentImageConfig{Tag: tag}
+	override.Image = &datadoghqv2alpha1.AgentImageConfig{Tag: goldenImageTag}
 }
 
 // TestRender_Golden is the regression safety net for the GKE Autopilot refactor
@@ -93,9 +88,7 @@ func TestRender_Golden(t *testing.T) {
 		// means "not authorized", under which the OpenShift ServiceAccount wiring must
 		// make no change at all.
 		sccAllowed bool
-		// imageTag overrides goldenImageTag for cases whose behavior is gated on a newer Agent.
-		imageTag string
-		golden   string
+		golden     string
 	}{
 		{
 			name:      "comprehensive dda, autopilot",
@@ -136,13 +129,12 @@ func TestRender_Golden(t *testing.T) {
 			golden:  "testdata/golden/minimal-baseline.golden.yaml",
 		},
 		{
-			// The single container runs the image entrypoint, which also starts the Data
-			// Plane. From 7.88 the Agent defaults data_plane.enabled to true, so the Core
-			// Agent must be told explicitly when the Data Plane is off.
-			name:     "single container dda, baseline (no provider)",
-			ddaFile:  "testdata/single-container-dda.yaml",
-			imageTag: "7.88.0",
-			golden:   "testdata/golden/single-container-baseline.golden.yaml",
+			// The single container runs the image entrypoint (s6 /init), which also starts
+			// the Data Plane, so the Core Agent must be told explicitly when the Operator
+			// resolved the Data Plane off.
+			name:    "single container dda, baseline (no provider)",
+			ddaFile: "testdata/single-container-dda.yaml",
+			golden:  "testdata/golden/single-container-baseline.golden.yaml",
 		},
 		{
 			// A user override re-adds volumes GKE Autopilot strips. Pre-refactor the
@@ -259,11 +251,7 @@ func TestRender_Golden(t *testing.T) {
 			if tt.provider != "" {
 				dda.Annotations[kubernetes.ProviderAnnotationKey] = tt.provider
 			}
-			if tt.imageTag != "" {
-				pinImageTagsTo(dda, tt.imageTag)
-			} else {
-				pinImageTags(dda)
-			}
+			pinImageTags(dda)
 
 			objects, scheme, err := Render(Options{DDA: dda, SCCAllowed: tt.sccAllowed})
 			require.NoError(t, err)

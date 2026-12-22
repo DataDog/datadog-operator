@@ -81,13 +81,27 @@ func TestRender_DataPlaneEnabledEnv(t *testing.T) {
 			wantRunner: "true",
 		},
 		{
-			name:    "Agents that default data_plane.enabled to false keep their preflight mode",
+			name:    "user sets data_plane.enabled in the inline custom datadog.yaml",
 			ddaFile: "testdata/comprehensive-dda.yaml",
 			mutate: func(dda *v2alpha1.DatadogAgent) {
-				pinImageTagsTo(dda, "7.87.2")
+				customConfig := map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+					v2alpha1.AgentGeneralConfigFile: {ConfigData: new("data_plane:\n  enabled: true\n")},
+				}
+				nodeAgentOverride(dda).CustomConfigurations = customConfig
+				componentOverride(dda, v2alpha1.ClusterChecksRunnerComponentName).CustomConfigurations = customConfig
 			},
 			wantNode:   unset,
 			wantRunner: unset,
+		},
+		{
+			name:    "old Agents get the explicit false too",
+			ddaFile: "testdata/comprehensive-dda.yaml",
+			mutate: func(dda *v2alpha1.DatadogAgent) {
+				nodeAgentOverride(dda).Image = &v2alpha1.AgentImageConfig{Tag: "7.71.0"}
+				componentOverride(dda, v2alpha1.ClusterChecksRunnerComponentName).Image = &v2alpha1.AgentImageConfig{Tag: "7.71.0"}
+			},
+			wantNode:   "false",
+			wantRunner: "false",
 		},
 		{
 			name:     "single container strategy, Data Plane off",
@@ -108,8 +122,7 @@ func TestRender_DataPlaneEnabledEnv(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dda, err := LoadDDA(tt.ddaFile)
 			require.NoError(t, err)
-			// The first Agent that defaults data_plane.enabled to true.
-			pinImageTagsTo(dda, "7.88.0")
+			pinImageTags(dda)
 			if dda.Spec.Features == nil {
 				dda.Spec.Features = &v2alpha1.DatadogFeatures{}
 			}
