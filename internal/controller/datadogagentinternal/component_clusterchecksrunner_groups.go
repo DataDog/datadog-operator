@@ -53,10 +53,29 @@ func (r *Reconciler) ReconcileClusterChecksRunnerGroups(ctx context.Context, par
 		}
 	}
 
+	coreAutoscaled, err := r.coreGroupAutoscaled(ddai, groups)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "not autoscaling the core cluster checks runner group")
+	}
+
 	var result reconcile.Result
 	var errs []error
+	var deleteErr error
+	if !coreAutoscaled {
+		if deleteErr = r.deleteCoreGroupAutoscaler(ctx, ddai); deleteErr != nil {
+			errs = append(errs, deleteErr)
+		}
+	}
 	for _, group := range groups {
-		res, err := r.reconcileClusterChecksRunnerGroup(ctx, params, group)
+		// The autoscaler would undo the Operator's sizing.
+		if deleteErr != nil && group.Name == componentccr.CoreGroupName {
+			continue
+		}
+		autoscaled := coreAutoscaled && group.Name == componentccr.CoreGroupName
+		res, err := r.reconcileClusterChecksRunnerGroup(ctx, params, group, autoscaled)
+		if err == nil && autoscaled {
+			err = r.reconcileCoreGroupAutoscaler(ctx, ddai)
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cluster checks runner group %q: %w", group.Name, err))
 		}
@@ -170,7 +189,7 @@ func (r *Reconciler) clusterChecksRunnerGroupAvailable(ctx context.Context, ddai
 		status.AvailableReplicas > status.Replicas-status.UpdatedReplicas, nil
 }
 
-func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, params *ReconcileComponentParams, group componentccr.Group) (reconcile.Result, error) {
+func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, params *ReconcileComponentParams, group componentccr.Group, autoscaled bool) (reconcile.Result, error) {
 	ddai := params.DDAI
 	deployment := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, group.Name)
 
@@ -202,7 +221,16 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 		}
 	}
 
-	if group.Name == componentccr.CoreGroupName && deployment.Spec.Replicas == nil && coreGroupSizingEnabled(ddai) {
+	keepReplicas := false
+	if autoscaled {
+		var err error
+		if keepReplicas, err = r.deploymentExists(ctx, deployment); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	if keepReplicas {
+		deployment.Spec.Replicas = nil
+	} else if group.Name == componentccr.CoreGroupName && deployment.Spec.Replicas == nil && coreGroupSizingEnabled(ddai) {
 		if err := r.sizeCoreGroup(ctx, deployment); err != nil {
 			objLogger.Error(err, "sizing the core cluster checks runner group")
 		}

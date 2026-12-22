@@ -50,6 +50,10 @@ const AnnotationExperimentalCoreGroupSizing = "experimental.agent.datadoghq.com/
 // check runs on runners.
 const AnnotationExperimentalClusterAgentAutoscalingInstance = "experimental.agent.datadoghq.com/cluster-agent-autoscaling-instance-enabled"
 
+// AnnotationExperimentalCoreRunnerGroupAutoscaling scales the core runner group with a DatadogPodAutoscaler when "true".
+// It turns on the Cluster Agent's workload autoscaling when the DatadogAgent leaves it unset.
+const AnnotationExperimentalCoreRunnerGroupAutoscaling = "experimental.agent.datadoghq.com/core-runner-group-autoscaling-enabled"
+
 // Fleet pending-operation annotations. The fleet daemon writes these
 // annotations to durably track the single in-flight async operation for a DDA
 // so it can recover after restarts.
