@@ -13,10 +13,10 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
-// DataPlaneConfigMinAgentVersion is the first Agent version that knows the `data_plane.enabled` setting. Older Agents
-// warn about an unknown environment variable, so the Operator only sets DD_DATA_PLANE_ENABLED=false on this version
-// and later.
-const DataPlaneConfigMinAgentVersion = "7.72.0-0"
+// DataPlaneDisabledMinAgentVersion is the first Agent version that defaults `data_plane.enabled` to true in its Linux
+// image. Older Agents default it to false, and their Data Plane preflight mode only runs while that false comes from
+// the default, so an explicit DD_DATA_PLANE_ENABLED=false would turn preflight off without protecting anything.
+const DataPlaneDisabledMinAgentVersion = "7.88.0-0"
 
 // DataPlaneDisabledEnvVar returns DD_DATA_PLANE_ENABLED=false.
 func DataPlaneDisabledEnvVar() corev1.EnvVar {
@@ -28,15 +28,16 @@ func DataPlaneDisabledEnvVar() corev1.EnvVar {
 //
 // The Agent defaults `data_plane.enabled` to true in its Linux image, in which case the Core Agent hands DogStatsD to a
 // Data Plane that isn't running. The Operator leaves the setting alone when:
-//   - the component's Agent is older than DataPlaneConfigMinAgentVersion and doesn't know the setting. An unparseable
-//     version (custom image) still gets the variable: an Agent that ignores it only logs a warning.
+//   - the component's Agent is older than DataPlaneDisabledMinAgentVersion, so it already defaults the setting to
+//     false. An unparseable version (custom image) still gets the variable: on a newer Agent, leaving it unset would
+//     silently drop DogStatsD traffic, while on an older one the explicit false only turns off the preflight check.
 //   - the component's custom `datadog.yaml` sets `data_plane.enabled`, which the environment variable would override.
 //     A `datadog.yaml` in a referenced ConfigMap can't be read from the spec and is not considered.
 //
 // Environment variables set by the user (`spec.global.env`, component and container overrides) are applied after the
 // Operator's defaults and features, so callers must make sure they still win.
 func ShouldSetDataPlaneDisabled(spec *v2alpha1.DatadogAgentSpec, componentName v2alpha1.ComponentName) bool {
-	if !utils.IsAboveMinVersion(GetComponentVersionFromSpec(spec, componentName), DataPlaneConfigMinAgentVersion, nil) {
+	if !utils.IsAboveMinVersion(GetComponentVersionFromSpec(spec, componentName), DataPlaneDisabledMinAgentVersion, nil) {
 		return false
 	}
 	return !dataPlaneEnabledSetInCustomConfig(spec, componentName)

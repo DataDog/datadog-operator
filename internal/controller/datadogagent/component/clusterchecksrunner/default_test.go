@@ -314,23 +314,23 @@ func TestDefaultEnvVarsDataPlaneDisabled(t *testing.T) {
 		wantSet bool
 	}{
 		{
-			name:    "default image runs agent run without a Data Plane",
-			dda:     &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"}},
+			name:    "Agent that defaults data_plane.enabled to true runs agent run without a Data Plane",
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.88.0"}}),
 			wantSet: true,
 		},
 		{
 			name:    "JMX image, whose checks rely on DogStatsD",
-			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.80.2-jmx"}}),
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.88.0-jmx"}}),
 			wantSet: true,
 		},
 		{
-			name:    "Agent too old for data_plane.enabled",
-			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.71.0"}}),
+			name:    "Agent that defaults data_plane.enabled to false",
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}}),
 			wantSet: false,
 		},
 		{
 			name: "custom datadog.yaml sets data_plane.enabled",
-			dda: withCCROverride(v2alpha1.DatadogAgentComponentOverride{CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+			dda: withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.88.0"}, CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
 				v2alpha1.AgentGeneralConfigFile: {ConfigData: new("data_plane:\n  enabled: true\n")},
 			}}),
 			wantSet: false,

@@ -26,6 +26,10 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 )
 
+// gatedAgentImage is the first Agent that defaults data_plane.enabled to true, which the Operator answers with an
+// explicit false when the Data Plane is off.
+const gatedAgentImage = "agent:7.88.0"
+
 func Test_dataPlaneFeature(t *testing.T) {
 	dataPlaneEnabledEnvVar := &corev1.EnvVar{
 		Name:  common.DDDataPlaneEnabled,
@@ -71,6 +75,7 @@ func Test_dataPlaneFeature(t *testing.T) {
 		{
 			Name: "data plane disabled (default)",
 			DDA: testutils.NewDatadogAgentBuilder().
+				WithNodeAgentImage(gatedAgentImage).
 				BuildWithDefaults(),
 			WantConfigure: true,
 			Agent:         wantDataPlaneDisabled("DD_DATA_PLANE_ENABLED should be false when the Operator-level default is disabled"),
@@ -83,13 +88,14 @@ func Test_dataPlaneFeature(t *testing.T) {
 			FeatureOptions: &feature.Options{
 				DefaultDataPlaneEnabled: true,
 			},
-			WantConfigure: true,
-			Agent:         wantDataPlaneDisabled("DD_DATA_PLANE_ENABLED should be false when the Agent is too old for the Operator-level default"),
+			WantConfigure: false,
+			Agent:         wantNoDataPlaneConfig("DD_DATA_PLANE_ENABLED should not be set on an Agent that already defaults data_plane.enabled to false"),
 		},
 		{
 			Name: "data plane disabled when it has no active pipeline",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithDataPlaneDogstatsdEnabled(false).
+				WithNodeAgentImage(gatedAgentImage).
 				BuildWithDefaults(),
 			FeatureOptions: &feature.Options{
 				DefaultDataPlaneEnabled: true,
@@ -98,12 +104,20 @@ func Test_dataPlaneFeature(t *testing.T) {
 			Agent:         wantDataPlaneDisabled("DD_DATA_PLANE_ENABLED should be false when the Data Plane has no active pipeline"),
 		},
 		{
-			Name: "data plane disabled leaves Agents without data_plane.enabled alone",
+			Name: "data plane disabled leaves Agents that default data_plane.enabled to false alone",
 			DDA: testutils.NewDatadogAgentBuilder().
-				WithNodeAgentImage("agent:7.71.0").
+				WithNodeAgentImage("agent:7.87.2").
 				BuildWithDefaults(),
 			WantConfigure: false,
-			Agent:         wantNoDataPlaneConfig("DD_DATA_PLANE_ENABLED should not be set on an Agent that does not know data_plane.enabled"),
+			Agent:         wantNoDataPlaneConfig("DD_DATA_PLANE_ENABLED should not be set on an Agent that defaults data_plane.enabled to false, to keep its preflight mode"),
+		},
+		{
+			Name: "data plane disabled on the first Agent that defaults data_plane.enabled to true",
+			DDA: testutils.NewDatadogAgentBuilder().
+				WithNodeAgentImage("agent:7.88.0-rc.1").
+				BuildWithDefaults(),
+			WantConfigure: true,
+			Agent:         wantDataPlaneDisabled("DD_DATA_PLANE_ENABLED should be false on an Agent that defaults data_plane.enabled to true"),
 		},
 		{
 			Name: "data plane disabled with an unparseable Agent version",
@@ -121,6 +135,7 @@ func Test_dataPlaneFeature(t *testing.T) {
 						v2alpha1.AgentGeneralConfigFile: {ConfigData: new("data_plane:\n  enabled: true\n")},
 					},
 				}).
+				WithNodeAgentImage(gatedAgentImage).
 				BuildWithDefaults(),
 			WantConfigure: false,
 			Agent:         wantNoDataPlaneConfig("DD_DATA_PLANE_ENABLED should not override data_plane.enabled from the custom datadog.yaml"),
@@ -179,6 +194,7 @@ func Test_dataPlaneFeature(t *testing.T) {
 			Name: "data plane explicitly disabled via CRD overrides feature default",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithDataPlaneEnabled(false).
+				WithNodeAgentImage(gatedAgentImage).
 				BuildWithDefaults(),
 			FeatureOptions: &feature.Options{
 				DefaultDataPlaneEnabled: true,
@@ -192,6 +208,7 @@ func Test_dataPlaneFeature(t *testing.T) {
 				WithAnnotations(map[string]string{
 					utils.EnableADPAnnotation: "false",
 				}).
+				WithNodeAgentImage(gatedAgentImage).
 				BuildWithDefaults(),
 			FeatureOptions: &feature.Options{
 				DefaultDataPlaneEnabled: true,
@@ -256,6 +273,7 @@ func Test_dataPlaneFeature(t *testing.T) {
 				WithAnnotations(map[string]string{
 					utils.EnableADPAnnotation: "true",
 				}).
+				WithNodeAgentImage(gatedAgentImage).
 				BuildWithDefaults(),
 			WantConfigure: true,
 			Agent:         wantDataPlaneDisabled("DD_DATA_PLANE_ENABLED should be false when the CRD explicitly disables Data Plane"),
@@ -312,6 +330,7 @@ func TestDataPlaneDisabledSingleContainerStrategy(t *testing.T) {
 	dda := testutils.NewDatadogAgentBuilder().
 		WithSingleContainerStrategy(true).
 		WithDataPlaneEnabled(false).
+		WithNodeAgentImage(gatedAgentImage).
 		BuildWithDefaults()
 	f := buildDataPlaneFeature(&feature.Options{DefaultDataPlaneEnabled: true})
 	reqComp := f.Configure(dda, &dda.Spec, nil)

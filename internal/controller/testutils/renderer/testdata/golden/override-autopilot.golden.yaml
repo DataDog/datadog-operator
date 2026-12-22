@@ -1322,7 +1322,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 50aeb4de276a267d73298e0d9c20507c
+    agent.datadoghq.com/agentspechash: de4fd54e2328ab10b33a78e33aa74e5a
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1423,8 +1423,6 @@ spec:
           value: '["gcp"]'
         - name: DD_PROVIDER_KIND
           value: gke-autopilot
-        - name: DD_DATA_PLANE_ENABLED
-          value: "false"
         - name: DD_LANGUAGE_DETECTION_REPORTING_ENABLED
           value: "false"
         - name: DD_EXTRA_CONFIG_PROVIDERS

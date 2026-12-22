@@ -1310,7 +1310,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: b3ed3179c308720c893163dbbf6dcb6a
+    agent.datadoghq.com/agentspechash: d1837d4b5951f09e73c39025964ebef6
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1402,8 +1402,6 @@ spec:
               key: token
               name: datadog-agent-token
         - name: DD_KUBELET_TLS_VERIFY
-          value: "false"
-        - name: DD_DATA_PLANE_ENABLED
           value: "false"
         - name: DD_LANGUAGE_DETECTION_REPORTING_ENABLED
           value: "false"

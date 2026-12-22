@@ -81,11 +81,10 @@ func TestRender_DataPlaneEnabledEnv(t *testing.T) {
 			wantRunner: "true",
 		},
 		{
-			name:    "Agents that do not know data_plane.enabled",
+			name:    "Agents that default data_plane.enabled to false keep their preflight mode",
 			ddaFile: "testdata/comprehensive-dda.yaml",
 			mutate: func(dda *v2alpha1.DatadogAgent) {
-				nodeAgentOverride(dda).Image = &v2alpha1.AgentImageConfig{Tag: "7.71.0"}
-				componentOverride(dda, v2alpha1.ClusterChecksRunnerComponentName).Image = &v2alpha1.AgentImageConfig{Tag: "7.71.0"}
+				pinImageTagsTo(dda, "7.87.2")
 			},
 			wantNode:   unset,
 			wantRunner: unset,
@@ -109,7 +108,8 @@ func TestRender_DataPlaneEnabledEnv(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dda, err := LoadDDA(tt.ddaFile)
 			require.NoError(t, err)
-			pinImageTags(dda)
+			// The first Agent that defaults data_plane.enabled to true.
+			pinImageTagsTo(dda, "7.88.0")
 			if dda.Spec.Features == nil {
 				dda.Spec.Features = &v2alpha1.DatadogFeatures{}
 			}

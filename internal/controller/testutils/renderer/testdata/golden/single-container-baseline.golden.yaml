@@ -85,6 +85,34 @@ metadata:
     app.kubernetes.io/part-of: -datadog--agent
     app.kubernetes.io/version: ""
     operator.datadoghq.com/managed-by-store: "true"
+  name: -datadog-agent-instrumentation-crd-dca
+rules:
+- apiGroups:
+  - datadoghq.com
+  resources:
+  - datadoginstrumentations
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - datadoghq.com
+  resources:
+  - datadoginstrumentations/status
+  verbs:
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/instance: datadog-agent
+    app.kubernetes.io/managed-by: datadog-operator
+    app.kubernetes.io/name: datadog-agent-deployment
+    app.kubernetes.io/part-of: -datadog--agent
+    app.kubernetes.io/version: ""
+    operator.datadoghq.com/managed-by-store: "true"
   name: -datadog-agent-ksm-core-dca
 rules:
 - apiGroups:
@@ -194,6 +222,15 @@ rules:
   - policy
   resources:
   - poddisruptionbudgets
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - resource.k8s.io
+  resources:
+  - devicetaintrules
+  - resourceclaims
+  - resourceslices
   verbs:
   - list
   - watch
@@ -672,6 +709,25 @@ metadata:
     app.kubernetes.io/part-of: -datadog--agent
     app.kubernetes.io/version: ""
     operator.datadoghq.com/managed-by-store: "true"
+  name: -datadog-agent-instrumentation-crd-dca
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: -datadog-agent-instrumentation-crd-dca
+subjects:
+- kind: ServiceAccount
+  name: datadog-agent-cluster-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/instance: datadog-agent
+    app.kubernetes.io/managed-by: datadog-operator
+    app.kubernetes.io/name: datadog-agent-deployment
+    app.kubernetes.io/part-of: -datadog--agent
+    app.kubernetes.io/version: ""
+    operator.datadoghq.com/managed-by-store: "true"
   name: -datadog-agent-ksm-core-dca
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -1106,7 +1162,7 @@ apiVersion: datadoghq.com/v1alpha1
 kind: DatadogAgentInternal
 metadata:
   annotations:
-    agent.datadoghq.com/ddaispechash: 7930b57bce23bdd2dc5e4c95b662cb8d
+    agent.datadoghq.com/ddaispechash: d3d27c829a8d3f866d6a03ea72107f97
   finalizers:
   - finalizer.datadoghq.com/datadogagentinternal
   labels:
@@ -1252,18 +1308,18 @@ spec:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       image:
-        tag: 7.80.0
+        tag: 7.88.0
     nodeAgent:
       annotations:
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       image:
-        tag: 7.80.0
+        tag: 7.88.0
 ---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: f351a143d708d7fe2bf9b2fddec7a847
+    agent.datadoghq.com/agentspechash: bc16ad62b4c40f761f1310c7fd9b280d
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1367,6 +1423,8 @@ spec:
           value: "true"
         - name: DD_DOGSTATSD_SOCKET
           value: /var/run/datadog/dsd.socket
+        - name: DD_INSTRUMENTATION_CRD_CONTROLLER_ENABLED
+          value: "true"
         - name: DD_IGNORE_AUTOCONF
           value: kubernetes_state
         - name: DD_PROCESS_CONFIG_RUN_IN_CORE_AGENT_ENABLED
@@ -1381,7 +1439,7 @@ spec:
           value: "true"
         - name: DD_REMOTE_CONFIGURATION_ENABLED
           value: "true"
-        image: registry.datadoghq.com/agent:7.80.0
+        image: registry.datadoghq.com/agent:7.88.0
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -1449,7 +1507,7 @@ spec:
           name: datadogrun
         - mountPath: /tmp
           name: tmpdir
-        - mountPath: /etc/passwd
+        - mountPath: /host/etc/passwd
           name: passwd
           readOnly: true
       initContainers:
@@ -1458,7 +1516,7 @@ spec:
         command:
         - bash
         - -c
-        image: registry.datadoghq.com/agent:7.80.0
+        image: registry.datadoghq.com/agent:7.88.0
         name: init-volume
         resources: {}
         volumeMounts:
@@ -1493,7 +1551,7 @@ spec:
               fieldPath: status.hostIP
         - name: DD_DISCOVERY_ENABLED
           value: "false"
-        image: registry.datadoghq.com/agent:7.80.0
+        image: registry.datadoghq.com/agent:7.88.0
         name: init-config
         resources: {}
         volumeMounts:
@@ -1565,7 +1623,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: e2980c33064c1821e6c16beb3e0decf5
+    agent.datadoghq.com/agentspechash: f53d2fcd2d2d998b8ee6b04b567fd0ee
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -1724,6 +1782,8 @@ spec:
           value: datadog-agent-leader-election
         - name: DD_CLUSTER_AGENT_TOKEN_NAME
           value: datadog-agent-token
+        - name: DD_INSTRUMENTATION_CRD_CONTROLLER_ENABLED
+          value: "true"
         - name: DD_KUBE_STATE_METRICS_CORE_ENABLED
           value: "true"
         - name: DD_KUBE_STATE_METRICS_CORE_CONFIGMAP_NAME
@@ -1734,7 +1794,7 @@ spec:
           value: "true"
         - name: DD_REMOTE_CONFIGURATION_ENABLED
           value: "true"
-        image: registry.datadoghq.com/cluster-agent:7.80.0
+        image: registry.datadoghq.com/cluster-agent:7.88.0
         livenessProbe:
           failureThreshold: 6
           httpGet:
