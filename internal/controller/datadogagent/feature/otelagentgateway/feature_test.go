@@ -396,3 +396,26 @@ func Test_otelAgentGatewayFeature_ManageClusterChecksRunner(t *testing.T) {
 	err := feat.ManageClusterChecksRunner(nil)
 	assert.NoError(t, err)
 }
+
+func Test_otelAgentGatewayFeature_GatewayServiceEnvVar(t *testing.T) {
+	dda := testutils.NewInitializedDatadogAgentBuilder("monitoring", "datadog").
+		WithOTelAgentGatewayEnabled(true).
+		Build()
+	feat := buildOtelAgentGatewayFeature(nil)
+	feat.Configure(dda, &dda.Spec, nil)
+
+	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: string(apicommon.OtelAgent)}}},
+	})
+	assert.NoError(t, feat.ManageOtelAgentGateway(mgr))
+
+	var service *corev1.EnvVar
+	for _, env := range mgr.EnvVarMgr.EnvVarsByC[apicommon.OtelAgent] {
+		if env.Name == DDOtelCollectorGatewayService {
+			service = env
+		}
+	}
+	if assert.NotNil(t, service) {
+		assert.Equal(t, "monitoring/datadog-otel-agent-gateway", service.Value)
+	}
+}
