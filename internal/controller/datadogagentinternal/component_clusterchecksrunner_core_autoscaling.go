@@ -44,6 +44,10 @@ const (
 	coreGroupMaxReplicas int32 = 3
 )
 
+// coreGroupCPURequest is the runners' CPU request when the user sets none. Without a request there are no CPU or
+// replica recommendations. Vertical scaling adjusts it afterwards.
+var coreGroupCPURequest = resource.MustParse("200m")
+
 // coreGroupAutoscaled returns whether a DatadogPodAutoscaler scales the core group. The error reports why it doesn't
 // when the annotation asks for it.
 func (r *Reconciler) coreGroupAutoscaled(ddai *v1alpha1.DatadogAgentInternal, groups []componentccr.Group) (bool, error) {
@@ -86,6 +90,25 @@ func (r *Reconciler) enableCoreGroupAutoscaling(ddai *v1alpha1.DatadogAgentInter
 		features.Autoscaling.Workload = &datadoghqv2alpha1.WorkloadAutoscalingFeatureConfig{}
 	}
 	features.Autoscaling.Workload.Enabled = new(true)
+}
+
+// setDefaultCPURequest leaves a container with a CPU limit alone, since Kubernetes uses the limit as the request.
+func setDefaultCPURequest(podSpec *corev1.PodSpec) {
+	for i := range podSpec.Containers {
+		container := &podSpec.Containers[i]
+		if container.Name != string(apicommon.ClusterChecksRunnersContainerName) {
+			continue
+		}
+		_, hasRequest := container.Resources.Requests[corev1.ResourceCPU]
+		_, hasLimit := container.Resources.Limits[corev1.ResourceCPU]
+		if hasRequest || hasLimit {
+			return
+		}
+		if container.Resources.Requests == nil {
+			container.Resources.Requests = corev1.ResourceList{}
+		}
+		container.Resources.Requests[corev1.ResourceCPU] = coreGroupCPURequest
+	}
 }
 
 func newCoreGroupAutoscaler(ddai *v1alpha1.DatadogAgentInternal) *v1alpha2.DatadogPodAutoscaler {

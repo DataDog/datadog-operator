@@ -13,8 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
+	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -115,6 +118,75 @@ func TestCoreGroupAutoscalerOwnsReplicas(t *testing.T) {
 			require.NoError(t, reconcileGroupsWith(r, off, true))
 			assert.Nil(t, coreAutoscaler(t, r))
 			assert.Equal(t, new(int32(3)), coreDeployment(t, r).Spec.Replicas, "the Operator takes the count back")
+		})
+	}
+}
+
+func TestCoreGroupAutoscalingCPURequest(t *testing.T) {
+	cpu := func(quantity string) corev1.ResourceList {
+		return corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(quantity)}
+	}
+	memory := corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("300Mi")}
+	override := func(resources corev1.ResourceRequirements) *datadoghqv2alpha1.DatadogAgentComponentOverride {
+		return &datadoghqv2alpha1.DatadogAgentComponentOverride{Containers: map[apicommon.AgentContainerName]*datadoghqv2alpha1.DatadogAgentGenericContainer{
+			apicommon.ClusterChecksRunnersContainerName: {Resources: &resources},
+		}}
+	}
+	for name, tt := range map[string]struct {
+		runner *datadoghqv2alpha1.DatadogAgentComponentOverride
+		group  *datadoghqv2alpha1.DatadogAgentComponentOverride
+		want   corev1.ResourceRequirements
+		off    corev1.ResourceRequirements
+	}{
+		"no request": {want: corev1.ResourceRequirements{Requests: cpu("200m")}},
+		"request on the runners": {
+			runner: override(corev1.ResourceRequirements{Requests: cpu("50m")}),
+			want:   corev1.ResourceRequirements{Requests: cpu("50m")},
+			off:    corev1.ResourceRequirements{Requests: cpu("50m")},
+		},
+		"request on the group": {
+			group: override(corev1.ResourceRequirements{Requests: cpu("1")}),
+			want:  corev1.ResourceRequirements{Requests: cpu("1")},
+			off:   corev1.ResourceRequirements{Requests: cpu("1")},
+		},
+		"limit only": {
+			runner: override(corev1.ResourceRequirements{Limits: cpu("100m")}),
+			want:   corev1.ResourceRequirements{Limits: cpu("100m")},
+			off:    corev1.ResourceRequirements{Limits: cpu("100m")},
+		},
+		"memory only": {
+			runner: override(corev1.ResourceRequirements{Requests: memory}),
+			want:   corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: memory[corev1.ResourceMemory]}},
+			off:    corev1.ResourceRequirements{Requests: memory},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAutoscalingTestReconciler(t, 0)
+			var groups []componentccr.Group
+			if tt.group != nil {
+				groups = []componentccr.Group{{Name: componentccr.CoreGroupName, Override: tt.group}}
+			}
+			ddai := newTestDDAI("foo", groups, true)
+			if tt.runner != nil {
+				if ddai.Spec.Override == nil {
+					ddai.Spec.Override = map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{}
+				}
+				ddai.Spec.Override[datadoghqv2alpha1.ClusterChecksRunnerComponentName] = tt.runner
+			}
+			assertResources := func(want corev1.ResourceRequirements) {
+				t.Helper()
+				require.NoError(t, reconcileGroupsWith(r, ddai, true))
+				containers := coreDeployment(t, r).Spec.Template.Spec.Containers
+				require.Len(t, containers, 1)
+				got := containers[0].Resources
+				assert.True(t, apiequality.Semantic.DeepEqual(want, got), "want %v, got %v", want, got)
+			}
+
+			assertResources(tt.off)
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
+			assertResources(tt.want)
+			delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling)
+			assertResources(tt.off)
 		})
 	}
 }

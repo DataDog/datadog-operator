@@ -223,6 +223,7 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 
 	keepReplicas := false
 	if autoscaled {
+		setDefaultCPURequest(&deployment.Spec.Template.Spec)
 		var err error
 		if keepReplicas, err = r.deploymentExists(ctx, deployment); err != nil {
 			return reconcile.Result{}, err
