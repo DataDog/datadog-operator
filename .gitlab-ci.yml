@@ -1039,7 +1039,7 @@ publish_community_operators:
   needs:
     - "publish_redhat_public_tag"
   tags:
-    - "docker-in-docker:amd64"
+    - "arch:amd64"
   image: $OCTO_JOB_DOCKER_IMAGE
   id_tokens:
     DDOCTOSTS_ID_TOKEN:
