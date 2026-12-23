@@ -149,8 +149,7 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 		errs = append(errs, fmt.Errorf("skipping cluster checks runner group %q: %s", group.Name, reason))
 	}
 
-	_, coreValue := annotation(obj, v2alpha1.AnnotationExperimentalCoreChecksRunnerDefault, v2alpha1.DeprecatedAnnotationExperimentalCoreChecksRunnerDefault)
-	coreEnabled, _ := strconv.ParseBool(coreValue)
+	coreEnabled, _ := strconv.ParseBool(obj.GetAnnotations()[v2alpha1.AnnotationExperimentalCoreChecksRunnerDefault])
 	core := Group{Name: CoreGroupName}
 
 	var groups []Group
@@ -224,23 +223,15 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 }
 
 func annotationGroups(obj metav1.Object) ([]Group, error) {
-	key, raw := annotation(obj, v2alpha1.AnnotationExperimentalClusterChecksRunnerGroups, v2alpha1.DeprecatedAnnotationExperimentalClusterChecksRunnerGroups)
+	raw := obj.GetAnnotations()[v2alpha1.AnnotationExperimentalClusterChecksRunnerGroups]
 	if raw == "" {
 		return nil, nil
 	}
 	var groups []Group
 	if err := json.Unmarshal([]byte(raw), &groups); err != nil {
-		return nil, fmt.Errorf("ignoring the %s annotation: %w", key, err)
+		return nil, fmt.Errorf("ignoring the %s annotation: %w", v2alpha1.AnnotationExperimentalClusterChecksRunnerGroups, err)
 	}
 	return groups, nil
-}
-
-// annotation returns the key that applies and its value: key when set, else its deprecated alias.
-func annotation(obj metav1.Object, key, deprecatedKey string) (string, string) {
-	if value, ok := obj.GetAnnotations()[key]; ok {
-		return key, value
-	}
-	return deprecatedKey, obj.GetAnnotations()[deprecatedKey]
 }
 
 // invalidName returns why a group name can't name its Deployment, or "" when it can.

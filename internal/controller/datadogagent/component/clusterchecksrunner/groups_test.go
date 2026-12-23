@@ -19,11 +19,9 @@ import (
 )
 
 const (
-	groupsKey    = v2alpha1.AnnotationExperimentalClusterChecksRunnerGroups
-	coreKey      = v2alpha1.AnnotationExperimentalCoreChecksRunnerDefault
-	oldGroupsKey = v2alpha1.DeprecatedAnnotationExperimentalClusterChecksRunnerGroups
-	oldCoreKey   = v2alpha1.DeprecatedAnnotationExperimentalCoreChecksRunnerDefault
-	kafkaGroups  = `[{"name":"kafka","checks":["kafka_consumer"]}]`
+	groupsKey   = v2alpha1.AnnotationExperimentalClusterChecksRunnerGroups
+	coreKey     = v2alpha1.AnnotationExperimentalCoreChecksRunnerDefault
+	kafkaGroups = `[{"name":"kafka","checks":["kafka_consumer"]}]`
 )
 
 var kafka = Group{Name: "kafka", Checks: []string{"kafka_consumer"}}
@@ -80,9 +78,6 @@ func TestDeclaredGroups(t *testing.T) {
 		{name: "core only", annotations: map[string]string{coreKey: "true"}, want: []Group{core()}},
 		{name: "core is listed first", annotations: map[string]string{coreKey: "true", groupsKey: kafkaGroups}, want: []Group{core(), kafka}},
 		{name: "core annotation set to false", annotations: map[string]string{coreKey: "false"}},
-		{name: "deprecated keys still apply", annotations: map[string]string{oldCoreKey: "true", oldGroupsKey: kafkaGroups}, want: []Group{core(), kafka}},
-		{name: "new keys take precedence over deprecated ones", annotations: map[string]string{coreKey: "false", oldCoreKey: "true", groupsKey: "[]", oldGroupsKey: kafkaGroups}},
-		{name: "malformed deprecated groups annotation", annotations: map[string]string{oldGroupsKey: "not-json"}, wantErr: true},
 		{
 			name:        "a user group claiming a core check takes it from core",
 			annotations: map[string]string{coreKey: "true", groupsKey: `[{"name":"ksm","checks":["kubernetes_state_core"]},{"name":"kafka","checks":["kafka_consumer"]}]`},

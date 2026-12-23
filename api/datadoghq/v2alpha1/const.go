@@ -50,14 +50,6 @@ const AnnotationExperimentalCoreGroupSizing = "experimental.agent.datadoghq.com/
 // check runs on runners.
 const AnnotationExperimentalClusterAgentAutoscalingInstance = "experimental.agent.datadoghq.com/cluster-agent-autoscaling-instance-enabled"
 
-// Keys released in v1.33.0, still read when the new key isn't set.
-const (
-	// Deprecated: use AnnotationExperimentalClusterChecksRunnerGroups.
-	DeprecatedAnnotationExperimentalClusterChecksRunnerGroups = "agent.datadoghq.com/experimental-cluster-checks-runner-groups"
-	// Deprecated: use AnnotationExperimentalCoreChecksRunnerDefault.
-	DeprecatedAnnotationExperimentalCoreChecksRunnerDefault = "agent.datadoghq.com/experimental-core-checks-runner-default"
-)
-
 // Fleet pending-operation annotations. The fleet daemon writes these
 // annotations to durably track the single in-flight async operation for a DDA
 // so it can recover after restarts.
