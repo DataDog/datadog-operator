@@ -224,7 +224,9 @@ func Test_privateActionRunnerFeature_ManageNodeAgentSplitMode(t *testing.T) {
 	assert.True(t, runMountFound)
 
 	coreEnvs := managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
-	assert.Equal(t, []*corev1.EnvVar{{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"}}, coreEnvs)
+	assert.Contains(t, coreEnvs, &corev1.EnvVar{Name: DDPAREnabled, Value: "true"})
+	assert.Contains(t, coreEnvs, &corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"})
+	assert.Contains(t, coreEnvs, &corev1.EnvVar{Name: DDPARTaskConcurrency, Value: "7"})
 
 	envs := managers.EnvVarMgr.EnvVarsByC[apicommon.PrivateActionRunnerContainerName]
 	assert.Contains(t, envs, &corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"})
