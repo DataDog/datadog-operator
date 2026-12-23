@@ -106,9 +106,10 @@ type DatadogAgentReconciler struct {
 
 // KAI Scheduler
 // +kubebuilder:rbac:groups=scheduling.run.ai,resources=podgroups,verbs=list;watch
+// +kubebuilder:rbac:groups=kai.scheduler,resources=topologies,verbs=list;watch
 
 // Kueue
-// +kubebuilder:rbac:groups=kueue.x-k8s.io,resources=clusterqueues;localqueues;resourceflavors;workloads,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kueue.x-k8s.io,resources=clusterqueues;localqueues;resourceflavors;topologies;workloads,verbs=get;list;watch
 
 // Configure Datadog Intrumentation
 // +kubebuilder:rbac:groups=datadoghq.com,resources=datadoginstrumentations,verbs=get;list;watch
