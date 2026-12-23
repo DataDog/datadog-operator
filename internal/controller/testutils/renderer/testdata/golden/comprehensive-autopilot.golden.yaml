@@ -2006,7 +2006,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: b73097fcd28f05a52886323fb3845fd4
+    agent.datadoghq.com/agentspechash: e70b531a2721298466fe5edc0e34e9fb
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -2189,8 +2189,8 @@ spec:
           httpGet:
             path: /ready
             port: 5555
-          initialDelaySeconds: 15
-          periodSeconds: 15
+          initialDelaySeconds: 5
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 5
         resources: {}
@@ -2198,12 +2198,12 @@ spec:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
         startupProbe:
-          failureThreshold: 6
+          failureThreshold: 21
           httpGet:
             path: /startup
             port: 5555
-          initialDelaySeconds: 15
-          periodSeconds: 15
+          initialDelaySeconds: 5
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 5
         volumeMounts:
@@ -2260,7 +2260,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 317577d16c1155f1681d220e6a5c4fff
+    agent.datadoghq.com/agentspechash: 9775e13bb82e5242ab1d75f47f2f6913
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2401,8 +2401,8 @@ spec:
           httpGet:
             path: /ready
             port: 5555
-          initialDelaySeconds: 15
-          periodSeconds: 15
+          initialDelaySeconds: 5
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 5
         resources: {}
@@ -2410,12 +2410,12 @@ spec:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
         startupProbe:
-          failureThreshold: 6
+          failureThreshold: 21
           httpGet:
             path: /startup
             port: 5555
-          initialDelaySeconds: 15
-          periodSeconds: 15
+          initialDelaySeconds: 5
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 5
         volumeMounts:

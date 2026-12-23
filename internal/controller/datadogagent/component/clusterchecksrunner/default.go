@@ -220,8 +220,8 @@ func defaultPodSpec(dda metav1.Object, volumes []corev1.Volume, volumeMounts []c
 					"agent run",
 				},
 				LivenessProbe:  constants.GetDefaultLivenessProbe(),
-				ReadinessProbe: constants.GetDefaultReadinessProbe(),
-				StartupProbe:   constants.GetDefaultStartupProbe(),
+				ReadinessProbe: constants.GetDefaultDeploymentReadinessProbe(),
+				StartupProbe:   constants.GetDefaultDeploymentStartupProbe(),
 				SecurityContext: &corev1.SecurityContext{
 					ReadOnlyRootFilesystem:   new(true),
 					AllowPrivilegeEscalation: new(false),
