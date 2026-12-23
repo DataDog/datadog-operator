@@ -59,6 +59,33 @@ var kueueClusterAgentRBACPolicyRules = []rbacv1.PolicyRule{
 	},
 }
 
+// Cluster Agent: GPU topology (gpu_topology check) reads the Kueue Topologies, plus the
+// ResourceFlavors, pods and nodes, which the Cluster Agent already has.
+var kueueGPUTopologyClusterAgentRBACPolicyRules = []rbacv1.PolicyRule{
+	{
+		APIGroups: []string{rbac.KueueAPIGroup},
+		Resources: []string{
+			rbac.KueueResourceFlavorsResource,
+			rbac.KueueTopologiesResource,
+		},
+		Verbs: []string{
+			rbac.ListVerb,
+			rbac.WatchVerb,
+		},
+	},
+	{
+		APIGroups: []string{rbac.CoreAPIGroup},
+		Resources: []string{
+			rbac.NodesResource,
+			rbac.PodsResource,
+		},
+		Verbs: []string{
+			rbac.ListVerb,
+			rbac.WatchVerb,
+		},
+	},
+}
+
 // Node Agent: the Kueue check reads Workloads to emit lifecycle events.
 var kueueNodeAgentRBACPolicyRules = []rbacv1.PolicyRule{
 	{
