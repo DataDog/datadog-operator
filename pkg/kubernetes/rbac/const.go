@@ -125,6 +125,7 @@ const (
 	ResourceQuotasResource                            = "resourcequotas"
 	ResourceSlicesResource                            = "resourceslices"
 	DeviceTaintRulesResource                          = "devicetaintrules"
+	DeviceClassesResource                             = "deviceclasses"
 	RoleBindingResource                               = "rolebindings"
 	RoleResource                                      = "roles"
 	Rollout                                           = "rollouts"
