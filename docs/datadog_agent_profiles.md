@@ -91,7 +91,7 @@ The node-scoped providers that make sense on a DAP are:
 
 | Provider | Applies to | Notes |
 | -------- | ---------- | ----- |
-| `gke-cos` | GKE Container-Optimized OS node pools | Drops the `/usr/src` volume for the OOM Kill, TCP Queue Length, and GPU checks |
+| `gke-cos` | GKE Container-Optimized OS node pools | Drops the `/usr/src` volume for the OOM Kill and TCP Queue Length checks, and mounts the NVIDIA driver libraries for GPU Monitoring |
 | `eks-ec2-use-hostname-from-file` | EKS EC2 node groups | Adds `DD_HOSTNAME_FILE` and the cloud-init instance-id mount |
 
 See the [providers documentation][1] for the full catalog, effects, and Helm mappings.
