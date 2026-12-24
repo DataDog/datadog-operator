@@ -2953,104 +2953,6 @@ type RemoteConfigConfiguration struct {
 	Features *DatadogFeatures `json:"features,omitempty"`
 }
 
-// ExperimentPhase is the lifecycle phase of a Fleet Automation experiment.
-// +kubebuilder:validation:Enum=running;terminated;promoted;aborted
-type ExperimentPhase string
-
-const (
-	// ExperimentPhaseRunning is set by the reconciler when it processes a start signal.
-	ExperimentPhaseRunning ExperimentPhase = "running"
-	// ExperimentPhaseTerminated is set by the reconciler after restoring the previous spec,
-	// either due to an explicit rollback signal or a timeout. The TerminationReason field
-	// distinguishes the cause.
-	ExperimentPhaseTerminated ExperimentPhase = "terminated"
-	// ExperimentPhasePromoted is set by the reconciler when a promote signal is processed.
-	ExperimentPhasePromoted ExperimentPhase = "promoted"
-	// ExperimentPhaseAborted is set by the reconciler when a manual spec change is detected during a running experiment.
-	ExperimentPhaseAborted ExperimentPhase = "aborted"
-)
-
-// Experiment signal values written to the AnnotationExperimentSignal annotation.
-const (
-	// ExperimentSignalStart requests a new experiment to begin.
-	ExperimentSignalStart = "start"
-	// ExperimentSignalRollback requests the current experiment to roll back.
-	ExperimentSignalRollback = "rollback"
-	// ExperimentSignalPromote requests the current experiment to be promoted.
-	ExperimentSignalPromote = "promote"
-)
-
-// ExperimentTerminationReason distinguishes why a terminal experiment ended.
-// +kubebuilder:validation:Enum=stopped;timed_out;manual_spec_change;baseline_missing;baseline_not_found
-type ExperimentTerminationReason string
-
-const (
-	// ExperimentTerminationReasonStopped means an explicit Fleet rollback completed.
-	ExperimentTerminationReasonStopped ExperimentTerminationReason = "stopped"
-	// ExperimentTerminationReasonTimedOut means an automatic timeout rollback completed.
-	ExperimentTerminationReasonTimedOut ExperimentTerminationReason = "timed_out"
-	// ExperimentTerminationReasonManualSpecChange means the live DDA no longer
-	// matches the experiment checkpoint, so the user edit stands.
-	ExperimentTerminationReasonManualSpecChange ExperimentTerminationReason = "manual_spec_change"
-	// ExperimentTerminationReasonBaselineMissing means no checkpoint was
-	// recorded, usually old in-flight preview state or a malformed start signal.
-	ExperimentTerminationReasonBaselineMissing ExperimentTerminationReason = "baseline_missing"
-	// ExperimentTerminationReasonBaselineNotFound means a checkpoint was
-	// recorded, but the named owned ControllerRevision is absent from the API server.
-	ExperimentTerminationReasonBaselineNotFound ExperimentTerminationReason = "baseline_not_found"
-)
-
-// ExperimentCheckpoint is recorded exactly once when an experiment enters
-// phase=running. Both fields are required when the checkpoint is present, so
-// that "half a checkpoint" is never a valid in-flight state.
-// +k8s:openapi-gen=true
-type ExperimentCheckpoint struct {
-	// RollbackTargetRevision is the pre-experiment baseline ControllerRevision.
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=253
-	RollbackTargetRevision string `json:"rollbackTargetRevision"`
-
-	// ExpectedSpecHash is sha256 hex over the canonical revision snapshot of
-	// the raw experiment spec plus selected raw Datadog annotations.
-	// +kubebuilder:validation:Pattern=`^[a-f0-9]{64}$`
-	ExpectedSpecHash string `json:"expectedSpecHash"`
-}
-
-// ExperimentStatus defines the state of a Fleet Automation experiment.
-// +k8s:openapi-gen=true
-type ExperimentStatus struct {
-	// Phase is the current state of the experiment.
-	// +optional
-	Phase ExperimentPhase `json:"phase,omitempty"`
-	// ID is the RC task ID that triggered this experiment state.
-	// +optional
-	ID string `json:"id,omitempty"`
-	// StartedAt is the wall-clock time at which the experiment first
-	// transitioned to phase=Running. Used as the anchor for the
-	// experiment timeout. Decoupled from ControllerRevision metadata so
-	// the timeout decision does not depend on revision creation
-	// timestamps (which can be stale for re-used revisions).
-	// +optional
-	StartedAt *metav1.Time `json:"startedAt,omitempty"`
-	// StartTaskID is the Fleet Automation task identifier that drove the
-	// transition into phase=Running. Captured from the daemon's pending
-	// annotations and preserved across daemon restarts. On local timeout
-	// the daemon uses it to report TaskState_ERROR for the original start
-	// task, so Fleet Automation gets an explicit terminal failure tied to
-	// the task it sent rather than inferring termination from a cleared
-	// experimentConfigVersion.
-	// +optional
-	StartTaskID string `json:"startTaskID,omitempty"`
-	// TerminationReason records why a terminal experiment ended.
-	// Set when Phase is "terminated" or "aborted" and a cause should be reported.
-	// +optional
-	TerminationReason ExperimentTerminationReason `json:"terminationReason,omitempty"`
-	// Checkpoint holds the baseline and expected live experiment snapshot.
-	// Required while Phase is "running"; retained on terminal phases for audit.
-	// +optional
-	Checkpoint *ExperimentCheckpoint `json:"checkpoint,omitempty"`
-}
-
 // DatadogAgentStatus defines the observed state of DatadogAgent.
 // +k8s:openapi-gen=true
 type DatadogAgentStatus struct {
@@ -3078,9 +2980,6 @@ type DatadogAgentStatus struct {
 	// RemoteConfigConfiguration stores the configuration received from RemoteConfig.
 	// +optional
 	RemoteConfigConfiguration *RemoteConfigConfiguration `json:"remoteConfigConfiguration,omitempty"`
-	// Experiment tracks the state of an active or recent Fleet Automation experiment.
-	// +optional
-	Experiment *ExperimentStatus `json:"experiment,omitempty"`
 	// ClusterProvider is the detected (or user-specified) cluster provider used to
 	// apply provider-specific configuration (e.g. control plane monitoring). Empty
 	// means no provider was detected or configured.
@@ -3112,7 +3011,6 @@ type DatadogAgentStatus struct {
 // +kubebuilder:printcolumn:name="cluster-agent",type="string",JSONPath=".status.clusterAgent.status"
 // +kubebuilder:printcolumn:name="cluster-checks-runner",type="string",JSONPath=".status.clusterChecksRunner.status"
 // +kubebuilder:printcolumn:name="age",type="date",JSONPath=".metadata.creationTimestamp"
-// +kubebuilder:printcolumn:name="experiment-phase",type="string",JSONPath=".status.experiment.phase",priority=1
 // +k8s:openapi-gen=true
 // +genclient
 type DatadogAgent struct {
