@@ -39,15 +39,28 @@ func newAutoscalingTestReconciler(t *testing.T, pods int64) *Reconciler {
 	sch := testScheme()
 	require.NoError(t, v1alpha2.AddToScheme(sch))
 	r := newTestReconciler(sch)
-	r.platformInfo = kubernetes.NewPlatformInfoFromVersionMaps(nil,
-		map[string]string{podAutoscalerKind: "datadoghq.com/v1alpha2"},
-		map[string]string{podAutoscalerKind: "datadoghq.com/v1alpha1"})
+	r.platformInfo = podAutoscalerPlatformInfo("v1alpha2", "v1alpha1")
 	r.coreSizer = newCoreGroupSizer(&countsReader{counts: podCounts(pods)})
 	return r
 }
 
+func podAutoscalerPlatformInfo(versions ...string) kubernetes.PlatformInfo {
+	lists := []*metav1.APIResourceList{{GroupVersion: "datadoghq.com/v2alpha1", APIResources: []metav1.APIResource{{Kind: "DatadogAgent"}}}}
+	for _, version := range versions {
+		lists = append(lists, &metav1.APIResourceList{GroupVersion: "datadoghq.com/" + version, APIResources: []metav1.APIResource{{Kind: podAutoscalerKind}}})
+	}
+	group := &metav1.APIGroup{Name: "datadoghq.com", PreferredVersion: metav1.GroupVersionForDiscovery{GroupVersion: "datadoghq.com/v2alpha1"}}
+	return kubernetes.NewPlatformInfo(nil, []*metav1.APIGroup{group}, lists)
+}
+
+func newRunnersDDAI(groups []componentccr.Group) *datadoghqv1alpha1.DatadogAgentInternal {
+	ddai := newTestDDAI("foo", groups, true)
+	ddai.Spec.Features.ClusterChecks.UseClusterChecksRunners = new(true)
+	return ddai
+}
+
 func newAutoscaledDDAI() *datadoghqv1alpha1.DatadogAgentInternal {
-	ddai := newTestDDAI("foo", nil, true)
+	ddai := newRunnersDDAI(nil)
 	ddai.UID = "ddai-uid"
 	ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
 	return ddai
@@ -100,7 +113,7 @@ func TestCoreGroupAutoscalerOwnsReplicas(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newAutoscalingTestReconciler(t, 40_000)
 			ddai := func(env string) *datadoghqv1alpha1.DatadogAgentInternal {
-				ddai := withRunnerEnv(newTestDDAI("foo", groups, true), env)
+				ddai := withRunnerEnv(newRunnersDDAI(groups), env)
 				ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
 				return ddai
 			}
@@ -118,6 +131,37 @@ func TestCoreGroupAutoscalerOwnsReplicas(t *testing.T) {
 			require.NoError(t, reconcileGroupsWith(r, off, true))
 			assert.Nil(t, coreAutoscaler(t, r))
 			assert.Equal(t, new(int32(3)), coreDeployment(t, r).Spec.Replicas, "the Operator takes the count back")
+		})
+	}
+}
+
+func TestCoreGroupAutoscalerLeavesZero(t *testing.T) {
+	replicas := func(count int32) []componentccr.Group {
+		return []componentccr.Group{{Name: componentccr.CoreGroupName, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(count)}}}
+	}
+	for name, tt := range map[string]struct {
+		groups    []componentccr.Group
+		sizingOff bool
+		want      int32
+	}{
+		"sized by the Operator": {want: 3},
+		"sizing off":            {sizingOff: true, want: 1},
+		"configured count":      {groups: replicas(2), want: 2},
+		"configured zero":       {groups: replicas(0), want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAutoscalingTestReconciler(t, 40_000)
+			ddai := newRunnersDDAI(tt.groups)
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
+			if tt.sizingOff {
+				ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreGroupSizing] = "false"
+			}
+			for range 2 {
+				require.NoError(t, reconcileGroupsWith(r, ddai, true))
+			}
+			scaleCoreDeployment(t, r, 0)
+			require.NoError(t, reconcileGroupsWith(r, ddai, true))
+			assert.Equal(t, new(tt.want), coreDeployment(t, r).Spec.Replicas)
 		})
 	}
 }
@@ -166,7 +210,7 @@ func TestCoreGroupAutoscalingCPURequest(t *testing.T) {
 			if tt.group != nil {
 				groups = []componentccr.Group{{Name: componentccr.CoreGroupName, Override: tt.group}}
 			}
-			ddai := newTestDDAI("foo", groups, true)
+			ddai := newRunnersDDAI(groups)
 			if tt.runner != nil {
 				if ddai.Spec.Override == nil {
 					ddai.Spec.Override = map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{}
@@ -254,12 +298,18 @@ func TestCoreGroupAutoscalingPrerequisites(t *testing.T) {
 		"core group off": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
 			delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreChecksRunnerDefault)
 		}},
+		"no dedicated runners": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Spec.Features.ClusterChecks.UseClusterChecksRunners = new(false)
+		}},
 		"no CRD": {change: func(r *Reconciler, _ *datadoghqv1alpha1.DatadogAgentInternal) {
 			r.platformInfo = kubernetes.PlatformInfo{}
 		}},
 		"only the v1alpha1 CRD": {change: func(r *Reconciler, _ *datadoghqv1alpha1.DatadogAgentInternal) {
-			r.platformInfo = kubernetes.NewPlatformInfoFromVersionMaps(nil, map[string]string{podAutoscalerKind: "datadoghq.com/v1alpha1"}, nil)
+			r.platformInfo = podAutoscalerPlatformInfo("v1alpha1")
 		}},
+		"v1alpha2 CRD listed last": {change: func(r *Reconciler, _ *datadoghqv1alpha1.DatadogAgentInternal) {
+			r.platformInfo = podAutoscalerPlatformInfo("v1alpha1", "v1alpha2")
+		}, want: true},
 		"workload autoscaling explicitly off": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
 			ddai.Spec.Features.Autoscaling = &datadoghqv2alpha1.AutoscalingFeatureConfig{Workload: &datadoghqv2alpha1.WorkloadAutoscalingFeatureConfig{Enabled: new(false)}}
 		}},
@@ -268,6 +318,9 @@ func TestCoreGroupAutoscalingPrerequisites(t *testing.T) {
 		}},
 		"Remote Configuration off": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
 			ddai.Spec.Features.RemoteConfiguration.Enabled = new(false)
+		}},
+		"Orchestrator Explorer off": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Spec.Features.OrchestratorExplorer.Enabled = new(false)
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

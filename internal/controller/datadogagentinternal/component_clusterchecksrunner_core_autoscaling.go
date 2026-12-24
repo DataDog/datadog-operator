@@ -57,12 +57,15 @@ func (r *Reconciler) coreGroupAutoscaled(ddai *v1alpha1.DatadogAgentInternal, gr
 	if !slices.ContainsFunc(groups, func(group componentccr.Group) bool { return group.Name == componentccr.CoreGroupName }) {
 		return false, errors.New("the core group is not deployed")
 	}
-	preferred, other := r.platformInfo.GetAPIVersions(podAutoscalerKind)
-	if version := v1alpha2.GroupVersion.String(); preferred != version && other != version {
+	if version := v1alpha2.GroupVersion.String(); !r.platformInfo.IsVersionSupported(podAutoscalerKind, version) {
 		return false, fmt.Errorf("the %s %s CRD was not installed when the Operator started", version, podAutoscalerKind)
 	}
 
 	features := ddai.Spec.Features
+	// The Cluster Agent only rebalances checks when no node Agent runs them, so new runners would stay idle.
+	if !apiutils.BoolValue(features.ClusterChecks.UseClusterChecksRunners) {
+		return false, errors.New("features.clusterChecks.useClusterChecksRunners is false")
+	}
 	if features.Autoscaling != nil && features.Autoscaling.Workload != nil && features.Autoscaling.Workload.Enabled != nil && !*features.Autoscaling.Workload.Enabled {
 		return false, errors.New("features.autoscaling.workload.enabled is false")
 	}
@@ -71,6 +74,10 @@ func (r *Reconciler) coreGroupAutoscaled(ddai *v1alpha1.DatadogAgentInternal, gr
 	}
 	if features.RemoteConfiguration == nil || !apiutils.BoolValue(features.RemoteConfiguration.Enabled) {
 		return false, errors.New("features.remoteConfiguration.enabled is false")
+	}
+	// Datadog computes recommendations from the DatadogPodAutoscalers the orchestrator check collects.
+	if features.OrchestratorExplorer == nil || !apiutils.BoolValue(features.OrchestratorExplorer.Enabled) {
+		return false, errors.New("features.orchestratorExplorer.enabled is false")
 	}
 	return true, nil
 }
@@ -199,6 +206,9 @@ func (r *Reconciler) reconcileCoreGroupAutoscaler(ctx context.Context, ddai *v1a
 			return fmt.Errorf("getting the DatadogPodAutoscaler: %w", err)
 		}
 		logger.Info("Creating DatadogPodAutoscaler")
+		if ddai.Spec.Global == nil || apiutils.StringValue(ddai.Spec.Global.ClusterName) == "" {
+			logger.Info("WARNING: spec.global.clusterName is not set. The Cluster Agent exits when workload autoscaling is on and it can't detect the cluster name")
+		}
 		if err := r.client.Create(ctx, desired); err != nil {
 			return fmt.Errorf("creating the DatadogPodAutoscaler: %w", err)
 		}
@@ -245,7 +255,12 @@ func (r *Reconciler) deleteCoreGroupAutoscaler(ctx context.Context, ddai *v1alph
 	return client.IgnoreNotFound(r.client.Delete(ctx, current))
 }
 
-func (r *Reconciler) deploymentExists(ctx context.Context, deployment *appsv1.Deployment) (bool, error) {
-	err := r.client.Get(ctx, client.ObjectKeyFromObject(deployment), &appsv1.Deployment{})
-	return err == nil, client.IgnoreNotFound(err)
+// deploymentScaled returns whether the Deployment exists with at least one replica. The Cluster Agent doesn't scale a
+// workload up from zero.
+func (r *Reconciler) deploymentScaled(ctx context.Context, deployment *appsv1.Deployment) (bool, error) {
+	current := &appsv1.Deployment{}
+	if err := r.client.Get(ctx, client.ObjectKeyFromObject(deployment), current); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return current.Spec.Replicas == nil || *current.Spec.Replicas > 0, nil
 }

@@ -56,6 +56,7 @@ func (r *Reconciler) ReconcileClusterChecksRunnerGroups(ctx context.Context, par
 	coreAutoscaled, err := r.coreGroupAutoscaled(ddai, groups)
 	if err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "not autoscaling the core cluster checks runner group")
+		r.recorder.Eventf(ddai, corev1.EventTypeWarning, "CoreRunnerGroupNotAutoscaled", "The core cluster checks runner group is not autoscaled: %v", err)
 	}
 
 	var result reconcile.Result
@@ -225,7 +226,7 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 	if autoscaled {
 		setDefaultCPURequest(&deployment.Spec.Template.Spec)
 		var err error
-		if keepReplicas, err = r.deploymentExists(ctx, deployment); err != nil {
+		if keepReplicas, err = r.deploymentScaled(ctx, deployment); err != nil {
 			return reconcile.Result{}, err
 		}
 	}
@@ -235,6 +236,9 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 		if err := r.sizeCoreGroup(ctx, deployment); err != nil {
 			objLogger.Error(err, "sizing the core cluster checks runner group")
 		}
+	}
+	if autoscaled && !keepReplicas && deployment.Spec.Replicas == nil {
+		deployment.Spec.Replicas = new(coreGroupMinReplicas)
 	}
 
 	// The DDA-to-DDAI conversion only stamps the token checksum on the runner override when the default runners are on.

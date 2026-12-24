@@ -277,3 +277,26 @@ func newApiGroupPointer(apiGroup v1.APIGroup) *v1.APIGroup {
 func newApiResourceListPointer(apiResourceList v1.APIResourceList) *v1.APIResourceList {
 	return &apiResourceList
 }
+
+func TestIsVersionSupported(t *testing.T) {
+	list := func(version, kind string) *v1.APIResourceList {
+		return &v1.APIResourceList{GroupVersion: "datadoghq.com/" + version, APIResources: []v1.APIResource{{Kind: kind}}}
+	}
+	agent := list("v2alpha1", "DatadogAgent")
+	v1alpha1 := list("v1alpha1", "DatadogPodAutoscaler")
+	v1alpha2 := list("v1alpha2", "DatadogPodAutoscaler")
+	groups := []*v1.APIGroup{{Name: "datadoghq.com", PreferredVersion: v1.GroupVersionForDiscovery{GroupVersion: "datadoghq.com/v2alpha1"}}}
+
+	for name, resources := range map[string][]*v1.APIResourceList{
+		"v1alpha1 last": {agent, v1alpha2, v1alpha1},
+		"v1alpha2 last": {agent, v1alpha1, v1alpha2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			platformInfo := NewPlatformInfo(nil, groups, resources)
+			assert.True(t, platformInfo.IsVersionSupported("DatadogPodAutoscaler", "datadoghq.com/v1alpha1"))
+			assert.True(t, platformInfo.IsVersionSupported("DatadogPodAutoscaler", "datadoghq.com/v1alpha2"))
+			assert.False(t, platformInfo.IsVersionSupported("DatadogPodAutoscaler", "datadoghq.com/v2alpha1"))
+			assert.False(t, platformInfo.IsVersionSupported("DatadogAgent", "datadoghq.com/v1alpha2"))
+		})
+	}
+}
