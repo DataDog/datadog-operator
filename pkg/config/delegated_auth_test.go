@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,7 +35,7 @@ func TestDelegatedAuthSettingsFromEnv(t *testing.T) {
 		name    string
 		env     map[string]string
 		want    *DelegatedAuthSettings
-		wantErr bool
+		wantErr string
 	}{
 		{
 			name: "not configured",
@@ -60,22 +62,48 @@ func TestDelegatedAuthSettingsFromEnv(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "aws ignores the oidc token file",
+			env: map[string]string{
+				constants.DDDelegatedAuthOrgUUID:       "org-1",
+				constants.DDDelegatedAuthOIDCTokenFile: "/var/run/secrets/datadog/token",
+			},
+			want: &DelegatedAuthSettings{Provider: "aws", OrgUUID: "org-1"},
+		},
+		{
+			name: "oidc with token file",
+			env: map[string]string{
+				constants.DDDelegatedAuthOrgUUID:       "org-1",
+				constants.DDDelegatedAuthProvider:      " OIDC ",
+				constants.DDDelegatedAuthOIDCTokenFile: " /var/run/secrets/datadog/token ",
+				constants.DDDelegatedAuthAWSRegion:     "eu-west-1",
+			},
+			want: &DelegatedAuthSettings{Provider: "oidc", OrgUUID: "org-1", OIDCTokenFile: "/var/run/secrets/datadog/token"},
+		},
+		{
+			name: "oidc without token file",
+			env: map[string]string{
+				constants.DDDelegatedAuthOrgUUID:  "org-1",
+				constants.DDDelegatedAuthProvider: "oidc",
+			},
+			wantErr: `DD_DELEGATED_AUTH_OIDC_TOKEN_FILE is required when DD_DELEGATED_AUTH_PROVIDER is "oidc"`,
+		},
+		{
 			name: "unsupported provider",
 			env: map[string]string{
 				constants.DDDelegatedAuthOrgUUID:  "org-1",
 				constants.DDDelegatedAuthProvider: "gcp",
 			},
-			wantErr: true,
+			wantErr: `unsupported DD_DELEGATED_AUTH_PROVIDER "gcp", supported values: "aws", "oidc"`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, k := range []string{constants.DDDelegatedAuthOrgUUID, constants.DDDelegatedAuthProvider, constants.DDDelegatedAuthAWSRegion} {
+			for _, k := range []string{constants.DDDelegatedAuthOrgUUID, constants.DDDelegatedAuthProvider, constants.DDDelegatedAuthAWSRegion, constants.DDDelegatedAuthOIDCTokenFile} {
 				t.Setenv(k, tt.env[k])
 			}
 			got, err := DelegatedAuthSettingsFromEnv()
-			if tt.wantErr {
-				require.Error(t, err)
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
@@ -496,6 +524,150 @@ func TestNewCredentialManager_DelegatedAuthFromEnv(t *testing.T) {
 	cm = NewCredentialManager(nil)
 	assert.False(t, cm.DelegatedAuthEnabled(), "invalid configuration falls back to keys")
 	assert.Nil(t, cm.DelegatedTokenConfig())
+
+	// The token file is read when a token is needed, so it need not exist yet.
+	t.Setenv(constants.DDDelegatedAuthProvider, "oidc")
+	t.Setenv(constants.DDDelegatedAuthOIDCTokenFile, filepath.Join(t.TempDir(), "token"))
+	cm = NewCredentialManager(nil)
+	require.True(t, cm.DelegatedAuthEnabled())
+	assert.Equal(t, "oidc", cm.DelegatedTokenConfig().Provider)
+
+	t.Setenv(constants.DDDelegatedAuthOIDCTokenFile, "")
+	cm = NewCredentialManager(nil)
+	assert.False(t, cm.DelegatedAuthEnabled(), "oidc without a token file falls back to keys")
+}
+
+// oidcTestToken returns an unsigned JWT with the given audience, expiring in an hour.
+// The OIDC provider only checks the claims; Datadog verifies the signature.
+func oidcTestToken(t *testing.T, aud, subject string) string {
+	t.Helper()
+	enc := base64.RawURLEncoding
+	claims, err := json.Marshal(map[string]any{"aud": aud, "sub": subject, "exp": time.Now().Add(time.Hour).Unix()})
+	require.NoError(t, err)
+	return enc.EncodeToString([]byte(`{"alg":"RS256"}`)) + "." + enc.EncodeToString(claims) + "." + enc.EncodeToString([]byte("signature"))
+}
+
+// oidcTokenServer serves delegated tokens and records the proof of each request. While
+// status is not 200, it rejects requests with that status.
+type oidcTokenServer struct {
+	*httptest.Server
+
+	mu     sync.Mutex
+	proofs []string
+	status int
+}
+
+func newOIDCTokenServer(t *testing.T) *oidcTokenServer {
+	t.Helper()
+	s := &oidcTokenServer{status: http.StatusOK}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		proof, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Delegated ")
+		if r.URL.Path != "/api/v2/delegated-token" {
+			proof = "unexpected path " + r.URL.Path
+		}
+		s.proofs = append(s.proofs, proof)
+		n, status := len(s.proofs), s.status
+		s.mu.Unlock()
+
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"errors":["identity not mapped"]}`))
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"attributes":{"access_token":"dd-token-%d","expires":"%d"}}}`, n, time.Now().Add(time.Hour).Unix())
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *oidcTokenServer) received() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.proofs...)
+}
+
+func (s *oidcTokenServer) setStatus(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = status
+}
+
+func TestDelegatedTokenSource_OIDC(t *testing.T) {
+	datadog := newOIDCTokenServer(t)
+	ctx := serverContext(t, datadog.URL)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	first := oidcTestToken(t, "datadog/org-1", "system:serviceaccount:datadog:operator")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(first+"\n"), 0o600))
+
+	source, err := newDelegatedTokenSource(&DelegatedAuthSettings{Provider: "oidc", OrgUUID: "org-1", OIDCTokenFile: tokenFile})
+	require.NoError(t, err)
+	assert.Equal(t, "oidc", source.config.Provider)
+
+	tok, err := source.Token(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "dd-token-1", tok.DelegatedToken)
+	assert.Equal(t, []string{"oidc-" + first}, datadog.received())
+
+	// The kubelet rewrites the projected token in place; the next exchange reads the new one.
+	second := oidcTestToken(t, "datadog/org-1", "system:serviceaccount:datadog:operator-rotated")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(second), 0o600))
+	source.Invalidate(tok.DelegatedToken)
+	tok, err = source.Token(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "dd-token-2", tok.DelegatedToken)
+	assert.Equal(t, []string{"oidc-" + first, "oidc-" + second}, datadog.received())
+
+	// A rejected exchange fails without the token in the error.
+	datadog.setStatus(http.StatusForbidden)
+	source.Invalidate(tok.DelegatedToken)
+	_, err = source.Token(ctx)
+	require.ErrorContains(t, err, "403")
+	assert.NotContains(t, err.Error(), second)
+	assert.Len(t, datadog.received(), 3)
+}
+
+func TestDelegatedTokenSource_OIDCTokenRefusedLocally(t *testing.T) {
+	tests := []struct {
+		name    string
+		token   func(t *testing.T) string
+		wantErr string
+	}{
+		{
+			name:    "missing file",
+			wantErr: "opening workload token file",
+		},
+		{
+			name:    "audience of another service",
+			token:   func(t *testing.T) string { return oidcTestToken(t, "sts.amazonaws.com", "sub") },
+			wantErr: "not scoped to Datadog",
+		},
+		{
+			name:    "audience of another org",
+			token:   func(t *testing.T) string { return oidcTestToken(t, "datadog/org-2", "sub") },
+			wantErr: "not scoped to Datadog",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			datadog := newOIDCTokenServer(t)
+			tokenFile := filepath.Join(t.TempDir(), "token")
+			var token string
+			if tt.token != nil {
+				token = tt.token(t)
+				require.NoError(t, os.WriteFile(tokenFile, []byte(token), 0o600))
+			}
+
+			source, err := newDelegatedTokenSource(&DelegatedAuthSettings{Provider: "oidc", OrgUUID: "org-1", OIDCTokenFile: tokenFile})
+			require.NoError(t, err)
+			_, err = source.Token(serverContext(t, datadog.URL))
+			require.ErrorContains(t, err, tt.wantErr)
+			if token != "" {
+				assert.NotContains(t, err.Error(), token)
+			}
+			assert.Empty(t, datadog.received(), "the token must not be sent to Datadog")
+		})
+	}
 }
 
 // serverContext returns a context routing Datadog API calls to rawURL.
