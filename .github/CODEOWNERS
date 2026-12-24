@@ -8,7 +8,7 @@
 # Documentation
 README.md                                       @DataDog/container-platform
 /docs/                                          @DataDog/container-platform
-/docs/kubectl-plugin.md                         @DataDog/documentation  @DataDog/container-platform @DataDog/container-autoscaling
+/docs/kubectl-plugin.md                         @DataDog/documentation  @DataDog/container-platform
 /docs/configuration_public.md                   @DataDog/documentation  @DataDog/container-platform
 /docs/custom_check.md                           @DataDog/documentation  @DataDog/container-platform
 /docs/data_collected.md                         @DataDog/documentation  @DataDog/container-platform
