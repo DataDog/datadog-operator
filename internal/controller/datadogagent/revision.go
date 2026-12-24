@@ -79,6 +79,28 @@ func applyCurrentRevisionPointer(status *v2alpha1.DatadogAgentStatus, revName st
 	status.CurrentRevisionObservedAnnotationsHash = annotationsHash
 }
 
+// deleteAllRevisions deletes every ControllerRevision owned by instance. It is
+// used when CreateControllerRevisions has been turned off after being on.
+func (r *Reconciler) deleteAllRevisions(ctx context.Context, instance *v2alpha1.DatadogAgent) error {
+	revList, err := r.listRevisions(ctx, instance)
+	if err != nil {
+		return err
+	}
+	logger := ctrl.LoggerFrom(ctx)
+	for i := range revList {
+		rev := &revList[i]
+		logger.Info("Deleting ControllerRevision because ControllerRevisions are disabled",
+			"object.kind", "ControllerRevision",
+			"object.namespace", rev.Namespace,
+			"object.name", rev.Name,
+		)
+		if err := r.client.Delete(ctx, rev); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed to delete ControllerRevision %s: %w", rev.Name, err)
+		}
+	}
+	return nil
+}
+
 func (r *Reconciler) listRevisions(ctx context.Context, instance *v2alpha1.DatadogAgent) ([]appsv1.ControllerRevision, error) {
 	revList := &appsv1.ControllerRevisionList{}
 	if err := r.client.List(ctx, revList,

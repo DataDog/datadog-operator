@@ -128,6 +128,16 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *datadoghqv
 		}
 		applyCurrentRevisionPointer(newDDAStatus, revName, instance.Generation, annotationsHash)
 		applyCurrentRevisionPointer(ddaStatusCopy, revName, instance.Generation, annotationsHash)
+	} else if instance.Status.CurrentRevision != "" {
+		// Revisions were enabled before and are now off: delete the snapshots,
+		// then drop the pointer. Gating on the pointer keeps DDAs that never had
+		// revisions from listing them on every reconcile. If the delete fails,
+		// ddaStatusCopy still holds the pointer, so the next reconcile retries.
+		if err := r.deleteAllRevisions(ctx, instance); err != nil {
+			return r.updateStatusIfNeeded(ctx, instance, ddaStatusCopy, result, err, now)
+		}
+		applyCurrentRevisionPointer(newDDAStatus, "", 0, "")
+		applyCurrentRevisionPointer(ddaStatusCopy, "", 0, "")
 	}
 
 	// Generate default DDAI object from DDA

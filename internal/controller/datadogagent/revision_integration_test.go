@@ -19,6 +19,8 @@ package datadogagent
 //   - Annotation filtering: non-datadog annotations (e.g. kubectl management
 //     annotations) do not cause revision churn
 //   - UID scoping: revisions from a deleted and recreated DDA are not inherited
+//   - Flag turned off: the DDA's revisions are deleted and the current revision
+//     pointer is cleared; on a failed delete the pointer is kept for a retry
 //
 // NOTE: appsv1.ControllerRevision is registered via appsv1.AddToScheme which is
 // called by k8s.io/client-go/kubernetes/scheme in its init(). TestScheme() uses
@@ -40,6 +42,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -577,6 +580,105 @@ func Test_CurrentRevision_NoOpWhenRevisionsDisabled(t *testing.T) {
 	assert.Empty(t, fetched.Status.CurrentRevision)
 	assert.Equal(t, int64(0), fetched.Status.CurrentRevisionObservedGeneration)
 	assert.Empty(t, fetched.Status.CurrentRevisionObservedAnnotationsHash)
+	assert.Empty(t, listOwnedRevisions(t, c, ns, uid))
+}
+
+// Test_CurrentRevision_ClearedWhenFlagDisabled verifies that turning
+// CreateControllerRevisions off after it was on deletes the DDA's
+// ControllerRevisions and drops the current revision pointer, that both stay
+// gone across later spec changes, and that another DDA's revisions are kept.
+func Test_CurrentRevision_ClearedWhenFlagDisabled(t *testing.T) {
+	const ns, name, otherName = "default", "test-dda", "other-dda"
+	const uid, otherUID = types.UID("uid-1"), types.UID("uid-2")
+	key := types.NamespacedName{Namespace: ns, Name: name}
+
+	r, c := newRevisionIntegrationReconciler(t)
+	dda := baseDDA(ns, name, uid)
+	createAndReconcile(t, r, dda)
+	other := baseDDA(ns, otherName, otherUID)
+	createAndReconcile(t, r, other)
+
+	// A spec change leaves two revisions (current and previous) to delete.
+	assert.NoError(t, c.Get(context.TODO(), key, dda))
+	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	assert.NoError(t, c.Update(context.TODO(), dda))
+	_, err := r.Reconcile(context.TODO(), dda)
+	assert.NoError(t, err)
+
+	var fetched v2alpha1.DatadogAgent
+	assert.NoError(t, c.Get(context.TODO(), key, &fetched))
+	assert.NotEmpty(t, fetched.Status.CurrentRevision)
+	assert.Len(t, listOwnedRevisions(t, c, ns, uid), 2)
+
+	r.options.CreateControllerRevisions = false
+	assert.NoError(t, c.Get(context.TODO(), key, dda))
+	_, err = r.Reconcile(context.TODO(), dda)
+	assert.NoError(t, err)
+
+	assert.NoError(t, c.Get(context.TODO(), key, &fetched))
+	assert.Empty(t, fetched.Status.CurrentRevision)
+	assert.Equal(t, int64(0), fetched.Status.CurrentRevisionObservedGeneration)
+	assert.Empty(t, fetched.Status.CurrentRevisionObservedAnnotationsHash)
+	assert.Empty(t, listOwnedRevisions(t, c, ns, uid))
+	assert.Len(t, listOwnedRevisions(t, c, ns, otherUID), 1, "another DDA's revisions must be kept")
+
+	// A later spec change with the flag still off creates nothing.
+	assert.NoError(t, c.Get(context.TODO(), key, dda))
+	dda.Spec.Global.Site = ptr.To("datadoghq.com")
+	assert.NoError(t, c.Update(context.TODO(), dda))
+	_, err = r.Reconcile(context.TODO(), dda)
+	assert.NoError(t, err)
+
+	assert.NoError(t, c.Get(context.TODO(), key, &fetched))
+	assert.Empty(t, fetched.Status.CurrentRevision)
+	assert.Equal(t, int64(0), fetched.Status.CurrentRevisionObservedGeneration)
+	assert.Empty(t, fetched.Status.CurrentRevisionObservedAnnotationsHash)
+	assert.Empty(t, listOwnedRevisions(t, c, ns, uid))
+}
+
+// Test_CurrentRevision_KeepsPointerWhenRevisionDeleteFails verifies that, with
+// CreateControllerRevisions turned off, a failed ControllerRevision delete
+// keeps the pointer in status so the next reconcile retries the cleanup.
+func Test_CurrentRevision_KeepsPointerWhenRevisionDeleteFails(t *testing.T) {
+	const ns, name = "default", "test-dda"
+	const uid = types.UID("uid-1")
+	key := types.NamespacedName{Namespace: ns, Name: name}
+
+	r, c := newRevisionIntegrationReconciler(t)
+	dda := baseDDA(ns, name, uid)
+	createAndReconcile(t, r, dda)
+
+	var fetched v2alpha1.DatadogAgent
+	assert.NoError(t, c.Get(context.TODO(), key, &fetched))
+	pointer := fetched.Status.CurrentRevision
+	assert.NotEmpty(t, pointer)
+
+	failDelete := true
+	r.client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
+		Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*appsv1.ControllerRevision); ok && failDelete {
+				return fmt.Errorf("injected delete failure")
+			}
+			return cl.Delete(ctx, obj, opts...)
+		},
+	})
+	r.options.CreateControllerRevisions = false
+
+	assert.NoError(t, c.Get(context.TODO(), key, dda))
+	_, err := r.Reconcile(context.TODO(), dda)
+	assert.Error(t, err)
+
+	assert.NoError(t, c.Get(context.TODO(), key, &fetched))
+	assert.Equal(t, pointer, fetched.Status.CurrentRevision, "pointer must be kept until the revisions are deleted")
+	assert.Len(t, listOwnedRevisions(t, c, ns, uid), 1)
+
+	failDelete = false
+	assert.NoError(t, c.Get(context.TODO(), key, dda))
+	_, err = r.Reconcile(context.TODO(), dda)
+	assert.NoError(t, err)
+
+	assert.NoError(t, c.Get(context.TODO(), key, &fetched))
+	assert.Empty(t, fetched.Status.CurrentRevision)
 	assert.Empty(t, listOwnedRevisions(t, c, ns, uid))
 }
 
