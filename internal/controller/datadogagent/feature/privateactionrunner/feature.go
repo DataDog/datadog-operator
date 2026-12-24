@@ -363,18 +363,19 @@ func (f *privateActionRunnerFeature) ManageNodeAgent(managers feature.PodTemplat
 		SubPath:   privateActionRunnerFileName,
 		ReadOnly:  true,
 	}
-	managers.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.PrivateActionRunnerContainerName)
+	managers.VolumeMount().AddVolumeMountToContainers(&volMount, []apicommon.AgentContainerName{
+		apicommon.PrivateActionRunnerContainerName, apicommon.CoreAgentContainerName,
+	})
+	for i := range managers.PodTemplateSpec().Spec.Containers {
+		container := &managers.PodTemplateSpec().Spec.Containers[i]
+		if container.Name == string(apicommon.CoreAgentContainerName) {
+			// A user override can replace Args independently of Command.
+			container.Args = append(container.Args, fmt.Sprintf("-E=%s", PrivateActionRunnerConfigPath))
+			break
+		}
+	}
 
 	if f.splitEnabled {
-		// The split-mode control plane and executor must load the same typed
-		// allowlist, including an explicit empty override of the main config.
-		managers.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.CoreAgentContainerName)
-		for i := range managers.PodTemplateSpec().Spec.Containers {
-			container := &managers.PodTemplateSpec().Spec.Containers[i]
-			if container.Name == string(apicommon.CoreAgentContainerName) {
-				container.Args = append(container.Args, fmt.Sprintf("-E=%s", PrivateActionRunnerConfigPath))
-			}
-		}
 		runVolume := corev1.Volume{
 			Name: privateActionRunnerRunVolumeName,
 			VolumeSource: corev1.VolumeSource{

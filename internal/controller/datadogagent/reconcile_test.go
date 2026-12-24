@@ -40,6 +40,8 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
+	par "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/privateactionrunner"
+	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
@@ -2402,6 +2404,78 @@ func Test_ProfileAPMOverrideAddsDDAOwnedLocalAgentServicePort(t *testing.T) {
 	}
 
 	runTestCases(t, tests, runFullReconcilerTest)
+}
+
+func TestReconcile_PrivateActionRunnerSharedConfigFile(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		monolithic   bool
+	}{
+		{name: "split with args override", config: "private_action_runner: {task_concurrency: 7, actions_allowlist: []}"},
+		{name: "monolithic", config: "private_action_runner: {enabled: true, task_concurrency: 7, actions_allowlist: []}", monolithic: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dda := testutils.NewInitializedDatadogAgentBuilder("bar", "foo").Build()
+			dda.Annotations = map[string]string{
+				featureutils.EnablePrivateActionRunnerAnnotation:     "true",
+				featureutils.PrivateActionRunnerConfigDataAnnotation: tc.config,
+			}
+			coreOverride := &v2alpha1.DatadogAgentGenericContainer{}
+			if tc.monolithic {
+				dda.Annotations[featureutils.EnablePrivateActionRunnerSplitAnnotation] = "false"
+				coreOverride.Command = []string{"agent", "run", "--pidfile=/tmp/agent.pid"}
+			} else {
+				coreOverride.Args = []string{"--pidfile=/tmp/agent.pid"}
+			}
+			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
+					apicommon.CoreAgentContainerName: coreOverride,
+				}},
+			}
+
+			runFullReconcilerTest(t, testCase{
+				dda:  dda,
+				want: reconcile.Result{RequeueAfter: 15 * time.Second},
+				wantFunc: func(t *testing.T, c client.Client) {
+					ctx := context.Background()
+					ds := &appsv1.DaemonSet{}
+					assert.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: dda.Namespace, Name: dda.Name + "-agent"}, ds))
+
+					config := &corev1.ConfigMap{}
+					assert.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: dda.Namespace, Name: dda.Name + "-privateactionrunner"}, config))
+					assert.Equal(t, tc.config, config.Data["privateactionrunner.yaml"])
+
+					mounts := map[apicommon.AgentContainerName]corev1.VolumeMount{}
+					for _, container := range ds.Spec.Template.Spec.Containers {
+						name := apicommon.AgentContainerName(container.Name)
+						for _, mount := range container.VolumeMounts {
+							if mount.MountPath == par.PrivateActionRunnerConfigPath {
+								mounts[name] = mount
+							}
+						}
+						if name == apicommon.CoreAgentContainerName {
+							if tc.monolithic {
+								assert.Equal(t, coreOverride.Command, container.Command)
+								assert.Equal(t, []string{"-E=" + par.PrivateActionRunnerConfigPath}, container.Args)
+								for _, env := range container.Env {
+									assert.NotEqual(t, par.DDPAREnabled, env.Name)
+									assert.NotEqual(t, par.DDPARTaskConcurrency, env.Name)
+								}
+							} else {
+								assert.Equal(t, coreOverride.Args, container.Args)
+								assert.Contains(t, container.Env, corev1.EnvVar{Name: par.DDPAREnabled, Value: "true"})
+								assert.Contains(t, container.Env, corev1.EnvVar{Name: "DD_PRIVATE_ACTION_RUNNER_SPLIT_ENABLED", Value: "true"})
+								assert.Contains(t, container.Env, corev1.EnvVar{Name: par.DDPARTaskConcurrency, Value: "7"})
+							}
+						}
+					}
+					assert.Contains(t, mounts, apicommon.CoreAgentContainerName)
+					assert.Equal(t, mounts[apicommon.CoreAgentContainerName], mounts[apicommon.PrivateActionRunnerContainerName])
+					assert.True(t, mounts[apicommon.CoreAgentContainerName].ReadOnly)
+				},
+			}, ReconcilerOptions{})
+		})
+	}
 }
 
 func profileConditionMessage(conditions []metav1.Condition, conditionType string) string {
