@@ -172,7 +172,7 @@ func (r *Reconciler) clusterChecksRunnerGroupAvailable(ctx context.Context, ddai
 
 func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, params *ReconcileComponentParams, group componentccr.Group) (reconcile.Result, error) {
 	ddai := params.DDAI
-	deployment := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, group.Name)
+	deployment := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, group)
 
 	objLogger := ctrl.LoggerFrom(ctx).WithValues("object.kind", "Deployment", "object.namespace", deployment.Namespace, "object.name", deployment.Name, "clusterChecksRunnerGroup", group.Name)
 	podManagers := feature.NewPodTemplateManagers(&deployment.Spec.Template)

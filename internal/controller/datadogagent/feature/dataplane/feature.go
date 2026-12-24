@@ -15,6 +15,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/merger"
 )
 
 func init() {
@@ -41,6 +42,9 @@ type dataPlaneFeature struct {
 	defaultEnabled   bool
 	enabled          bool
 	dogstatsdEnabled bool
+	// setDisabled is true when the Data Plane is off and the Core Agent must be told so explicitly, so that an Agent
+	// default (e.g. the image entrypoint that also starts the Data Plane) cannot turn it on against the Operator.
+	setDisabled bool
 }
 
 // ID returns the ID of the Feature
@@ -67,6 +71,15 @@ func (f *dataPlaneFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Datado
 		reqComp.Agent = feature.RequiredComponent{
 			IsRequired: &f.enabled,
 			Containers: []apicommon.AgentContainerName{apicommon.AgentDataPlaneContainerName},
+		}
+	} else if nodeAgent := ddaSpec.Override[v2alpha1.NodeAgentComponentName]; common.ShouldSetDataPlaneDisabled(nodeAgent) {
+		// A disabled Data Plane still configures the Core Agent, without requiring it.
+		f.setDisabled = true
+		if common.DataPlaneCustomConfigUnchecked(nodeAgent) {
+			f.logger.V(1).Info("Setting DD_DATA_PLANE_ENABLED=false on the node Agent; data_plane.enabled in the datadog.yaml ConfigMap can't be checked and is overridden. Set DD_DATA_PLANE_ENABLED in the node Agent env to change it.")
+		}
+		reqComp.Agent = feature.RequiredComponent{
+			Containers: []apicommon.AgentContainerName{apicommon.CoreAgentContainerName},
 		}
 	}
 
@@ -100,6 +113,12 @@ func (f *dataPlaneFeature) ManageNodeAgent(managers feature.PodTemplateManagers)
 
 func (f *dataPlaneFeature) manageNodeAgent(managers feature.PodTemplateManagers, coreContainer, dataPlaneContainer apicommon.AgentContainerName) error {
 	if !f.enabled {
+		if f.setDisabled {
+			// Keep a value the user already set through `spec.global.env`. Component and container overrides are
+			// applied after features, so they win anyway.
+			disabled := common.DataPlaneDisabledEnvVar()
+			_ = managers.EnvVar().AddEnvVarToContainerWithMergeFunc(coreContainer, &disabled, merger.IgnoreNewEnvVarMergeFunction)
+		}
 		return nil
 	}
 

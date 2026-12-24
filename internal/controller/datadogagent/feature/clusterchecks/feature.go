@@ -83,6 +83,7 @@ func (f *clusterChecksFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Da
 		// Skipped groups are logged by the runner groups reconciler.
 		runnerGroups, _ := componentccr.Groups(dda, ddaSpec)
 		f.runnersOrGroupsEnabled = f.useClusterCheckRunners || len(runnerGroups) > 0
+		f.logUncheckedDataPlaneConfig(ddaSpec, runnerGroups)
 		// The Cluster Agent holds a claimed check until its group has a runner, so it only learns about active groups.
 		activeGroups, _ := componentccr.ActiveGroups(dda, ddaSpec, f.activatedRunnerGroups)
 		var err error
@@ -107,6 +108,20 @@ func (f *clusterChecksFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Da
 	}
 
 	return reqComp
+}
+
+// logUncheckedDataPlaneConfig logs the runners whose custom datadog.yaml is a referenced ConfigMap: the Operator can't
+// check it for data_plane.enabled, so its explicit DD_DATA_PLANE_ENABLED=false overrides the file.
+func (f *clusterChecksFeature) logUncheckedDataPlaneConfig(ddaSpec *v2alpha1.DatadogAgentSpec, runnerGroups []componentccr.Group) {
+	const msg = "Setting DD_DATA_PLANE_ENABLED=false on the cluster checks runner; data_plane.enabled in the datadog.yaml ConfigMap can't be checked and is overridden. Set DD_DATA_PLANE_ENABLED in the runner env to change it."
+	if f.useClusterCheckRunners && common.DataPlaneCustomConfigUnchecked(ddaSpec.Override[v2alpha1.ClusterChecksRunnerComponentName]) {
+		f.logger.V(1).Info(msg)
+	}
+	for _, group := range runnerGroups {
+		if common.DataPlaneCustomConfigUnchecked(componentccr.GroupDatadogYAMLOverride(ddaSpec, group)) {
+			f.logger.V(1).Info(msg, "clusterChecksRunnerGroup", group.Name)
+		}
+	}
 }
 
 func (f *clusterChecksFeature) ManageDependencies(managers feature.ResourceManagers) error {
