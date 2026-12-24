@@ -339,7 +339,7 @@ func (r *DatadogAgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 
 	or := reconcile.AsReconciler[*v2alpha1.DatadogAgent](r.Client, r)
-	if err := builder.For(&v2alpha1.DatadogAgent{}).WithEventFilter(predicate.Or(predicate.GenerationChangedPredicate{}, datadogAnnotationChangedPredicate(), experimentPhaseChangedPredicate())).Complete(or); err != nil {
+	if err := builder.For(&v2alpha1.DatadogAgent{}).WithEventFilter(predicate.Or(predicate.GenerationChangedPredicate{}, datadogAnnotationChangedPredicate())).Complete(or); err != nil {
 		return err
 	}
 
@@ -386,34 +386,6 @@ func datadogAnnotationChangedPredicate() predicate.Predicate {
 		CreateFunc:  func(e event.CreateEvent) bool { return hasDDAnnotation(e.Object.GetAnnotations()) },
 		DeleteFunc:  func(e event.DeleteEvent) bool { return true },
 		GenericFunc: func(e event.GenericEvent) bool { return hasDDAnnotation(e.Object.GetAnnotations()) },
-	}
-}
-
-// experimentPhaseChangedPredicate returns a predicate that triggers reconciliation
-// when the experiment phase in the DDA status changes. This allows the operator to
-// react to RC signals (e.g. phase=stopped) which are status-only changes that do not
-// bump metadata.generation.
-func experimentPhaseChangedPredicate() predicate.Predicate {
-	return predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			oldDDA, ok1 := e.ObjectOld.(*v2alpha1.DatadogAgent)
-			newDDA, ok2 := e.ObjectNew.(*v2alpha1.DatadogAgent)
-			if !ok1 || !ok2 {
-				return false
-			}
-			oldPhase := ""
-			if oldDDA.Status.Experiment != nil {
-				oldPhase = string(oldDDA.Status.Experiment.Phase)
-			}
-			newPhase := ""
-			if newDDA.Status.Experiment != nil {
-				newPhase = string(newDDA.Status.Experiment.Phase)
-			}
-			return oldPhase != newPhase
-		},
-		CreateFunc:  func(e event.CreateEvent) bool { return false },
-		DeleteFunc:  func(e event.DeleteEvent) bool { return false },
-		GenericFunc: func(e event.GenericEvent) bool { return false },
 	}
 }
 

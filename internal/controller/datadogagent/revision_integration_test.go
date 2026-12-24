@@ -412,13 +412,13 @@ func Test_ControllerRevisions_SnapshotStoresRawSpec(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// Reconcile barrier tests (Commit 2)
+// status.currentRevision pointer tests
 // -----------------------------------------------------------------------------
 
-// Test_Barrier_PublishesCurrentRevisionOnFirstReconcile verifies that the
-// barrier publishes status.currentRevision (plus its freshness fields) on
-// the very first reconcile, before any experiment or Fleet logic can run.
-func Test_Barrier_PublishesCurrentRevisionOnFirstReconcile(t *testing.T) {
+// Test_CurrentRevision_PublishesCurrentRevisionOnFirstReconcile verifies that
+// status.currentRevision (plus its freshness fields) is published on the very
+// first reconcile.
+func Test_CurrentRevision_PublishesCurrentRevisionOnFirstReconcile(t *testing.T) {
 	const ns, name = "default", "test-dda"
 	const uid = types.UID("uid-1")
 
@@ -437,10 +437,10 @@ func Test_Barrier_PublishesCurrentRevisionOnFirstReconcile(t *testing.T) {
 	assert.Equal(t, revs[0].Name, fetched.Status.CurrentRevision)
 }
 
-// Test_Barrier_RepublishesOnSpecChange verifies that a spec change moves the
+// Test_CurrentRevision_RepublishesOnSpecChange verifies that a spec change moves the
 // published pointer to the new ControllerRevision and refreshes the observed
 // generation.
-func Test_Barrier_RepublishesOnSpecChange(t *testing.T) {
+func Test_CurrentRevision_RepublishesOnSpecChange(t *testing.T) {
 	const ns, name = "default", "test-dda"
 	const uid = types.UID("uid-1")
 
@@ -465,13 +465,13 @@ func Test_Barrier_RepublishesOnSpecChange(t *testing.T) {
 	assert.Equal(t, fetched.Generation, fetched.Status.CurrentRevisionObservedGeneration)
 }
 
-// Test_Barrier_RepublishesOnDatadogAnnotationChange verifies that adding a
+// Test_CurrentRevision_RepublishesOnDatadogAnnotationChange verifies that adding a
 // Datadog-owned annotation (e.g. a preview-feature annotation), with no spec
 // change, moves the pointer's observed-annotations hash. This guards the
 // annotation-only race: metadata.generation does not advance on an
 // annotation-only write, so freshness must be checkable independently of
 // generation.
-func Test_Barrier_RepublishesOnDatadogAnnotationChange(t *testing.T) {
+func Test_CurrentRevision_RepublishesOnDatadogAnnotationChange(t *testing.T) {
 	const ns, name = "default", "test-dda"
 	const uid = types.UID("uid-1")
 
@@ -497,10 +497,10 @@ func Test_Barrier_RepublishesOnDatadogAnnotationChange(t *testing.T) {
 		"datadog-owned annotation change must republish the pointer's annotations hash")
 }
 
-// Test_Barrier_DoesNotRepublishOnNonDatadogAnnotationChange verifies that a
+// Test_CurrentRevision_DoesNotRepublishOnNonDatadogAnnotationChange verifies that a
 // non-Datadog annotation (e.g. a kubectl management annotation) does not
 // move the published pointer at all.
-func Test_Barrier_DoesNotRepublishOnNonDatadogAnnotationChange(t *testing.T) {
+func Test_CurrentRevision_DoesNotRepublishOnNonDatadogAnnotationChange(t *testing.T) {
 	const ns, name = "default", "test-dda"
 	const uid = types.UID("uid-1")
 
@@ -527,13 +527,10 @@ func Test_Barrier_DoesNotRepublishOnNonDatadogAnnotationChange(t *testing.T) {
 		"non-datadog annotation change must not move the pointer's annotations hash")
 }
 
-// Test_Barrier_ErrorPathPreservesPointer verifies that when a later reconcile
-// step fails (here, a missing API key deep in dependency management) after
-// the barrier has already published a new pointer, the published pointer is
-// not written back to empty by the error-path status update. Regression test
-// for the barrier's pointer being carried on ddaStatusCopy/newDDAStatus
-// rather than a status object captured before the barrier ran.
-func Test_Barrier_ErrorPathPreservesPointer(t *testing.T) {
+// Test_CurrentRevision_ErrorPathPreservesPointer verifies that when a later
+// reconcile step fails (here, a missing API key deep in dependency management),
+// the error-path status update still publishes the new pointer.
+func Test_CurrentRevision_ErrorPathPreservesPointer(t *testing.T) {
 	const ns, name = "default", "test-dda"
 	const uid = types.UID("uid-1")
 
@@ -546,9 +543,9 @@ func Test_Barrier_ErrorPathPreservesPointer(t *testing.T) {
 	firstRevision := fetched.Status.CurrentRevision
 	assert.NotEmpty(t, firstRevision)
 
-	// Change the spec (so the barrier publishes a new pointer) while also
-	// breaking credentials in a way that only surfaces as an error later, in
-	// dependency management -- well after the barrier has already run.
+	// Change the spec (so a new pointer is computed) while also breaking
+	// credentials in a way that only surfaces as an error later, in
+	// dependency management.
 	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, dda))
 	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
 	dda.Spec.Global.Credentials.APIKey = ptr.To("")
@@ -559,15 +556,13 @@ func Test_Barrier_ErrorPathPreservesPointer(t *testing.T) {
 	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, &fetched))
 	assert.NotEmpty(t, fetched.Status.CurrentRevision)
 	assert.NotEqual(t, firstRevision, fetched.Status.CurrentRevision,
-		"barrier's new pointer must survive the later error-path status update")
+		"new pointer must be written by the error-path status update")
 }
 
-// Test_Barrier_NoOpWhenRevisionsDisabled verifies that the barrier does
-// nothing -- publishes no pointer, creates no ControllerRevision -- when
-// CreateControllerRevisions is disabled. Guards the feature gate: without
-// this test the option could be silently removed and the barrier would
-// always run.
-func Test_Barrier_NoOpWhenRevisionsDisabled(t *testing.T) {
+// Test_CurrentRevision_NoOpWhenRevisionsDisabled verifies that no pointer is
+// published and no ControllerRevision is created when
+// CreateControllerRevisions is disabled.
+func Test_CurrentRevision_NoOpWhenRevisionsDisabled(t *testing.T) {
 	const ns, name = "default", "test-dda"
 	const uid = types.UID("uid-1")
 
@@ -693,140 +688,9 @@ func Test_GCOldRevisions_KeepsCurrentPointerPin(t *testing.T) {
 	assert.True(t, names[revs[4].Name], "most recent unpinned revision must survive as previous")
 }
 
-// Test_GCOldRevisions_KeepsActiveExperimentBaselinePin verifies that
-// manageRevision pins an active (non-terminal) experiment's checkpointed
-// rollback-target revision, protecting it from GC even though it is neither
-// the current pointer nor the most-recent unpinned ("previous") revision.
-func Test_GCOldRevisions_KeepsActiveExperimentBaselinePin(t *testing.T) {
-	const ns, name = "default", "test-dda"
-	const uid = types.UID("uid-1")
-
-	r, c := newRevisionIntegrationReconciler(t)
-	dda := baseDDA(ns, name, uid)
-	assert.NoError(t, c.Create(context.TODO(), dda))
-
-	baselineSpec := *dda.Spec.DeepCopy()
-	baselineSpec.Global.Site = ptr.To("baseline.example.com")
-	baseline := createRevisionWithSpec(t, r, dda, baselineSpec, 1)
-
-	middleSpec := *dda.Spec.DeepCopy()
-	middleSpec.Global.Site = ptr.To("middle.example.com")
-	createRevisionWithSpec(t, r, dda, middleSpec, 2)
-
-	currentSpec := *dda.Spec.DeepCopy()
-	currentSpec.Global.Site = ptr.To("current.example.com")
-	createRevisionWithSpec(t, r, dda, currentSpec, 3)
-
-	dda.Spec = currentSpec
-	newStatus := &v2alpha1.DatadogAgentStatus{
-		Experiment: &v2alpha1.ExperimentStatus{
-			Phase: v2alpha1.ExperimentPhaseRunning,
-			Checkpoint: &v2alpha1.ExperimentCheckpoint{
-				RollbackTargetRevision: baseline.Name,
-				ExpectedSpecHash:       "does-not-matter",
-			},
-		},
-	}
-
-	revList := listOwnedRevisions(t, c, ns, uid)
-	assert.NoError(t, r.manageRevision(context.TODO(), dda, currentSpec, revList, newStatus))
-
-	surviving := listOwnedRevisions(t, c, ns, uid)
-	names := map[string]bool{}
-	for _, rev := range surviving {
-		names[rev.Name] = true
-	}
-	assert.True(t, names[baseline.Name], "active experiment's checkpointed baseline must survive GC")
-}
-
-// Test_GCOldRevisions_ReleasesBaselinePinOnTerminalPhase verifies that once
-// the experiment reaches a terminal phase, manageRevision stops pinning the
-// checkpointed baseline, letting normal current+previous retention reclaim it.
-func Test_GCOldRevisions_ReleasesBaselinePinOnTerminalPhase(t *testing.T) {
-	const ns, name = "default", "test-dda"
-	const uid = types.UID("uid-1")
-
-	r, c := newRevisionIntegrationReconciler(t)
-	dda := baseDDA(ns, name, uid)
-	assert.NoError(t, c.Create(context.TODO(), dda))
-
-	baselineSpec := *dda.Spec.DeepCopy()
-	baselineSpec.Global.Site = ptr.To("baseline.example.com")
-	baseline := createRevisionWithSpec(t, r, dda, baselineSpec, 1)
-
-	middleSpec := *dda.Spec.DeepCopy()
-	middleSpec.Global.Site = ptr.To("middle.example.com")
-	createRevisionWithSpec(t, r, dda, middleSpec, 2)
-
-	currentSpec := *dda.Spec.DeepCopy()
-	currentSpec.Global.Site = ptr.To("current.example.com")
-	createRevisionWithSpec(t, r, dda, currentSpec, 3)
-
-	dda.Spec = currentSpec
-	newStatus := &v2alpha1.DatadogAgentStatus{
-		Experiment: &v2alpha1.ExperimentStatus{
-			Phase: v2alpha1.ExperimentPhaseTerminated,
-			Checkpoint: &v2alpha1.ExperimentCheckpoint{
-				RollbackTargetRevision: baseline.Name,
-				ExpectedSpecHash:       "does-not-matter",
-			},
-		},
-	}
-
-	revList := listOwnedRevisions(t, c, ns, uid)
-	assert.NoError(t, r.manageRevision(context.TODO(), dda, currentSpec, revList, newStatus))
-
-	surviving := listOwnedRevisions(t, c, ns, uid)
-	names := map[string]bool{}
-	for _, rev := range surviving {
-		names[rev.Name] = true
-	}
-	assert.False(t, names[baseline.Name], "terminal experiment's baseline must no longer be pinned")
-}
-
-// Test_GCOldRevisions_KeepsPendingSignalAnnotationPin verifies that
-// manageRevision pins the rollback-target-revision annotation's value even
-// before status has copied it into a checkpoint (the in-flight-signal race).
-func Test_GCOldRevisions_KeepsPendingSignalAnnotationPin(t *testing.T) {
-	const ns, name = "default", "test-dda"
-	const uid = types.UID("uid-1")
-
-	r, c := newRevisionIntegrationReconciler(t)
-	dda := baseDDA(ns, name, uid)
-	assert.NoError(t, c.Create(context.TODO(), dda))
-
-	baselineSpec := *dda.Spec.DeepCopy()
-	baselineSpec.Global.Site = ptr.To("baseline.example.com")
-	baseline := createRevisionWithSpec(t, r, dda, baselineSpec, 1)
-
-	middleSpec := *dda.Spec.DeepCopy()
-	middleSpec.Global.Site = ptr.To("middle.example.com")
-	createRevisionWithSpec(t, r, dda, middleSpec, 2)
-
-	currentSpec := *dda.Spec.DeepCopy()
-	currentSpec.Global.Site = ptr.To("current.example.com")
-	createRevisionWithSpec(t, r, dda, currentSpec, 3)
-
-	dda.Spec = currentSpec
-	dda.Annotations = map[string]string{
-		v2alpha1.AnnotationExperimentRollbackTargetRevision: baseline.Name,
-	}
-
-	revList := listOwnedRevisions(t, c, ns, uid)
-	assert.NoError(t, r.manageRevision(context.TODO(), dda, currentSpec, revList, nil))
-
-	surviving := listOwnedRevisions(t, c, ns, uid)
-	names := map[string]bool{}
-	for _, rev := range surviving {
-		names[rev.Name] = true
-	}
-	assert.True(t, names[baseline.Name], "pending signal's nominated baseline must survive GC before status catches up")
-}
-
 // Test_GCOldRevisions_UnpinnedRetentionUnchanged verifies that an extra pin
 // adds to retention rather than replacing the current+previous rule: with
-// two explicit pins (mirroring how manageRevision always includes the
-// current revision), the previous rule still keeps exactly one additional
+// two explicit pins, the previous rule still keeps exactly one additional
 // most-recent-unpinned revision.
 func Test_GCOldRevisions_UnpinnedRetentionUnchanged(t *testing.T) {
 	const ns, name = "default", "test-dda"

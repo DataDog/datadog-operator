@@ -138,7 +138,9 @@ func IsEqualStatus(current *v2alpha1.DatadogAgentStatus, newStatus *v2alpha1.Dat
 		return false
 	}
 
-	if !apiequality.Semantic.DeepEqual(current.Experiment, newStatus.Experiment) {
+	if current.CurrentRevision != newStatus.CurrentRevision ||
+		current.CurrentRevisionObservedGeneration != newStatus.CurrentRevisionObservedGeneration ||
+		current.CurrentRevisionObservedAnnotationsHash != newStatus.CurrentRevisionObservedAnnotationsHash {
 		return false
 	}
 
