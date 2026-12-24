@@ -1309,7 +1309,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 1a1443949e15d1e65607c884522492b4
+    agent.datadoghq.com/agentspechash: 705f2dbe3ce138a918f7b952d0134984
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1527,6 +1527,8 @@ spec:
           name: tmpdir
         - mountPath: /var/lib/kubelet/pod-resources
           name: kubelet-pod-resources
+        - mountPath: /var/lib/kubelet/device-plugins
+          name: kubelet-device-plugins
         - mountPath: /var/run/nvidia-container-devices/all
           name: nvidia-devices
           readOnly: true
@@ -1954,6 +1956,9 @@ spec:
       - hostPath:
           path: /var/lib/kubelet/pod-resources
         name: kubelet-pod-resources
+      - hostPath:
+          path: /var/lib/kubelet/device-plugins
+        name: kubelet-device-plugins
       - hostPath:
           path: /dev/null
         name: nvidia-devices
