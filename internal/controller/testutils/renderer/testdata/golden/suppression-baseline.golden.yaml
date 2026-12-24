@@ -1309,7 +1309,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 1a1443949e15d1e65607c884522492b4
+    agent.datadoghq.com/agentspechash: ad59674ff63f61906e583b1b388370eb
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1419,8 +1419,6 @@ spec:
           value: "true"
         - name: DD_DOGSTATSD_SOCKET
           value: /var/run/datadog/dsd.socket
-        - name: DD_ENABLE_NVML_DETECTION
-          value: "true"
         - name: DD_GPU_ENABLED
           value: "true"
         - name: DD_KUBERNETES_KUBELET_PODRESOURCES_SOCKET

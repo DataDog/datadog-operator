@@ -242,10 +242,6 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 				Value: path.Join(podResourcesSocketPath, "kubelet.sock"),
 			},
 			{
-				Name:  DDEnableNVMLDetectionEnvVar,
-				Value: "true",
-			},
-			{
 				Name:  DDEnableGPUMonitoringCheckEnvVar,
 				Value: "true",
 			},
@@ -352,10 +348,6 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 			{
 				Name:  common.DDKubernetesPodResourcesSocket,
 				Value: path.Join(podResourcesSocketPath, "kubelet.sock"),
-			},
-			{
-				Name:  DDEnableNVMLDetectionEnvVar,
-				Value: "true",
 			},
 			{
 				Name:  DDEnableGPUMonitoringCheckEnvVar,
@@ -808,7 +800,6 @@ func Test_GPUMonitoringFeature_AMD(t *testing.T) {
 		{Name: DDEnableGPUMonitoringCheckEnvVar, Value: "true"},
 	}
 	nvidiaEnvVars := []*corev1.EnvVar{
-		{Name: DDEnableNVMLDetectionEnvVar, Value: "true"},
 		{Name: NVIDIAVisibleDevicesEnvVar, Value: "all"},
 	}
 
