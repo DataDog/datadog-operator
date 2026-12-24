@@ -225,7 +225,7 @@ func TestManagedAgentInstallationRecoversPostAdmissionSpecHash(t *testing.T) {
 	desiredHash, err := fleetDatadogAgentSpecHash(desired)
 	require.NoError(t, err)
 
-	dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	dda.Labels[fleetManagedAgentInstallationStateLabel] = fleetManagedAgentInstallationStatePartial
 	dda.Spec = *desired.DeepCopy()
 	dda.Annotations[fleetConfigHashAnnotation] = desiredHash
@@ -258,13 +258,13 @@ func TestManagedAgentInstallationInstallFailureModes(t *testing.T) {
 	})
 
 	t.Run("unmanaged target", func(t *testing.T) {
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil, testFleetCredentialSecret(), testDDAObject(""))
+		daemon, _, _ := testManagedAgentInstallationDaemon(nil, testFleetCredentialSecret(), testDDAObject())
 		err := daemon.installDatadogAgent(ctx, command)
 		require.ErrorContains(t, err, "is not owned by Fleet Automation")
 	})
 
 	t.Run("different accepted config", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonUninstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonUninstallOperationID)
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, testFleetCredentialSecret(), dda)
 		err := daemon.installDatadogAgent(ctx, command)
 		require.ErrorContains(t, err, "use an update operation")
@@ -304,7 +304,7 @@ func TestManagedAgentInstallationInstallWriteAndObservationFailures(t *testing.T
 	command := testManagedAgentInstallationCommand(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
 	newExistingDDA := func(t *testing.T) *v2alpha1.DatadogAgent {
 		t.Helper()
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		spec, err := buildFleetDatadogAgentSpec(command.Config)
 		require.NoError(t, err)
 		dda.Spec = *spec
@@ -516,13 +516,13 @@ func TestManagedAgentInstallationUninstallRejectsInvalidTargets(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("unmanaged target", func(t *testing.T) {
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil, testDDAObject(""))
+		daemon, _, _ := testManagedAgentInstallationDaemon(nil, testDDAObject())
 		err := daemon.uninstallDatadogAgent(ctx)
 		require.ErrorContains(t, err, "is not owned by Fleet Automation")
 	})
 
 	t.Run("different managed installation", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		dda.Labels[fleetInstallationIDLabel] = "other-installation"
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
 		err := daemon.uninstallDatadogAgent(ctx)
@@ -537,7 +537,7 @@ func TestManagedAgentInstallationUninstallRejectsInvalidTargets(t *testing.T) {
 	})
 
 	t.Run("delete failure", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
 		daemon.client = &rejectManagedAgentInstallationTargetDeleteClient{Client: daemon.client}
 		err := daemon.uninstallDatadogAgent(ctx)
@@ -549,7 +549,7 @@ func TestValidateFleetDatadogAgentInstallReplay(t *testing.T) {
 	command := testManagedAgentInstallationCommand(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
 	desired, err := buildFleetDatadogAgentSpec(command.Config)
 	require.NoError(t, err)
-	valid := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	valid := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	valid.Spec = *desired.DeepCopy()
 	hash, err := fleetDatadogAgentSpecHash(&valid.Spec)
 	require.NoError(t, err)
@@ -570,13 +570,6 @@ func TestValidateFleetDatadogAgentInstallReplay(t *testing.T) {
 				dda.Labels[fleetConfigIDLabel] = testAddonUninstallOperationID
 			},
 			wantError: "use an update operation",
-		},
-		{
-			name: "active experiment",
-			mutate: func(dda *v2alpha1.DatadogAgent) {
-				dda.Status.Experiment = &v2alpha1.ExperimentStatus{ID: testExperimentID, Phase: v2alpha1.ExperimentPhaseRunning}
-			},
-			wantError: "active Fleet experiment",
 		},
 		{
 			name: "terminating",
@@ -631,7 +624,7 @@ func TestValidateFleetDatadogAgentInstallCompletion(t *testing.T) {
 	command := testManagedAgentInstallationCommand(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
 	spec, err := buildFleetDatadogAgentSpec(command.Config)
 	require.NoError(t, err)
-	valid := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	valid := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	valid.Spec = *spec
 	hash, err := fleetDatadogAgentSpecHash(&valid.Spec)
 	require.NoError(t, err)
@@ -650,63 +643,9 @@ func TestValidateFleetDatadogAgentInstallCompletion(t *testing.T) {
 	require.ErrorContains(t, validateFleetDatadogAgentInstallCompletion(partial, partial.UID, testAddonInstallOperationID), "not ready at install completion")
 }
 
-func TestPersistManagedAgentInstallationStableConfigValidatesPromotion(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("persists and accepts replay", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, v2alpha1.ExperimentPhasePromoted, testAddonInstallOperationID)
-		daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil, dda)
-		require.NoError(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, "promoted-config"))
-		require.NoError(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, "promoted-config"))
-		updated := &v2alpha1.DatadogAgent{}
-		require.NoError(t, kubeClient.Get(ctx, managedAgentInstallationTarget, updated))
-		assert.Equal(t, "promoted-config", updated.Labels[fleetConfigIDLabel])
-		hash, err := fleetDatadogAgentSpecHash(&updated.Spec)
-		require.NoError(t, err)
-		assert.Equal(t, hash, updated.Annotations[fleetConfigHashAnnotation])
-	})
-
-	t.Run("requires complete operation identity", func(t *testing.T) {
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil)
-		require.ErrorContains(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, "", "promoted-config"), "is incomplete")
-		require.ErrorContains(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, ""), "is incomplete")
-	})
-
-	t.Run("requires target", func(t *testing.T) {
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil)
-		require.Error(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, "promoted-config"))
-	})
-
-	t.Run("requires matching managed installation", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, v2alpha1.ExperimentPhasePromoted, testAddonInstallOperationID)
-		dda.Labels[fleetTargetIDLabel] = "other-target"
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
-		require.ErrorContains(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, "promoted-config"), "belongs to a different managed target")
-	})
-
-	t.Run("requires completed install gate", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, v2alpha1.ExperimentPhasePromoted, testAddonInstallOperationID)
-		dda.Labels[fleetManagedAgentInstallationStateLabel] = fleetManagedAgentInstallationStatePartial
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
-		require.ErrorContains(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, "promoted-config"), "install gate")
-	})
-
-	t.Run("requires matching promoted experiment", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, v2alpha1.ExperimentPhasePromoted, testAddonInstallOperationID)
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
-		require.ErrorContains(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, "other-experiment", "promoted-config"), "has not promoted experiment")
-	})
-
-	t.Run("legacy Fleet target is unchanged", func(t *testing.T) {
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil)
-		daemon.managedAgentInstallationIdentity = ManagedAgentInstallationIdentity{}
-		require.NoError(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, "", ""))
-	})
-}
-
 func TestManagedAgentInstallationMetadataMutationsRejectConflicts(t *testing.T) {
 	ctx := context.Background()
-	base := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	base := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	hash, err := fleetDatadogAgentSpecHash(&base.Spec)
 	require.NoError(t, err)
 
@@ -854,12 +793,12 @@ func TestValidateManagedAgentInstallationCommand(t *testing.T) {
 }
 
 func TestManagedAgentInstallationOwnershipValidation(t *testing.T) {
-	base := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	base := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 
 	owned, err := classifyFleetDatadogAgentOwnership(base)
 	require.NoError(t, err)
 	assert.True(t, owned)
-	unmanaged := testDDAObject("")
+	unmanaged := testDDAObject()
 	owned, err = classifyFleetDatadogAgentOwnership(unmanaged)
 	require.NoError(t, err)
 	assert.False(t, owned)
@@ -894,34 +833,19 @@ func TestManagedAgentInstallationOwnershipValidation(t *testing.T) {
 	require.NoError(t, daemon.validateFleetDatadogAgentInstallation(unmanaged))
 }
 
-func TestManagedAgentInstallationExperimentStateValidation(t *testing.T) {
-	ready := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
-	require.NoError(t, validateFleetDatadogAgentExperimentOperationState(ready, pendingIntentStart))
+func TestValidateFleetDatadogAgentManagedAgentInstallationReady(t *testing.T) {
+	ready := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
+	require.NoError(t, validateFleetDatadogAgentManagedAgentInstallationReady(ready))
 
 	partial := ready.DeepCopy()
 	partial.Labels[fleetManagedAgentInstallationStateLabel] = fleetManagedAgentInstallationStatePartial
-	require.ErrorContains(t, validateFleetDatadogAgentExperimentOperationState(partial, pendingIntentStart), "install gate")
+	require.ErrorContains(t, validateFleetDatadogAgentManagedAgentInstallationReady(partial), "install gate")
 
-	partial.Status.Experiment = &v2alpha1.ExperimentStatus{ID: testExperimentID, Phase: v2alpha1.ExperimentPhaseRunning}
-	require.NoError(t, validateFleetDatadogAgentExperimentOperationState(partial, pendingIntentStop))
-	partial.Status.Experiment.Phase = v2alpha1.ExperimentPhasePromoted
-	partial.Annotations[v2alpha1.AnnotationPendingTaskID] = "promote-task"
-	partial.Annotations[v2alpha1.AnnotationPendingAction] = string(pendingIntentPromote)
-	partial.Annotations[v2alpha1.AnnotationPendingExperimentID] = testExperimentID
-	partial.Annotations[v2alpha1.AnnotationPendingPackage] = packageDatadogOperator
-	require.NoError(t, validateFleetDatadogAgentExperimentOperationState(partial, pendingIntentPromote))
-
-	ready.Status.Experiment = &v2alpha1.ExperimentStatus{ID: testExperimentID, Phase: v2alpha1.ExperimentPhaseRunning}
-	require.ErrorContains(t, validateNoActiveFleetExperiment(ready), "active Fleet experiment")
-	ready.Annotations[v2alpha1.AnnotationPendingTaskID] = "task"
-	ready.Annotations[v2alpha1.AnnotationPendingAction] = string(pendingIntentStart)
-	ready.Annotations[v2alpha1.AnnotationPendingExperimentID] = testExperimentID
-	ready.Annotations[v2alpha1.AnnotationPendingPackage] = packageDatadogOperator
-	require.ErrorContains(t, validateNoActiveFleetExperiment(ready), "pending Fleet experiment task")
+	require.ErrorContains(t, validateFleetDatadogAgentManagedAgentInstallationReady(testDDAObject()), "not managed by Fleet Automation")
 }
 
 func TestManagedAgentInstallationWindowsProfileValidation(t *testing.T) {
-	dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	daemon, _, _ := testManagedAgentInstallationDaemon(nil)
 	valid := daemon.managedAgentInstallationWindowsProfile(dda)
 	require.NoError(t, v1alpha1.ValidateDatadogAgentProfileSpec(&valid.Spec))
@@ -1006,7 +930,7 @@ func TestManagedAgentInstallationResourcesAbsentFailureModes(t *testing.T) {
 	})
 
 	t.Run("DatadogAgent deletion pending", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
 
 		absent, err := daemon.managedAgentInstallationResourcesAbsent(ctx, managedAgentInstallationTarget, dda.UID)
@@ -1032,7 +956,7 @@ func TestManagedAgentInstallationResourcesAbsentFailureModes(t *testing.T) {
 	})
 
 	t.Run("Windows profile deletion pending", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		profileDaemon, _, _ := testManagedAgentInstallationDaemon(nil)
 		profile := profileDaemon.managedAgentInstallationWindowsProfile(dda)
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, profile)
@@ -1094,7 +1018,7 @@ func TestManagedAgentInstallationKubernetesWriteFailures(t *testing.T) {
 	command := testManagedAgentInstallationCommand(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
 
 	t.Run("retain partial", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
 		daemon.setPackageConfigVersions(packageDatadogOperator, "previous-stable", "previous-experiment")
 		daemon.client = &managedAgentInstallationFaultClient{
@@ -1116,7 +1040,7 @@ func TestManagedAgentInstallationKubernetesWriteFailures(t *testing.T) {
 	})
 
 	t.Run("record accepted hash", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		delete(dda.Annotations, fleetConfigHashAnnotation)
 		hash, err := fleetDatadogAgentSpecHash(&dda.Spec)
 		require.NoError(t, err)
@@ -1130,7 +1054,7 @@ func TestManagedAgentInstallationKubernetesWriteFailures(t *testing.T) {
 	})
 
 	t.Run("mark ready", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		spec, err := buildFleetDatadogAgentSpec(command.Config)
 		require.NoError(t, err)
 		dda.Spec = *spec
@@ -1145,17 +1069,6 @@ func TestManagedAgentInstallationKubernetesWriteFailures(t *testing.T) {
 		}
 
 		require.ErrorContains(t, daemon.markFleetDatadogAgentReady(ctx, managedAgentInstallationTarget, dda.UID, testAddonInstallOperationID), "ready patch failed")
-	})
-
-	t.Run("persist promoted config", func(t *testing.T) {
-		dda := testFleetManagedDatadogAgent(t, v2alpha1.ExperimentPhasePromoted, testAddonInstallOperationID)
-		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
-		daemon.client = &managedAgentInstallationFaultClient{
-			Client:     daemon.client,
-			patchError: func(client.Object) error { return errors.New("promoted config patch failed") },
-		}
-
-		require.ErrorContains(t, daemon.persistManagedAgentInstallationStableConfig(ctx, managedAgentInstallationTarget, testExperimentID, "promoted-config"), "promoted config patch failed")
 	})
 }
 
@@ -1175,9 +1088,9 @@ func TestValidateFleetCredentialSecretReadFailure(t *testing.T) {
 	require.ErrorContains(t, daemon.validateFleetCredentialSecret(context.Background()), "Secret read failed")
 }
 
-func testFleetManagedDatadogAgent(t testing.TB, phase v2alpha1.ExperimentPhase, configID string) *v2alpha1.DatadogAgent {
+func testFleetManagedDatadogAgent(t testing.TB, configID string) *v2alpha1.DatadogAgent {
 	t.Helper()
-	dda := testDDAObject(phase)
+	dda := testDDAObject()
 	dda.UID = types.UID("managed-dda-uid")
 	dda.Labels = map[string]string{
 		fleetManagedByLabel:                        fleetManagedByValue,
@@ -1227,7 +1140,6 @@ func testManagedAgentInstallationDaemon(rcState []*pbgo.PackageState, objects ..
 		managedAgentInstallationNamespace:    testManagedAgentInstallationNamespace,
 		managedAgentInstallationTaskReserved: true,
 		configs:                              make(map[string]installerConfig),
-		statusUpdates:                        make(chan ddaStatusSnapshot, 32),
 	}
 	return daemon, kubeClient, rcClient
 }

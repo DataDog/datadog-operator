@@ -122,37 +122,22 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *datadoghqv
 		if err != nil {
 			return r.updateStatusIfNeeded(ctx, instance, ddaStatusCopy, result, err, now)
 		}
-
-		// Barrier: publish a durable, freshness-checkable status.currentRevision
-		// pointer before Fleet or experiment handling can consume it.
-		revName, annotationsHash, err := r.publishCurrentRevisionBarrier(ctx, instance, rawSpec, revList)
+		revName, annotationsHash, err := r.manageRevision(ctx, instance, rawSpec, revList)
 		if err != nil {
 			return r.updateStatusIfNeeded(ctx, instance, ddaStatusCopy, result, err, now)
 		}
 		applyCurrentRevisionPointer(newDDAStatus, revName, instance.Generation, annotationsHash)
 		applyCurrentRevisionPointer(ddaStatusCopy, revName, instance.Generation, annotationsHash)
-		applyCurrentRevisionPointer(&instance.Status, revName, instance.Generation, annotationsHash)
-
-		// Use user-submitted instance instead of defaulted instance
-		rawInstance := instance.DeepCopy()
-		rawInstance.Spec = rawSpec
-		specUpdated, experimentErr := r.manageExperiment(ctx, rawInstance, newDDAStatus, now)
-		instance.ResourceVersion = rawInstance.ResourceVersion
-		if experimentErr != nil {
-			return r.updateStatusIfNeeded(ctx, instance, newDDAStatus, result, experimentErr, now)
+	} else if instance.Status.CurrentRevision != "" {
+		// Revisions were enabled before and are now off: delete the snapshots,
+		// then drop the pointer. Gating on the pointer keeps DDAs that never had
+		// revisions from listing them on every reconcile. If the delete fails,
+		// ddaStatusCopy still holds the pointer, so the next reconcile retries.
+		if err := r.deleteAllRevisions(ctx, instance); err != nil {
+			return r.updateStatusIfNeeded(ctx, instance, ddaStatusCopy, result, err, now)
 		}
-		syncExperimentConfigStrandedCondition(newDDAStatus, now)
-		if specUpdated {
-			// A rollback restored the DDA spec via Update. instance still holds
-			// the pre-rollback defaulted spec, so rendering DDAI/dependencies
-			// from it below would apply stale config. Publish the terminal
-			// experiment status now and let the Update's watch event trigger a
-			// fresh reconcile against the restored spec.
-			return r.updateStatusIfNeeded(ctx, instance, newDDAStatus, result, nil, now)
-		}
-		if err := r.manageRevision(ctx, instance, rawSpec, revList, newDDAStatus); err != nil {
-			return r.updateStatusIfNeeded(ctx, instance, newDDAStatus, result, err, now)
-		}
+		applyCurrentRevisionPointer(newDDAStatus, "", 0, "")
+		applyCurrentRevisionPointer(ddaStatusCopy, "", 0, "")
 	}
 
 	// Generate default DDAI object from DDA
@@ -252,10 +237,6 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 			updateErr = err
 			return reconcile.Result{}, err
 		}
-		// Status write committed. Emit one Kubernetes event per detected
-		// experiment phase transition. Gated by DD_FLEET_MANAGEMENT_EVENTS_ENABLED
-		// — see experiment_events.go.
-		r.emitExperimentTransitionEvent(agentdeployment, agentdeployment.Status.Experiment, newStatus.Experiment)
 	}
 
 	return result, currentError

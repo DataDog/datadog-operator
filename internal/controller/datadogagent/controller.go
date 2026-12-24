@@ -102,8 +102,6 @@ type ReconcilerOptions struct {
 	UntaintControllerEnabled   bool
 	DatadogCSIDriverEnabled    bool
 	CreateControllerRevisions  bool
-	// ExperimentTimeout overrides ExperimentDefaultTimeout. Zero means use the default.
-	ExperimentTimeout time.Duration
 	// ClusterProviderDetector supplies the detected cluster provider. Nil disables
 	// provider detection (reconcile behaves as before: empty provider).
 	ClusterProviderDetector ProviderReader
@@ -112,11 +110,8 @@ type ReconcilerOptions struct {
 	// SubjectAccessReview implementation; tests and the golden renderer inject a stub so
 	// they never issue a real authorization call.
 	SCCAuthorizer openshift.SCCAuthorizer
-	// APIReader is an uncached, direct-to-apiserver reader used to validate
-	// experiment rollback targets. A cached/informer-backed client's stale
-	// NotFound could be mistaken for a permanently-lost baseline revision.
-	// It is also used to read unscheduled agent pods, because the pod cache
-	// drops their node affinity.
+	// APIReader is an uncached, direct-to-apiserver reader used to read
+	// unscheduled agent pods, because the pod cache drops their node affinity.
 	APIReader client.Reader
 }
 

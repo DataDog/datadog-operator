@@ -335,12 +335,6 @@ func TestManagedAgentInstallationIntentInstallAndUninstall(t *testing.T) {
 	assert.True(t, releasedDuringAcknowledgementRefresh)
 	assert.False(t, daemon.managedAgentInstallationTaskReserved)
 
-	dda.Status.Experiment = &v2alpha1.ExperimentStatus{
-		ID:    "fleet-experiment",
-		Phase: v2alpha1.ExperimentPhaseRunning,
-	}
-	require.NoError(t, kubeClient.Status().Update(ctx, dda))
-	rcClient.state[0].ExperimentConfigVersion = "fleet-experiment"
 	reservedDuringUninstallRefresh := false
 	rcClient.refreshHook = func() {
 		daemon.taskMu.Lock()
@@ -555,73 +549,6 @@ func TestManagedAgentInstallationIgnoresCustomerCredentialSecretUntilManagedSecr
 	assert.Equal(t, []byte("customer-api-key"), observedCustomerSecret.Data[fleetCredentialAPIKey])
 }
 
-func TestManagedAgentInstallationDefersToFleetTask(t *testing.T) {
-	ctx := context.Background()
-	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(
-		[]*pbgo.PackageState{{
-			Package:                 packageDatadogOperator,
-			StableConfigVersion:     "stable-config",
-			ExperimentConfigVersion: "fleet-experiment",
-		}},
-		testFleetCredentialSecret(),
-	)
-	daemon.managedAgentInstallationTaskReserved = false
-	daemon.managedAgentInstallationIntentsEnabled = true
-	daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
-	raw := testManagedAgentInstallationIntent(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
-	putManagedAgentInstallationIntentConfigMap(t, kubeClient, raw)
-
-	require.NoError(t, daemon.handleManagedAgentInstallationIntent(ctx, managedAgentInstallationIntentSnapshot{raw: raw}))
-	assert.False(t, daemon.managedAgentInstallationActive)
-	assert.False(t, daemon.managedAgentInstallationTaskReserved)
-	persisted, err := daemon.readManagedAgentInstallationState(ctx)
-	require.NoError(t, err)
-	assert.Nil(t, persisted)
-	require.True(t, apierrors.IsNotFound(kubeClient.Get(ctx, managedAgentInstallationTarget, &v2alpha1.DatadogAgent{})))
-	time.Sleep(2 * managedAgentInstallationRetryInterval)
-	assert.Empty(t, daemon.managedAgentInstallationUpdates)
-	daemon.forwardDDAStatusUpdate(testFleetManagedDatadogAgent(t, v2alpha1.ExperimentPhaseRunning, "stable-config"))
-	assert.Len(t, daemon.managedAgentInstallationUpdates, 1)
-}
-
-func TestManagedAgentInstallationUninstallDefersToDispatchingFleetTask(t *testing.T) {
-	ctx := context.Background()
-	dda := testDDAObject(v2alpha1.ExperimentPhaseRunning)
-	dda.Annotations[v2alpha1.AnnotationPendingTaskID] = "fleet-task"
-	dda.Annotations[v2alpha1.AnnotationPendingAction] = string(pendingIntentStart)
-	dda.Annotations[v2alpha1.AnnotationPendingExperimentID] = testExperimentID
-	dda.Annotations[v2alpha1.AnnotationPendingPackage] = packageDatadogOperator
-	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(
-		[]*pbgo.PackageState{{
-			Package:                 packageDatadogOperator,
-			StableConfigVersion:     testAddonInstallOperationID,
-			ExperimentConfigVersion: testExperimentID,
-		}},
-		dda,
-	)
-	daemon.managedAgentInstallationIntentsEnabled = true
-	daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
-	raw := testManagedAgentInstallationIntent(
-		t,
-		testAddonUninstallOperationID,
-		managedAgentInstallationDesiredStateAbsent,
-		testAddonInstallOperationID,
-	)
-	intent, config, digest, err := decodeManagedAgentInstallationIntent(raw, testManagedAgentInstallationIdentity)
-	require.NoError(t, err)
-
-	require.NoError(t, daemon.handleManagedAgentInstallationCommand(ctx, newManagedAgentInstallationCommand(intent, config, digest)))
-
-	assert.False(t, daemon.managedAgentInstallationActive)
-	require.NoError(t, kubeClient.Get(ctx, managedAgentInstallationTarget, &v2alpha1.DatadogAgent{}))
-	time.Sleep(2 * managedAgentInstallationRetryInterval)
-	assert.Empty(t, daemon.managedAgentInstallationUpdates)
-	pending, ok := pendingOperationFromAnnotations(testDDANSN, dda.Annotations)
-	require.True(t, ok)
-	daemon.finishPendingOperation(ctx, pending, nil)
-	assert.Len(t, daemon.managedAgentInstallationUpdates, 1)
-}
-
 func TestManagedAgentInstallationRetriesAfterUncertainCreate(t *testing.T) {
 	ctx := context.Background()
 	daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon(
@@ -654,7 +581,7 @@ func TestManagedAgentInstallationCommandReportsTerminalFailures(t *testing.T) {
 		{
 			name: "ownership conflict",
 			prepare: func(daemon *Daemon, kubeClient client.Client, _ *managedAgentInstallationCommand) {
-				require.NoError(t, kubeClient.Create(ctx, testDDAObject("")))
+				require.NoError(t, kubeClient.Create(ctx, testDDAObject()))
 				daemon.apiReader = kubeClient
 			},
 			wantState: pbgo.TaskState_INVALID_STATE,
@@ -703,16 +630,6 @@ func TestManagedAgentInstallationCommandRejectsConcurrentOperation(t *testing.T)
 	require.ErrorContains(t, err, "transition is already in progress")
 }
 
-func TestManagedAgentInstallationCommandReturnsTargetReadFailure(t *testing.T) {
-	daemon, kubeClient, _ := testManagedAgentInstallationDaemon([]*pbgo.PackageState{{Package: packageDatadogOperator}})
-	daemon.apiReader = &failManagedAgentInstallationTargetReadClient{Reader: kubeClient}
-	command := testManagedAgentInstallationCommand(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
-
-	err := daemon.handleManagedAgentInstallationCommand(context.Background(), command)
-
-	require.ErrorContains(t, err, "transient managed Agent installation target read failure")
-}
-
 func TestManagedAgentInstallationInvalidCommandRetriesWhenResultCannotPersist(t *testing.T) {
 	daemon, _, _ := testManagedAgentInstallationDaemon([]*pbgo.PackageState{{Package: packageDatadogOperator}})
 	daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
@@ -733,7 +650,7 @@ func TestManagedAgentInstallationTerminalErrorRetriesWhenResultCannotPersist(t *
 	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(
 		[]*pbgo.PackageState{{Package: packageDatadogOperator}},
 		testFleetCredentialSecret(),
-		testDDAObject(""),
+		testDDAObject(),
 	)
 	daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
 	daemon.client = &rejectManagedAgentInstallationTerminalStateClient{Client: daemon.client}
@@ -1288,7 +1205,7 @@ func TestManagedAgentInstallationAcknowledgementValidation(t *testing.T) {
 	intent.AcknowledgedOperationID = testAddonInstallOperationID
 	managedDDA := func(t *testing.T) *v2alpha1.DatadogAgent {
 		t.Helper()
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		spec, err := buildFleetDatadogAgentSpec(command.Config)
 		require.NoError(t, err)
 		dda.Spec = *spec
@@ -1944,6 +1861,5 @@ func testRestartedManagedAgentInstallationDaemon(kubeClient client.Client) *Daem
 		managedAgentInstallationNamespace:    testManagedAgentInstallationNamespace,
 		managedAgentInstallationTaskReserved: true,
 		configs:                              make(map[string]installerConfig),
-		statusUpdates:                        make(chan ddaStatusSnapshot, 32),
 	}
 }
