@@ -19,12 +19,15 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/pkg/images"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/version"
 )
 
 func Test_sbomFeature_Configure(t *testing.T) {
@@ -484,4 +487,32 @@ func TestManageSingleContainerNodeAgent(t *testing.T) {
 	require.NoError(t, f.ManageSingleContainerNodeAgent(mgr))
 	assert.Empty(t, storageVolumeNames(mgr))
 	assert.NotContains(t, mgr.AnnotationMgr.Annotations, agentAppArmorAnnotationKey)
+}
+
+// TestHostRootRecursiveReadOnly checks that the host root mount asks for a
+// recursive read-only mount from Kubernetes 1.34.
+func TestHostRootRecursiveReadOnly(t *testing.T) {
+	for _, tt := range []struct {
+		gitVersion string
+		want       *corev1.RecursiveReadOnlyMode
+	}{
+		{gitVersion: "v1.33.5", want: nil},
+		{gitVersion: "v1.34.1", want: ptr.To(corev1.RecursiveReadOnlyIfPossible)},
+	} {
+		t.Run(tt.gitVersion, func(t *testing.T) {
+			platformInfo := kubernetes.NewPlatformInfoFromVersionMaps(&version.Info{GitVersion: tt.gitVersion}, nil, nil)
+			f := buildSBOMFeature(&feature.Options{PlatformInfo: platformInfo}).(*sbomFeature)
+			f.enabled, f.hostEnabled = true, true
+			tpl := corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: string(apicommon.CoreAgentContainerName)}}},
+			}
+			require.NoError(t, f.ManageNodeAgent(feature.NewPodTemplateManagers(&tpl)))
+			mounts := tpl.Spec.Containers[0].VolumeMounts
+			require.Len(t, mounts, 1)
+			assert.Equal(t, common.HostRootVolumeName, mounts[0].Name)
+			assert.True(t, mounts[0].ReadOnly)
+			assert.Equal(t, tt.want, mounts[0].RecursiveReadOnly)
+		})
+	}
 }
