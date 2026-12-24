@@ -36,6 +36,26 @@ The OpenMetrics check is enabled by default through Autodiscovery annotations an
 - Create/Update/Delete PDB <Namespace/Name>
 - Create/Delete ServiceAccount <Namespace/Name>
 
+## Component health reports (opt-in)
+
+Component health reporting is disabled by default. When both `DD_COMPONENT_HEALTH_ENABLED` and `DD_COMPONENT_HEALTH_INTAKE_ENABLED` are enabled on the Operator, it directly POSTs JSON `healthplatform.HealthReport` snapshots to `https://agenthealth-intake.<site>/api/v2/agenthealth`. These reports do not pass through the core Agent. With only the controller gate enabled, observations stay in Operator logs and Prometheus metrics.
+
+Reports describe Kubernetes health issues on managed Cluster Agent and Cluster Check Runner pods. They contain the `kube-system` namespace UID as cluster identity, optional cluster name, namespace, component, issue type and severity, affected pod names/count in the description, diagnostic remediation text, and report/detection/first-seen/last-seen/resolution timestamps. Each issue has a stable `<namespace>/<component>/<issue_type>` ID and ACTIVE or RESOLVED lifecycle state. The envelope includes schema version `v1`, event type `agent-health-issues`, and service/source `datadog-operator`. Empty snapshots serve as liveness reports.
+
+The payload is built from aggregated pod status; it does not include pod logs, raw Kubernetes condition messages, or credentials. The resolved API key is sent in the `Dd-Api-Key` HTTP header, and the Operator version is included in the `User-Agent` header. A configured intake URL override receives the same request.
+
+The Operator also exposes these Prometheus metrics:
+
+| Metric | Type | Labels |
+| --- | --- | --- |
+| `componenthealth_issues_detected_total` | Counter of new issue occurrences | `component`, `issue_type` |
+| `componenthealth_issues_active` | Gauge of currently affected pods | `component`, `issue_type` |
+| `componenthealth_snapshots_sent_total` | Counter of successful deliveries | None |
+| `componenthealth_snapshot_send_errors_total` | Counter of failed deliveries | `reason` |
+| `componenthealth_last_successful_send_timestamp_seconds` | Gauge of last successful delivery time | None |
+
+See [component health reporting](component_health.md) for opt-in Helm values, credentials and site resolution, identity caveats, lifecycle semantics, and delivery checks.
+
 [1]: https://docs.datadoghq.com/containers/kubernetes/data_collected/
 [2]: https://docs.datadoghq.com/account_management/api-app-keys/
 [3]: https://docs.datadoghq.com/integrations/openmetrics/
