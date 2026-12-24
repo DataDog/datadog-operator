@@ -572,7 +572,7 @@ func run(opts *options) error {
 				return
 			}
 			if opts.remoteUpdatesEnabled {
-				if rcErr := setupFleetDaemon(setupLog, mgr, rcUpdater.Client(), opts.createControllerRevisions && opts.datadogAgentEnabled, managedAgentInstallationIdentity, managedAgentInstallationNamespace, managedAgentInstallationEnabled); rcErr != nil {
+				if rcErr := setupFleetDaemon(setupLog, mgr, rcUpdater.Client(), managedAgentInstallationIdentity, managedAgentInstallationNamespace, managedAgentInstallationEnabled); rcErr != nil {
 					setupErrorf(setupLog, rcErr, "Unable to setup Fleet daemon")
 				}
 			}
@@ -944,17 +944,17 @@ func setupAndStartHelmMetadataForwarder(logger logr.Logger, mgr manager.Manager,
 	return mgr.Add(hmf)
 }
 
-func setupFleetDaemon(logger logr.Logger, mgr manager.Manager, rcClient remoteconfig.RCClient, revisionsEnabled bool, managedAgentInstallationIdentity fleet.ManagedAgentInstallationIdentity, managedAgentInstallationNamespace string, managedAgentInstallationIntentsEnabled bool) error {
+func setupFleetDaemon(logger logr.Logger, mgr manager.Manager, rcClient remoteconfig.RCClient, managedAgentInstallationIdentity fleet.ManagedAgentInstallationIdentity, managedAgentInstallationNamespace string, managedAgentInstallationIntentsEnabled bool) error {
 	var options []fleet.DaemonOption
 	if managedAgentInstallationIdentity.Configured() {
 		options = append(options, fleet.WithManagedAgentInstallation(managedAgentInstallationIdentity, managedAgentInstallationNamespace, managedAgentInstallationIntentsEnabled))
 	}
-	daemon := fleet.NewDaemon(rcClient, mgr, revisionsEnabled, options...)
+	daemon := fleet.NewDaemon(rcClient, mgr, options...)
 	return mgr.Add(daemon)
 }
 
 func (opts *options) operatorManagedAgentInstallationEnabled(identity fleet.ManagedAgentInstallationIdentity) bool {
-	return identity.Configured() && identity.Validate() == nil && opts.managedAgentInstallationEnabled && opts.remoteConfigEnabled && opts.remoteUpdatesEnabled && opts.datadogAgentEnabled && opts.datadogAgentProfileEnabled && opts.createControllerRevisions
+	return identity.Configured() && identity.Validate() == nil && opts.managedAgentInstallationEnabled && opts.remoteConfigEnabled && opts.remoteUpdatesEnabled && opts.datadogAgentEnabled && opts.datadogAgentProfileEnabled
 }
 
 // setupAndStartProviderDetector registers the cluster-provider detector as a

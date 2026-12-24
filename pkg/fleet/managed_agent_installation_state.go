@@ -332,7 +332,7 @@ func (d *Daemon) publishManagedAgentInstallationInstallerState(rehydration *inst
 	update := func(pkg *pbgo.PackageState) {
 		if rehydration != nil {
 			pkg.StableConfigVersion = rehydration.stable
-			pkg.ExperimentConfigVersion = rehydration.experiment
+			pkg.ExperimentConfigVersion = ""
 		}
 		if state == nil {
 			return

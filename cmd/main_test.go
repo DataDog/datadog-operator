@@ -40,18 +40,16 @@ func TestOperatorManagedAgentInstallationEnabled(t *testing.T) {
 		datadogAgentEnabled                 bool
 		managedAgentInstallationFlagEnabled bool
 		profileEnabled                      bool
-		controllerRevisionsEnabled          bool
 		want                                bool
 	}{
-		{name: "all requirements", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true, want: true},
-		{name: "missing identity", managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true},
-		{name: "incomplete identity", identity: identityMissingTargetHash, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true},
-		{name: "managed Agent installation flag disabled", identity: identity, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true},
-		{name: "remote config disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true},
-		{name: "remote updates disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, datadogAgentEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true},
-		{name: "DatadogAgent controller disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, profileEnabled: true, controllerRevisionsEnabled: true},
-		{name: "profile controller disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, controllerRevisionsEnabled: true},
-		{name: "controller revisions disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true},
+		{name: "all requirements", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true, want: true},
+		{name: "missing identity", managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true},
+		{name: "incomplete identity", identity: identityMissingTargetHash, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true},
+		{name: "managed Agent installation flag disabled", identity: identity, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true},
+		{name: "remote config disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true, profileEnabled: true},
+		{name: "remote updates disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, datadogAgentEnabled: true, profileEnabled: true},
+		{name: "DatadogAgent controller disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, profileEnabled: true},
+		{name: "profile controller disabled", identity: identity, managedAgentInstallationFlagEnabled: true, remoteConfigEnabled: true, remoteUpdatesEnabled: true, datadogAgentEnabled: true},
 	}
 
 	for _, tt := range tests {
@@ -62,7 +60,6 @@ func TestOperatorManagedAgentInstallationEnabled(t *testing.T) {
 				remoteUpdatesEnabled:            tt.remoteUpdatesEnabled,
 				datadogAgentEnabled:             tt.datadogAgentEnabled,
 				datadogAgentProfileEnabled:      tt.profileEnabled,
-				createControllerRevisions:       tt.controllerRevisionsEnabled,
 			}
 			require.Equal(t, tt.want, opts.operatorManagedAgentInstallationEnabled(tt.identity))
 		})

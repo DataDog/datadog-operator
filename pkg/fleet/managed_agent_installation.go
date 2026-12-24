@@ -358,9 +358,6 @@ func validateFleetDatadogAgentInstallReplay(dda *v2alpha1.DatadogAgent, configID
 	if err := validateFleetOwnedDatadogAgent(dda, configID); err != nil {
 		return "", false, err
 	}
-	if err := validateNoActiveFleetExperiment(dda); err != nil {
-		return "", false, err
-	}
 	if !dda.DeletionTimestamp.IsZero() {
 		return "", false, fmt.Errorf("create DatadogAgent: %s/%s is terminating", dda.Namespace, dda.Name)
 	}
@@ -436,52 +433,6 @@ func (d *Daemon) recordFleetDatadogAgentSpecHash(ctx context.Context, nsn types.
 		if dda.Annotations == nil {
 			dda.Annotations = make(map[string]string)
 		}
-		dda.Annotations[fleetConfigHashAnnotation] = liveHash
-		return d.client.Patch(
-			ctx,
-			dda,
-			client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}),
-			client.FieldOwner("fleet-daemon"),
-		)
-	})
-}
-
-func (d *Daemon) persistManagedAgentInstallationStableConfig(ctx context.Context, nsn types.NamespacedName, experimentID, configID string) error {
-	if !d.managedAgentInstallationIdentity.Configured() {
-		return nil
-	}
-	if experimentID == "" || configID == "" {
-		return fmt.Errorf("promoted managed Agent installation config is incomplete")
-	}
-	return k8sretry.RetryOnConflict(k8sretry.DefaultBackoff, func() error {
-		dda := &v2alpha1.DatadogAgent{}
-		if err := d.managedAgentInstallationReader().Get(ctx, nsn, dda); err != nil {
-			return err
-		}
-		if err := d.validateFleetDatadogAgentInstallation(dda); err != nil {
-			return err
-		}
-		if err := validateFleetDatadogAgentExperimentOperationState(dda, pendingIntentPromote); err != nil {
-			return err
-		}
-		if !experimentHasPhase(dda, experimentID, v2alpha1.ExperimentPhasePromoted) {
-			return &stateDoesntMatchError{msg: fmt.Sprintf("DatadogAgent %s/%s has not promoted experiment %q", dda.Namespace, dda.Name, experimentID)}
-		}
-		liveHash, err := fleetDatadogAgentSpecHash(&dda.Spec)
-		if err != nil {
-			return err
-		}
-		if dda.Labels[fleetConfigIDLabel] == configID && dda.Annotations[fleetConfigHashAnnotation] == liveHash {
-			return nil
-		}
-		base := dda.DeepCopy()
-		if dda.Labels == nil {
-			dda.Labels = make(map[string]string)
-		}
-		if dda.Annotations == nil {
-			dda.Annotations = make(map[string]string)
-		}
-		dda.Labels[fleetConfigIDLabel] = configID
 		dda.Annotations[fleetConfigHashAnnotation] = liveHash
 		return d.client.Patch(
 			ctx,
@@ -797,33 +748,6 @@ func errFleetDatadogAgentInstallGateIncomplete(dda *v2alpha1.DatadogAgent) error
 	return &stateDoesntMatchError{msg: fmt.Sprintf("Fleet-managed DatadogAgent %s/%s has not completed its install gate", dda.Namespace, dda.Name)}
 }
 
-func validateFleetDatadogAgentExperimentOperationState(dda *v2alpha1.DatadogAgent, intent pendingIntent) error {
-	if err := validateFleetDatadogAgentManaged(dda); err != nil {
-		return err
-	}
-	state := dda.Labels[fleetManagedAgentInstallationStateLabel]
-	if state == fleetManagedAgentInstallationStateReady {
-		return nil
-	}
-	if intent == pendingIntentStop && state == fleetManagedAgentInstallationStatePartial {
-		exp := dda.Status.Experiment
-		current, pending := pendingOperationFromAnnotations(client.ObjectKeyFromObject(dda), dda.Annotations)
-		if (exp != nil && exp.ID != "" && !isTerminalPhase(exp.Phase)) ||
-			dda.Annotations[v2alpha1.AnnotationExperimentID] != "" ||
-			(pending && current.intent == pendingIntentStop) {
-			return nil
-		}
-	}
-	if intent == pendingIntentPromote && state == fleetManagedAgentInstallationStatePartial {
-		current, pending := pendingOperationFromAnnotations(client.ObjectKeyFromObject(dda), dda.Annotations)
-		if pending && current.intent == pendingIntentPromote &&
-			experimentHasPhase(dda, current.experimentID, v2alpha1.ExperimentPhasePromoted) {
-			return nil
-		}
-	}
-	return errFleetDatadogAgentInstallGateIncomplete(dda)
-}
-
 func classifyFleetDatadogAgentOwnership(dda *v2alpha1.DatadogAgent) (bool, error) {
 	managedBy, hasManagedBy := dda.Labels[fleetManagedByLabel]
 	configID, hasConfigID := dda.Labels[fleetConfigIDLabel]
@@ -895,16 +819,6 @@ func (d *Daemon) validateFleetDatadogAgentInstallation(dda *v2alpha1.DatadogAgen
 	}
 	if targetID != d.managedAgentInstallationIdentity.TargetID() {
 		return &stateDoesntMatchError{msg: fmt.Sprintf("DatadogAgent %s/%s belongs to a different managed target", dda.Namespace, dda.Name)}
-	}
-	return nil
-}
-
-func validateNoActiveFleetExperiment(dda *v2alpha1.DatadogAgent) error {
-	if _, ok := pendingOperationFromAnnotations(client.ObjectKeyFromObject(dda), dda.Annotations); ok {
-		return &stateDoesntMatchError{msg: fmt.Sprintf("DatadogAgent %s/%s has a pending Fleet experiment task", dda.Namespace, dda.Name)}
-	}
-	if dda.Status.Experiment != nil && !isTerminalPhase(dda.Status.Experiment.Phase) {
-		return &stateDoesntMatchError{msg: fmt.Sprintf("DatadogAgent %s/%s has an active Fleet experiment", dda.Namespace, dda.Name)}
 	}
 	return nil
 }

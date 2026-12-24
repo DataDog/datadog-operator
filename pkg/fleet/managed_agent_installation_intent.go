@@ -206,17 +206,6 @@ func (d *Daemon) requestManagedAgentInstallationRetry() {
 	}
 }
 
-func (d *Daemon) requestManagedAgentInstallationRetryIfWaiting() {
-	d.taskMu.Lock()
-	waiting := d.managedAgentInstallationIntentsEnabled &&
-		d.managedAgentInstallationWaitingForFleet &&
-		!d.managedAgentInstallationActive
-	d.taskMu.Unlock()
-	if waiting {
-		d.requestManagedAgentInstallationRetry()
-	}
-}
-
 func (d *Daemon) requestManagedAgentInstallationRetryAfter() {
 	d.requestManagedAgentInstallationRetryAfterDelay(managedAgentInstallationRetryInterval)
 }
@@ -364,22 +353,13 @@ func (d *Daemon) reconcileAcknowledgedManagedAgentInstallation(ctx context.Conte
 		return fmt.Errorf("managed Agent installation acknowledgement state is incomplete")
 	}
 
-	dda, err := d.validateAcknowledgedManagedAgentInstallation(ctx, intent.AgentProfiles)
-	if err != nil {
+	if _, err := d.validateAcknowledgedManagedAgentInstallation(ctx, intent.AgentProfiles); err != nil {
 		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
 	}
 
 	d.taskMu.Lock()
-	wasReserved := d.managedAgentInstallationTaskReserved
 	d.managedAgentInstallationTaskReserved = false
 	d.taskMu.Unlock()
-
-	if wasReserved && d.statusUpdates != nil {
-		select {
-		case d.statusUpdates <- newDDAStatusSnapshot(dda):
-		default:
-		}
-	}
 	return d.refreshManagedAgentInstallationUpdaterTags(ctx)
 }
 

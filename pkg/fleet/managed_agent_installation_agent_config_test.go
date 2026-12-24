@@ -185,7 +185,7 @@ func TestDecodeManagedAgentInstallationIntentRejectsUnsafeAgentSettings(t *testi
 
 func TestManagedAgentInstallationAgentProfilesLifecycle(t *testing.T) {
 	ctx := context.Background()
-	dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil, dda)
 
 	profiles := []decodedManagedAgentInstallationAgentProfile{{
@@ -431,7 +431,7 @@ func TestDecodeManagedAgentInstallationIntentMergesFragmentWithoutOverride(t *te
 
 func TestManagedAgentInstallationAgentProfileValidationBranches(t *testing.T) {
 	daemon, _, _ := testManagedAgentInstallationDaemon(nil)
-	dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	wanted := testGPUAgentProfile("gpu-nodes")
 
 	valid := daemon.managedAgentInstallationAgentProfile(dda, wanted)
@@ -454,7 +454,7 @@ func TestManagedAgentInstallationAgentProfileValidationBranches(t *testing.T) {
 
 func TestManagedAgentInstallationAgentProfileAppliedCondition(t *testing.T) {
 	daemon, _, _ := testManagedAgentInstallationDaemon(nil)
-	dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	wanted := testGPUAgentProfile("gpu-nodes")
 	profile := daemon.managedAgentInstallationAgentProfile(dda, wanted)
 
@@ -489,7 +489,7 @@ func TestManagedAgentInstallationInstallAgentProfilesFailureModes(t *testing.T) 
 	}
 	newExistingDDA := func(t *testing.T, command managedAgentInstallationCommand) *v2alpha1.DatadogAgent {
 		t.Helper()
-		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		dda := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 		spec, err := buildFleetDatadogAgentSpec(command.Config)
 		if err != nil {
 			t.Fatalf("failed to build the DatadogAgent spec: %v", err)
