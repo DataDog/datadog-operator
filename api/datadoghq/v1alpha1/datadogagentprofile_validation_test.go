@@ -133,6 +133,27 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		ProfileAffinity: basicProfileAffinity,
 		Config:          &v2alpha1.DatadogAgentSpec{},
 	}
+	validNodeAgentTolerations := &DatadogAgentProfileSpec{
+		ProfileAffinity: basicProfileAffinity,
+		Config: &v2alpha1.DatadogAgentSpec{
+			Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {
+					Tolerations: []corev1.Toleration{
+						{
+							Operator: corev1.TolerationOpExists,
+							Effect:   corev1.TaintEffectNoSchedule,
+						},
+						{
+							Key:      "nvidia.com/gpu",
+							Operator: corev1.TolerationOpEqual,
+							Value:    "true",
+							Effect:   corev1.TaintEffectNoSchedule,
+						},
+					},
+				},
+			},
+		},
+	}
 	missingConfig := &DatadogAgentProfileSpec{
 		ProfileAffinity: basicProfileAffinity,
 	}
@@ -230,6 +251,10 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		{
 			name: "valid host profiler container override",
 			spec: validHostProfilerContainerOverride,
+		},
+		{
+			name: "valid node agent tolerations override",
+			spec: validNodeAgentTolerations,
 		},
 		{
 			name:    "invalid component override",
@@ -346,6 +371,7 @@ func TestValidateDatadogAgentProfileComponentOverrideAllowlist(t *testing.T) {
 		"Containers":        {},
 		"PriorityClassName": {},
 		"RuntimeClassName":  {},
+		"Tolerations":       {},
 		"UpdateStrategy":    {},
 		"Labels":            {},
 		"Volumes":           {},
