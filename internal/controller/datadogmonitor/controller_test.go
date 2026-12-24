@@ -1835,7 +1835,7 @@ func TestReconcile_PreCreateAPIRead(t *testing.T) {
 				},
 			}).Build()
 			r := NewReconciler(cachedClient, config.NewCredentialManager(cachedClient), scheme.Scheme,
-				logf.Log, record.NewFakeRecorder(10), false, nil, ReconcilerOptions{APIReader: reader})
+				logf.Log, record.NewFakeRecorder(10), ReconcilerOptions{APIReader: reader})
 			result, err := r.Reconcile(ctx, stale)
 			if tc.readErr {
 				require.ErrorIs(t, err, readErr)

@@ -104,6 +104,7 @@ errors
 .cursor/*
 ### Claude ###
 .claude/*
+!.claude/skills/
 ### Codex ###
 .codex/*
 

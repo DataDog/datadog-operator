@@ -84,7 +84,26 @@ func Test_hostProfilerFeature_Configure(t *testing.T) {
 				WithAnnotations(map[string]string{"agent.datadoghq.com/host-profiler-enabled": "true"}).
 				Build(), "7.87.0"),
 			WantConfigure: true,
-			Agent:         testExpectedAgent(apicommon.HostProfiler, defaultVolumeMounts, wantIpcSocketEnvVars),
+			// The Node Agent tag override version is mirrored onto the host-profiler image.
+			Agent: testExpectedAgentWithSeccompImage(apicommon.HostProfiler, defaultVolumeMounts, wantIpcSocketEnvVars, "gcr.io/datadoghq/ddot-ebpf:7.87.0"),
+		},
+		{
+			Name: "host profiler enabled with a node agent tag below the ddot-ebpf minimum version",
+			DDA: withNodeAgentVersion(testutils.NewDatadogAgentBuilder().
+				WithHostProfilerEnabled(true).
+				Build(), "7.85.0"),
+			WantConfigure: false,
+		},
+		{
+			Name: "host profiler enabled with a node agent name override and an old tag",
+			DDA: func() *v2alpha1.DatadogAgent {
+				dda := testutils.NewDatadogAgentBuilder().WithHostProfilerEnabled(true).Build()
+				dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.NodeAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"}},
+				}
+				return dda
+			}(),
+			WantConfigure: true,
 		},
 		{
 			Name: "host profiler enabled via spec",
@@ -290,7 +309,7 @@ func Test_hostProfilerFeature_NonRootAnnotation(t *testing.T) {
 }
 
 func Test_hostProfilerFeature_SeccompDisabled(t *testing.T) {
-	hostProfilerImage := "gcr.io/datadoghq/agent:7.99.0-fips"
+	hostProfilerImage := "gcr.io/datadoghq/ddot-ebpf:7.99.0"
 	dda := testutils.NewDatadogAgentBuilder().
 		WithName("datadog-agent").
 		WithAnnotations(map[string]string{
@@ -353,7 +372,7 @@ func Test_hostProfilerFeature_SeccompDisabled(t *testing.T) {
 }
 
 func Test_hostProfilerFeature_SELinuxTypeAnnotation(t *testing.T) {
-	hostProfilerImage := "gcr.io/datadoghq/agent:7.99.0-fips"
+	hostProfilerImage := "gcr.io/datadoghq/ddot-ebpf:7.99.0"
 	dda := testutils.NewDatadogAgentBuilder().
 		WithName("datadog-agent").
 		WithAnnotations(map[string]string{
@@ -404,10 +423,20 @@ func Test_hostProfilerFeature_SELinuxTypeAnnotation(t *testing.T) {
 	assert.Equal(t, "custom_t", setupContainer.SecurityContext.SELinuxOptions.Type)
 }
 
+// testHostProfilerImage is the host-profiler image pre-populated by testExpectedAgent.
+const testHostProfilerImage = "gcr.io/datadoghq/ddot-ebpf:7.99.0"
+
 func testExpectedAgent(agentContainerName apicommon.AgentContainerName, expectedVolumeMount []corev1.VolumeMount, wantIpcEnvVars []*corev1.EnvVar) *test.ComponentTest {
+	return testExpectedAgentWithSeccompImage(agentContainerName, expectedVolumeMount, wantIpcEnvVars, testHostProfilerImage)
+}
+
+// testExpectedAgentWithSeccompImage is testExpectedAgent with the image expected to be used for the
+// seccomp init container and profile name, which differs from testHostProfilerImage when a Node
+// Agent image override is set.
+func testExpectedAgentWithSeccompImage(agentContainerName apicommon.AgentContainerName, expectedVolumeMount []corev1.VolumeMount, wantIpcEnvVars []*corev1.EnvVar, wantSeccompImage string) *test.ComponentTest {
 	// Pre-populate both containers so ManageNodeAgent can find and mutate the host-profiler SecurityContext.
 	// This mirrors the real flow where default.go's hostProfilerContainer() runs before features.
-	hostProfilerImage := "gcr.io/datadoghq/agent:7.99.0-fips"
+	hostProfilerImage := testHostProfilerImage
 	hostProfilerPTS := corev1.PodTemplateSpec{
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{
@@ -458,7 +487,7 @@ func testExpectedAgent(agentContainerName apicommon.AgentContainerName, expected
 					assert.False(t, *sc.AllowPrivilegeEscalation, "AllowPrivilegeEscalation must be false")
 					assert.NotNil(t, sc.SeccompProfile)
 					assert.Equal(t, corev1.SeccompProfileTypeLocalhost, sc.SeccompProfile.Type)
-					assert.Equal(t, seccompProfileName(hostProfilerImage, false), *sc.SeccompProfile.LocalhostProfile)
+					assert.Equal(t, seccompProfileName(wantSeccompImage, false), *sc.SeccompProfile.LocalhostProfile)
 					assert.NotNil(t, sc.Capabilities)
 					assert.Contains(t, sc.Capabilities.Drop, corev1.Capability("ALL"))
 					assert.True(t, apiutils.IsEqualStruct(sc.Capabilities.Add, defaultCapabilities()), "capabilities.Add \ndiff = %s", cmp.Diff(sc.Capabilities.Add, defaultCapabilities()))
@@ -490,12 +519,12 @@ func testExpectedAgent(agentContainerName apicommon.AgentContainerName, expected
 				}
 				assert.NotNil(t, setupContainer, "host-profiler-seccomp-setup init container should be present")
 				if setupContainer != nil {
-					assert.Equal(t, hostProfilerImage, setupContainer.Image)
+					assert.Equal(t, wantSeccompImage, setupContainer.Image)
 					assert.NotNil(t, setupContainer.SecurityContext)
 					assert.NotNil(t, setupContainer.SecurityContext.SELinuxOptions)
 					assert.Equal(t, "spc_t", setupContainer.SecurityContext.SELinuxOptions.Type)
 					assert.Contains(t, setupContainer.Command, seccompSourcePath, "cp source should be the in-image seccomp path")
-					expectedDst := common.SeccompRootVolumePath + "/" + seccompProfileName(hostProfilerImage, false)
+					expectedDst := common.SeccompRootVolumePath + "/" + seccompProfileName(wantSeccompImage, false)
 					assert.Contains(t, setupContainer.Command, expectedDst, "cp command should target the kubelet seccomp path")
 					// Init container should only mount seccomp-root, not the ConfigMap volume
 					mountNames := map[string]bool{}
@@ -532,7 +561,7 @@ func TestHostProfilerLoggingSeccompAnnotation(t *testing.T) {
 						{Name: string(apicommon.CoreAgentContainerName), Image: images.GetLatestAgentImage()},
 						{
 							Name:            string(apicommon.HostProfiler),
-							Image:           "gcr.io/datadoghq/agent:7.99.0",
+							Image:           "gcr.io/datadoghq/ddot-ebpf:7.99.0",
 							SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(true)},
 						},
 					},
@@ -562,124 +591,290 @@ func TestHostProfilerLoggingSeccompAnnotation(t *testing.T) {
 	}
 }
 
+const experimentalImageOverrideAnnotation = "experimental.agent.datadoghq.com/image-override-config"
+
+func nodeAgentImageOverrideSpec(imageConfig *v2alpha1.AgentImageConfig) *v2alpha1.DatadogAgentSpec {
+	return &v2alpha1.DatadogAgentSpec{
+		Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+			v2alpha1.NodeAgentComponentName: {Image: imageConfig},
+		},
+	}
+}
+
 func TestResolveHostProfilerImage(t *testing.T) {
-	baseImage := "docker.io/datadog/agent:7.63.0"
+	const baseImage = "gcr.io/datadoghq/ddot-ebpf:7.86.0"
+	tagOverride := nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0"})
+
 	tests := []struct {
 		name        string
 		annotations map[string]string
+		spec        *v2alpha1.DatadogAgentSpec
 		want        string
 	}{
+		// No overrides.
+		{name: "nil spec, no annotations", want: baseImage},
+		{name: "empty spec", spec: &v2alpha1.DatadogAgentSpec{}, want: baseImage},
+		{name: "unrelated annotation", annotations: map[string]string{"some.other/annotation": "value"}, want: baseImage},
+
+		// Node Agent image override only.
 		{
-			name: "no annotations",
+			name: "node agent override without image",
+			spec: &v2alpha1.DatadogAgentSpec{Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {Labels: map[string]string{"a": "b"}},
+			}},
 			want: baseImage,
 		},
 		{
-			name:        "annotation absent",
-			annotations: map[string]string{"some.other/annotation": "value"},
+			name: "nil node agent override",
+			spec: &v2alpha1.DatadogAgentSpec{Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: nil,
+			}},
+			want: baseImage,
+		},
+		{
+			name: "other component image override is ignored",
+			spec: &v2alpha1.DatadogAgentSpec{Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName:        {Image: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}},
+				v2alpha1.ClusterChecksRunnerComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.88.0"}},
+			}},
+			want: baseImage,
+		},
+		{name: "node agent tag", spec: tagOverride, want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with jmx suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with jmx flag", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with full suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-full"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with fips suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent tag with fips-jmx suffix", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx"}), want: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "node agent name is ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent"}), want: baseImage},
+		{name: "node agent name and tag are ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"}), want: baseImage},
+		{name: "node agent name with tag is ignored", spec: nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "gcr.io/x/testagent:7.87.0"}), want: baseImage},
+
+		// Experimental image override only.
+		{
+			name:        "experimental full ref in name",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`},
+			want:        "gcr.io/x/host-profiler:v2",
+		},
+		{
+			name:        "experimental tagged name preserves registry",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler:v2"}}`},
+			want:        "gcr.io/datadoghq/host-profiler:v2",
+		},
+		{
+			name:        "experimental name and tag preserve registry",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler","tag":"v2"}}`},
+			want:        "gcr.io/datadoghq/host-profiler:v2",
+		},
+		{
+			name:        "experimental name with tag takes precedence over tag field",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler:v1","tag":"v2"}}`},
+			want:        "gcr.io/datadoghq/host-profiler:v1",
+		},
+		{
+			name:        "experimental tag only",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
+			want:        "gcr.io/datadoghq/ddot-ebpf:v2",
+		},
+		{
+			name:        "experimental override for another container is ignored",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"agent":{"name":"gcr.io/x/agent:v2"}}`},
 			want:        baseImage,
 		},
 		{
-			name: "experimental annotation — full ref in name",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`,
-			},
-			want: "gcr.io/x/host-profiler:v2",
+			name:        "experimental malformed json",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `not-json`},
+			want:        baseImage,
+		},
+
+		// Both: the Node Agent override applies first, then the experimental override.
+		{
+			name:        "experimental tag wins over node agent tag",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
+			spec:        tagOverride,
+			want:        "gcr.io/datadoghq/ddot-ebpf:v2",
 		},
 		{
-			name: "experimental annotation — tagged name preserves registry",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `{"host-profiler":{"name":"host-profiler:v2"}}`,
-			},
-			want: "docker.io/datadog/host-profiler:v2",
+			name:        "experimental name only keeps node agent tag",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler"}}`},
+			spec:        tagOverride,
+			want:        "gcr.io/datadoghq/host-profiler:7.87.0",
 		},
 		{
-			name: "experimental annotation — name and tag fields preserve registry",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `{"host-profiler":{"name":"host-profiler","tag":"v2"}}`,
-			},
-			want: "docker.io/datadog/host-profiler:v2",
+			name:        "experimental full ref wins over node agent tag",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`},
+			spec:        tagOverride,
+			want:        "gcr.io/x/host-profiler:v2",
 		},
 		{
-			name: "experimental annotation — name with tag takes precedence over tag field",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `{"host-profiler":{"name":"host-profiler:v1","tag":"v2"}}`,
-			},
-			want: "docker.io/datadog/host-profiler:v1",
+			name:        "experimental override for another container keeps node agent tag",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"agent":{"tag":"v2"}}`},
+			spec:        tagOverride,
+			want:        "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
-			name: "experimental annotation — different container, ignored",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `{"agent":{"name":"gcr.io/x/agent:v2"}}`,
-			},
-			want: baseImage,
+			name:        "experimental malformed json keeps node agent tag",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `not-json`},
+			spec:        tagOverride,
+			want:        "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
-			name: "experimental annotation — malformed json",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `not-json`,
-			},
-			want: baseImage,
+			name:        "experimental tag with node agent name override",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
+			spec:        nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"}),
+			want:        "gcr.io/datadoghq/ddot-ebpf:v2",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dda := &metav1.ObjectMeta{Annotations: tt.annotations}
-			assert.Equal(t, tt.want, resolveHostProfilerImage(dda, baseImage))
+			assert.Equal(t, tt.want, resolveHostProfilerImage(dda, tt.spec, baseImage))
 		})
 	}
 }
 
+func TestResolveHostProfilerImageKeepsBaseVariants(t *testing.T) {
+	// FIPS is set on the base image by global.useFIPSAgent; the Node Agent tag override keeps it.
+	got := resolveHostProfilerImage(&metav1.ObjectMeta{}, nodeAgentImageOverrideSpec(&v2alpha1.AgentImageConfig{Tag: "7.87.0"}), "custom.registry.io/ddot-ebpf:7.86.0-fips")
+	assert.Equal(t, "custom.registry.io/ddot-ebpf:7.87.0-fips", got)
+}
+
+// TestHostProfilerSeccompImageStaysAlignedThroughOverrides runs the hostprofiler feature, then the
+// Node Agent override, then the experimental override (the reconcile order), and checks that the
+// host-profiler container image, the seccomp setup init container image and the seccomp profile
+// name all derive from the same final image.
 func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
-	ifNotPresent := corev1.PullIfNotPresent
+	const baseImage = "gcr.io/datadoghq/ddot-ebpf:7.86.0"
+	always := corev1.PullAlways
+
 	tests := []struct {
-		name              string
-		annotations       map[string]string
-		baseImage         string
-		componentOverride *v2alpha1.DatadogAgentComponentOverride
-		wantImage         string
+		name        string
+		annotations map[string]string
+		baseImage   string
+		// imageOverride is spec.override.nodeAgent.image; nil means no Node Agent override.
+		imageOverride  *v2alpha1.AgentImageConfig
+		seccompEnabled *bool
+		loggingSeccomp bool
+		wantImage      string
 	}{
+		{name: "no override", wantImage: baseImage},
+		{name: "pull policy only", imageOverride: &v2alpha1.AgentImageConfig{PullPolicy: &always}, wantImage: baseImage},
+		{name: "name only", imageOverride: &v2alpha1.AgentImageConfig{Name: "agent", PullPolicy: &always}, wantImage: baseImage},
+		{name: "name and tag", imageOverride: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "nightly", PullPolicy: &always}, wantImage: baseImage},
+		{name: "fully qualified name", imageOverride: &v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/agent:latest", Tag: "7.87.0"}, wantImage: baseImage},
+		{name: "tag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag without pull policy", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with jmx flag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with jmx suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with full suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-full"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with fips suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with fips-jmx suffix and jmx flag", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx", JMXEnabled: true}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
+		{name: "tag with fips-full suffix", imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-full"}, wantImage: "gcr.io/datadoghq/ddot-ebpf:7.87.0"},
 		{
-			name:      "node agent image override does not rewrite host-profiler seccomp image",
-			baseImage: "gcr.io/datadoghq/agent:7.80.1",
-			componentOverride: &v2alpha1.DatadogAgentComponentOverride{
-				Image: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "nightly", PullPolicy: &ifNotPresent},
-			},
-			wantImage: "gcr.io/datadoghq/agent:7.80.1",
+			name:          "tag keeps fips base image variant",
+			baseImage:     "gcr.io/datadoghq/ddot-ebpf:7.86.0-fips",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.87.0-fips",
 		},
-		// Tag-only experimental overrides are intentionally omitted here: host-profiler must select
-		// an image name that contains the profiler, while tag-only would keep the agent image name.
 		{
-			name: "experimental name and tag preserves registry after node agent override",
-			annotations: map[string]string{
-				"experimental.agent.datadoghq.com/image-override-config": `{"host-profiler":{"name":"host-profiler","tag":"v2"}}`,
-			},
-			baseImage: "custom.registry/agent:7.80.1-fips",
-			componentOverride: &v2alpha1.DatadogAgentComponentOverride{
-				Image: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "nightly", PullPolicy: &ifNotPresent},
-			},
-			wantImage: "custom.registry/host-profiler:v2",
+			name:          "tag keeps custom registry",
+			baseImage:     "registry.local:5000/mirror/ddot-ebpf:7.86.0",
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "registry.local:5000/mirror/ddot-ebpf:7.87.0",
+		},
+		{
+			name:           "tag with logging seccomp",
+			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			loggingSeccomp: true,
+			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.87.0",
+		},
+		{
+			name:           "tag with seccomp disabled",
+			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always},
+			seccompEnabled: ptr.To(false),
+			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.87.0",
+		},
+		{
+			name:        "experimental tag only",
+			annotations: map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
+			wantImage:   "gcr.io/datadoghq/ddot-ebpf:v2",
+		},
+		{
+			name:          "experimental tag wins over node agent tag",
+			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:v2",
+		},
+		{
+			name:          "experimental name only keeps node agent tag",
+			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler"}}`},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/host-profiler:7.87.0",
+		},
+		{
+			name:          "experimental full ref wins over node agent tag",
+			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/x/host-profiler:v2",
+		},
+		{
+			name:          "experimental override for another container keeps node agent tag",
+			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"agent":{"tag":"v2"}}`},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.87.0",
+		},
+		{
+			name:          "experimental malformed json keeps node agent tag",
+			annotations:   map[string]string{experimentalImageOverrideAnnotation: `not-json`},
+			imageOverride: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			wantImage:     "gcr.io/datadoghq/ddot-ebpf:7.87.0",
+		},
+		{
+			name:          "experimental name and tag with node agent name override",
+			annotations:   map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"name":"host-profiler","tag":"v2"}}`},
+			baseImage:     "custom.registry/ddot-ebpf:7.80.1-fips",
+			imageOverride: &v2alpha1.AgentImageConfig{Name: "agent", Tag: "nightly", PullPolicy: &always},
+			wantImage:     "custom.registry/host-profiler:v2",
+		},
+		{
+			name:           "experimental tag with node agent tag and logging seccomp",
+			annotations:    map[string]string{experimentalImageOverrideAnnotation: `{"host-profiler":{"tag":"v2"}}`},
+			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			loggingSeccomp: true,
+			wantImage:      "gcr.io/datadoghq/ddot-ebpf:v2",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			annotations := map[string]string{"agent.datadoghq.com/host-profiler-enabled": "true"}
-			for k, v := range tt.annotations {
-				annotations[k] = v
+			base := tt.baseImage
+			if base == "" {
+				base = baseImage
 			}
 			dda := testutils.NewDatadogAgentBuilder().
 				WithName("datadog-agent").
-				WithAnnotations(annotations).
+				WithAnnotations(tt.annotations).
+				WithHostProfilerEnabled(true).
 				Build()
-			dda.Spec.Override[v2alpha1.NodeAgentComponentName] = tt.componentOverride
+			dda.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{
+				Enabled:        tt.seccompEnabled,
+				LoggingEnabled: ptr.To(tt.loggingSeccomp),
+			}
+			var componentOverride *v2alpha1.DatadogAgentComponentOverride
+			if tt.imageOverride != nil {
+				componentOverride = &v2alpha1.DatadogAgentComponentOverride{Image: tt.imageOverride}
+				dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.NodeAgentComponentName: componentOverride,
+				}
+			}
 
 			manager := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{
-						{Name: string(apicommon.CoreAgentContainerName), Image: "gcr.io/datadoghq/agent:7.80.1"},
+						{Name: string(apicommon.CoreAgentContainerName), Image: "gcr.io/datadoghq/agent:7.86.0", ImagePullPolicy: corev1.PullIfNotPresent},
 						{
-							Name:  string(apicommon.HostProfiler),
-							Image: tt.baseImage,
+							Name:            string(apicommon.HostProfiler),
+							Image:           base,
+							ImagePullPolicy: corev1.PullIfNotPresent,
 							SecurityContext: &corev1.SecurityContext{
 								ReadOnlyRootFilesystem: ptr.To(true),
 							},
@@ -690,10 +885,20 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 
 			hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
 			hostProfilerFeat.Configure(dda, &dda.Spec, nil)
-			assert.NoError(t, hostProfilerFeat.ManageNodeAgent(manager))
+			require.NoError(t, hostProfilerFeat.ManageNodeAgent(manager))
 
-			override.PodTemplateSpec(logr.Discard(), manager, tt.componentOverride, v2alpha1.NodeAgentComponentName, dda.Name)
+			// Same order as the Node Agent reconcile: features, then component override, then experimental.
+			if componentOverride != nil {
+				override.PodTemplateSpec(logr.Discard(), manager, componentOverride, v2alpha1.NodeAgentComponentName, dda.Name)
+			}
 			experimental.ApplyExperimentalOverrides(logr.Discard(), dda, manager)
+
+			// The feature creates the seccomp setup init container without a pull policy; only the
+			// Node Agent override sets one.
+			wantPullPolicy, wantSetupPullPolicy := corev1.PullIfNotPresent, corev1.PullPolicy("")
+			if tt.imageOverride != nil && tt.imageOverride.PullPolicy != nil {
+				wantPullPolicy, wantSetupPullPolicy = *tt.imageOverride.PullPolicy, *tt.imageOverride.PullPolicy
+			}
 
 			var hostProfilerContainer *corev1.Container
 			for i := range manager.PodTemplateSpec().Spec.Containers {
@@ -702,12 +907,11 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 					break
 				}
 			}
-			assert.NotNil(t, hostProfilerContainer)
-			if hostProfilerContainer != nil {
-				assert.Equal(t, tt.wantImage, hostProfilerContainer.Image)
-				assert.Equal(t, ifNotPresent, hostProfilerContainer.ImagePullPolicy)
-				assert.Equal(t, seccompProfileName(tt.wantImage, false), *hostProfilerContainer.SecurityContext.SeccompProfile.LocalhostProfile)
-			}
+			require.NotNil(t, hostProfilerContainer)
+			assert.Equal(t, tt.wantImage, hostProfilerContainer.Image)
+			assert.Equal(t, wantPullPolicy, hostProfilerContainer.ImagePullPolicy)
+			require.NotNil(t, hostProfilerContainer.SecurityContext)
+			require.NotNil(t, hostProfilerContainer.SecurityContext.SeccompProfile)
 
 			var setupContainer *corev1.Container
 			for i := range manager.PodTemplateSpec().Spec.InitContainers {
@@ -716,14 +920,190 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 					break
 				}
 			}
-			assert.NotNil(t, setupContainer)
-			if setupContainer != nil {
-				assert.Equal(t, tt.wantImage, setupContainer.Image)
-				assert.Equal(t, ifNotPresent, setupContainer.ImagePullPolicy)
-				assert.Contains(t, setupContainer.Command, common.SeccompRootVolumePath+"/"+seccompProfileName(tt.wantImage, false))
+
+			if tt.seccompEnabled != nil && !*tt.seccompEnabled {
+				assert.Nil(t, setupContainer, "seccomp setup init container must not be added when seccomp is disabled")
+				assert.Equal(t, corev1.SeccompProfileTypeUnconfined, hostProfilerContainer.SecurityContext.SeccompProfile.Type)
+				return
+			}
+
+			wantProfile := seccompProfileName(tt.wantImage, tt.loggingSeccomp)
+			assert.Equal(t, corev1.SeccompProfileTypeLocalhost, hostProfilerContainer.SecurityContext.SeccompProfile.Type)
+			require.NotNil(t, hostProfilerContainer.SecurityContext.SeccompProfile.LocalhostProfile)
+			assert.Equal(t, wantProfile, *hostProfilerContainer.SecurityContext.SeccompProfile.LocalhostProfile)
+			if tt.wantImage != base {
+				assert.NotEqual(t, seccompProfileName(base, tt.loggingSeccomp), wantProfile, "profile name must change with the final image")
+			}
+
+			require.NotNil(t, setupContainer)
+			assert.Equal(t, tt.wantImage, setupContainer.Image)
+			assert.Equal(t, wantSetupPullPolicy, setupContainer.ImagePullPolicy)
+			wantSource := seccompSourcePath
+			if tt.loggingSeccomp {
+				wantSource = loggingSeccompSourcePath
+			}
+			// The logging variant wraps cp in a shell script, so match on the joined command.
+			command := strings.Join(setupContainer.Command, " ")
+			assert.Contains(t, command, wantSource)
+			assert.Contains(t, command, common.SeccompRootVolumePath+"/"+wantProfile)
+		})
+	}
+}
+
+func TestHostProfilerMinimumVersion(t *testing.T) {
+	tagOverride := func(imageConfig v2alpha1.AgentImageConfig) map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride {
+		return map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+			v2alpha1.NodeAgentComponentName: {Image: &imageConfig},
+		}
+	}
+	experimentalOverride := func(config string) map[string]string {
+		return map[string]string{experimentalImageOverrideAnnotation: config}
+	}
+
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		override    map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride
+		wantVersion string
+		wantOK      bool
+	}{
+		// Bundled image.
+		{name: "no override", wantVersion: images.AgentLatestVersion, wantOK: true},
+
+		// Tag-only Node Agent overrides at or above the minimum.
+		{name: "minimum version", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.86.0"}), wantVersion: "7.86.0", wantOK: true},
+		{name: "minimum version rc", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.86.0-rc.1"}), wantVersion: "7.86.0-rc.1", wantOK: true},
+		{name: "patch above minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.86.1"}), wantVersion: "7.86.1", wantOK: true},
+		{name: "minor above minimum with jmx suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"}), wantVersion: "7.87.0", wantOK: true},
+		{name: "minor above minimum with fips suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"}), wantVersion: "7.87.0", wantOK: true},
+		{name: "major above minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "8.0.0"}), wantVersion: "8.0.0", wantOK: true},
+
+		// Tag-only Node Agent overrides below the minimum.
+		{name: "patch below minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.85.9"}), wantVersion: "7.85.9", wantOK: false},
+		{name: "rc below minimum", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.85.0-rc.1"}), wantVersion: "7.85.0-rc.1", wantOK: false},
+		{name: "older minor", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with jmx suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with jmx flag", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0", JMXEnabled: true}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with full suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0-full"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older minor with fips suffix", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0-fips"}), wantVersion: "7.80.0", wantOK: false},
+		{name: "older major", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "6.53.0"}), wantVersion: "6.53.0", wantOK: false},
+
+		// Non-semver tags are accepted.
+		{name: "nightly tag", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "nightly-main-abc123"}), wantVersion: "nightly-main-abc123", wantOK: true},
+		{name: "latest tag", override: tagOverride(v2alpha1.AgentImageConfig{Tag: "latest"}), wantVersion: "latest", wantOK: true},
+
+		// Name overrides do not apply to the host-profiler image, so they are not rejected whatever their tag.
+		{name: "name only", override: tagOverride(v2alpha1.AgentImageConfig{Name: "testagent"}), wantVersion: images.AgentLatestVersion, wantOK: true},
+		{name: "name and old tag", override: tagOverride(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"}), wantVersion: "7.80.0", wantOK: true},
+		{name: "name with old tag", override: tagOverride(v2alpha1.AgentImageConfig{Name: "gcr.io/x/agent:7.80.0"}), wantVersion: "7.80.0", wantOK: true},
+
+		// Other components' overrides are ignored.
+		{
+			name: "old cluster agent tag",
+			override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}},
+			},
+			wantVersion: images.AgentLatestVersion,
+			wantOK:      true,
+		},
+
+		// The experimental image override is not considered: only the Node Agent image override is checked.
+		{
+			name:        "experimental host-profiler tag does not bypass old node agent tag",
+			annotations: experimentalOverride(`{"host-profiler":{"tag":"7.86.0"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental host-profiler old tag is not rejected",
+			annotations: experimentalOverride(`{"host-profiler":{"tag":"7.80.0"}}`),
+			wantVersion: images.AgentLatestVersion,
+			wantOK:      true,
+		},
+		{
+			name:        "experimental host-profiler full ref does not bypass old node agent tag",
+			annotations: experimentalOverride(`{"host-profiler":{"name":"gcr.io/x/host-profiler:v2"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental host-profiler name only with old node agent tag",
+			annotations: experimentalOverride(`{"host-profiler":{"name":"host-profiler"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental agent tag does not change the checked version",
+			annotations: experimentalOverride(`{"agent":{"tag":"7.90.0"}}`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+		{
+			name:        "experimental malformed json with old node agent tag",
+			annotations: experimentalOverride(`not-json`),
+			override:    tagOverride(v2alpha1.AgentImageConfig{Tag: "7.80.0"}),
+			wantVersion: "7.80.0",
+			wantOK:      false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := testutils.NewDatadogAgentBuilder().
+				WithName("datadog-agent").
+				WithAnnotations(tt.annotations).
+				WithHostProfilerEnabled(true).
+				Build()
+			dda.Spec.Override = tt.override
+
+			imageOverride := common.AgentImageConfigForComponentSpec(&dda.Spec, v2alpha1.NodeAgentComponentName)
+			agentVersion := common.GetComponentVersionFromSpec(&dda.Spec, v2alpha1.NodeAgentComponentName)
+			assert.Equal(t, tt.wantVersion, agentVersion)
+			assert.Equal(t, !tt.wantOK, hostProfilerRequiresNewerAgent(imageOverride, agentVersion))
+
+			hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
+			reqComp := hostProfilerFeat.Configure(dda, &dda.Spec, nil)
+			assert.Equal(t, tt.wantOK, reqComp.IsConfigured(), "Configure should drop the feature when the Agent version is unsupported")
+			assert.Equal(t, !tt.wantOK, hostProfilerFeat.incompatibleImage)
+
+			manager := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{
+						{Name: string(apicommon.CoreAgentContainerName), Image: images.GetLatestAgentImage()},
+						{Name: string(apicommon.HostProfiler), Image: images.GetLatestHostProfilerImage()},
+					},
+				},
+			})
+			manageErr := hostProfilerFeat.ManageNodeAgent(manager)
+			depsErr := hostProfilerFeat.ManageDependencies(nil)
+			if tt.wantOK {
+				assert.NoError(t, manageErr)
+				assert.True(t, manager.PodTemplateSpec().Spec.HostPID)
+			} else {
+				assert.ErrorIs(t, manageErr, errIncompatibleImage)
+				assert.ErrorIs(t, depsErr, errIncompatibleImage)
+				assert.False(t, manager.PodTemplateSpec().Spec.HostPID, "ManageNodeAgent must not mutate the pod when the image is incompatible")
+				assert.Empty(t, manager.PodTemplateSpec().Spec.InitContainers)
 			}
 		})
 	}
+}
+
+func TestHostProfilerMinimumVersionIgnoredWhenDisabled(t *testing.T) {
+	dda := testutils.NewDatadogAgentBuilder().WithHostProfilerEnabled(false).Build()
+	dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+		v2alpha1.NodeAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.80.0"}},
+	}
+
+	hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
+	reqComp := hostProfilerFeat.Configure(dda, &dda.Spec, nil)
+	assert.False(t, reqComp.IsConfigured())
+	assert.False(t, hostProfilerFeat.incompatibleImage)
+	assert.NoError(t, hostProfilerFeat.ManageDependencies(nil))
 }
 
 func TestDefaultCapabilities(t *testing.T) {
@@ -754,7 +1134,7 @@ func Test_ManageNodeAgent_LinuxNodeSelectorPreservesExistingKeys(t *testing.T) {
 			NodeSelector: map[string]string{"disk": "ssd"},
 			Containers: []corev1.Container{
 				{Name: string(apicommon.CoreAgentContainerName), Image: images.GetLatestAgentImage()},
-				{Name: string(apicommon.HostProfiler), Image: "gcr.io/datadoghq/agent:7.99.0"},
+				{Name: string(apicommon.HostProfiler), Image: "gcr.io/datadoghq/ddot-ebpf:7.99.0"},
 			},
 		},
 	})

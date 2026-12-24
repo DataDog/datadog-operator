@@ -14,7 +14,7 @@ import (
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/finalizer"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 )
 
 const (
@@ -27,9 +27,10 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context, ha
 		if !ok {
 			return fmt.Errorf("unexpected object type %T", k8sObj)
 		}
+		// Deletion never resolves secrets, so missing secrets don't block it.
 		if datadogID == "" {
 			logger.Info("No Datadog resource ID found; skipping remote deletion")
-			event := buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), datadog.DeletionEvent)
+			event := buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), utils.DeletionEvent)
 			r.recordEvent(k8sObj, event)
 			return nil
 		}
@@ -39,7 +40,7 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context, ha
 			return err
 		}
 		logger.Info("Successfully finalized DatadogGenericResource", "custom resource Id", fmt.Sprint(datadogID))
-		event := buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), datadog.DeletionEvent)
+		event := buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), utils.DeletionEvent)
 		r.recordEvent(k8sObj, event)
 		return nil
 	}

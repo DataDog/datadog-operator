@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,6 +32,7 @@ const (
 	managedAgentInstallationStateAcknowledgedKey   = "acknowledged_operation_id"
 	managedAgentInstallationStateTaskStateKey      = "task_state"
 	managedAgentInstallationStateErrorKey          = "error"
+	managedAgentInstallationStateErrorCodeKey      = "error_code"
 	managedAgentInstallationAckTagPrefix           = "managed_agent_installation_ack:"
 )
 
@@ -44,6 +46,7 @@ type managedAgentInstallationPersistedState struct {
 	AcknowledgedOperationID string
 	TaskState               pbgo.TaskState
 	Error                   string
+	ErrorCode               string
 }
 
 func ManagedAgentInstallationReadinessTags(ctx context.Context, reader client.Reader, identity ManagedAgentInstallationIdentity, namespace string) ([]string, error) {
@@ -87,6 +90,7 @@ func ManagedAgentInstallationReadinessTags(ctx context.Context, reader client.Re
 	case managedAgentInstallationDesiredStateInstalled:
 		if intent.OperationID != intent.AcknowledgedOperationID ||
 			state.OperationID != intent.AcknowledgedOperationID ||
+			state.Digest != digest ||
 			state.DesiredState != managedAgentInstallationDesiredStateInstalled ||
 			state.TaskState != pbgo.TaskState_DONE {
 			return nil, fmt.Errorf("managed Agent installation acknowledgement state is not yet consistent with the acknowledged install intent")
@@ -124,6 +128,10 @@ func managedAgentInstallationStateFromCommand(command managedAgentInstallationCo
 	}
 	if taskErr != nil {
 		state.Error = boundedTaskErrorMessage(taskErr)
+		var codedError interface{ ErrorCode() string }
+		if errors.As(taskErr, &codedError) {
+			state.ErrorCode = codedError.ErrorCode()
+		}
 	}
 	return state
 }
@@ -196,6 +204,7 @@ func managedAgentInstallationStateData(state managedAgentInstallationPersistedSt
 		managedAgentInstallationStateAcknowledgedKey:   state.AcknowledgedOperationID,
 		managedAgentInstallationStateTaskStateKey:      state.TaskState.String(),
 		managedAgentInstallationStateErrorKey:          state.Error,
+		managedAgentInstallationStateErrorCodeKey:      state.ErrorCode,
 	}
 }
 
@@ -224,6 +233,7 @@ func (d *Daemon) readManagedAgentInstallationState(ctx context.Context) (*manage
 		AcknowledgedOperationID: configMap.Data[managedAgentInstallationStateAcknowledgedKey],
 		TaskState:               taskState,
 		Error:                   configMap.Data[managedAgentInstallationStateErrorKey],
+		ErrorCode:               configMap.Data[managedAgentInstallationStateErrorCodeKey],
 	}
 	if state.Provider == "" || state.InstallationID == "" || state.TargetID == "" || state.OperationID == "" || state.Digest == "" {
 		return nil, fmt.Errorf("managed Agent installation state is incomplete")
@@ -262,27 +272,106 @@ func parseManagedAgentInstallationTaskState(value string) (pbgo.TaskState, error
 }
 
 func (d *Daemon) rehydrateManagedAgentInstallationState(ctx context.Context) error {
+	rehydration, configErr := d.readInstallerStateRehydration(ctx)
+	state, taskErr, stateErr := d.readManagedAgentInstallationStateForRehydration(ctx)
+	if stateErr != nil {
+		return errors.Join(configErr, stateErr)
+	}
+	if configErr != nil && state == nil {
+		return configErr
+	}
+
+	d.taskMu.Lock()
+	if configErr == nil {
+		d.publishManagedAgentInstallationInstallerState(&rehydration, state, taskErr)
+	} else {
+		d.publishManagedAgentInstallationInstallerState(nil, state, taskErr)
+	}
+	if state != nil {
+		d.releaseManagedAgentInstallationTaskReservation(state)
+	}
+	d.taskMu.Unlock()
+	if configErr == nil {
+		d.recordInstallerStateRehydration(ctx, rehydration)
+	}
+	return configErr
+}
+
+func (d *Daemon) readManagedAgentInstallationStateForRehydration(ctx context.Context) (*managedAgentInstallationPersistedState, error, error) {
 	state, err := d.readManagedAgentInstallationState(ctx)
 	if err != nil || state == nil {
-		return err
+		return state, nil, err
 	}
 	if state.Provider != d.managedAgentInstallationIdentity.Provider() || state.InstallationID != d.managedAgentInstallationIdentity.InstallationID() || state.TargetID != d.managedAgentInstallationIdentity.TargetID() {
-		return fmt.Errorf("persisted managed Agent installation state belongs to a different installation")
-	}
-	if state.TaskState == pbgo.TaskState_DONE {
-		return nil
+		return nil, nil, fmt.Errorf("persisted managed Agent installation state belongs to a different installation")
 	}
 	var taskErr error
 	if state.Error != "" {
-		taskErr = errors.New(state.Error)
+		if state.ErrorCode != "" {
+			taskErr = &managedOperationError{code: state.ErrorCode, msg: state.Error}
+		} else {
+			taskErr = errors.New(state.Error)
+		}
 	}
-	d.taskMu.Lock()
-	d.setTaskState(packageDatadogOperator, state.OperationID, state.TaskState, taskErr)
+	return state, taskErr, nil
+}
+
+func (d *Daemon) releaseManagedAgentInstallationTaskReservation(state *managedAgentInstallationPersistedState) {
 	if state.TaskState == pbgo.TaskState_ERROR || state.TaskState == pbgo.TaskState_INVALID_STATE {
 		d.managedAgentInstallationTaskReserved = false
 	}
-	d.taskMu.Unlock()
-	return nil
+}
+
+func (d *Daemon) publishManagedAgentInstallationInstallerState(rehydration *installerStateRehydration, state *managedAgentInstallationPersistedState, taskErr error) {
+	d.installerStateMu.Lock()
+	defer d.installerStateMu.Unlock()
+
+	if d.rcClient == nil {
+		return
+	}
+	update := func(pkg *pbgo.PackageState) {
+		if rehydration != nil {
+			pkg.StableConfigVersion = rehydration.stable
+			pkg.ExperimentConfigVersion = rehydration.experiment
+		}
+		if state == nil {
+			return
+		}
+		if state.TaskState == pbgo.TaskState_DONE {
+			switch state.DesiredState {
+			case managedAgentInstallationDesiredStateInstalled:
+				if rehydration == nil {
+					pkg.StableConfigVersion = state.OperationID
+					pkg.ExperimentConfigVersion = ""
+				}
+			case managedAgentInstallationDesiredStateAbsent:
+				pkg.StableConfigVersion = ""
+				pkg.ExperimentConfigVersion = ""
+			}
+		}
+		pkg.Task = newPackageStateTask(state.OperationID, state.TaskState, taskErr)
+	}
+
+	current := d.rcClient.GetInstallerPackages()
+	updated := make([]*pbgo.PackageState, 0, len(current)+1)
+	found := false
+	for _, pkg := range current {
+		if pkg.GetPackage() == packageDatadogOperator {
+			next := proto.Clone(pkg).(*pbgo.PackageState)
+			update(next)
+			updated = append(updated, next)
+			found = true
+		} else {
+			updated = append(updated, pkg)
+		}
+	}
+	if !found {
+		next := &pbgo.PackageState{Package: packageDatadogOperator}
+		update(next)
+		updated = append(updated, next)
+	}
+	d.rcClient.SetInstallerPackages(updated)
+	d.logInstallerState("rehydrateManagedAgentInstallationState")
 }
 
 func boundedTaskErrorMessage(err error) string {

@@ -16,6 +16,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/configmap"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
@@ -23,8 +24,46 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
+// shouldApplyFIPSProxy reports whether the FIPS proxy sidecar and its config should be applied.
+// UseFIPSAgent must be false; FIPS sidecar is not permitted on GKE Autopilot (WorkloadAllowlist
+// rejects extra containers).
+func shouldApplyFIPSProxy(ddaMeta metav1.Object, config *v2alpha1.GlobalConfig) bool {
+	return config != nil &&
+		!apiutils.BoolValue(config.UseFIPSAgent) &&
+		config.FIPS != nil &&
+		apiutils.BoolValue(config.FIPS.Enabled) &&
+		!experimental.IsAutopilotEnabled(ddaMeta)
+}
+
+func addFIPSDependencies(logger logr.Logger, ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, manager feature.ResourceManagers) error {
+	if !shouldApplyFIPSProxy(ddaMeta, ddaSpec.Global) {
+		return nil
+	}
+
+	fipsConfig := ddaSpec.Global.FIPS
+	// configMap takes priority over configData; only create a ConfigMap when configData is specified without configMap.
+	if fipsConfig.CustomFIPSConfig == nil || fipsConfig.CustomFIPSConfig.ConfigMap != nil || fipsConfig.CustomFIPSConfig.ConfigData == nil {
+		return nil
+	}
+
+	cm, err := configmap.BuildConfigMapMulti(
+		ddaMeta.GetNamespace(),
+		map[string]string{FIPSProxyCustomConfigFileName: *fipsConfig.CustomFIPSConfig.ConfigData},
+		fmt.Sprintf(FIPSProxyCustomConfigMapName, ddaMeta.GetName()),
+		false,
+	)
+	if err != nil {
+		logger.Error(err, "couldn't generate config map data for fips custom config")
+		return err
+	}
+	if cm != nil {
+		return manager.Store().AddOrUpdate(kubernetes.ConfigMapKind, cm)
+	}
+	return nil
+}
+
 // applyFIPSConfig applies FIPS related configs to a pod template spec
-func applyFIPSConfig(logger logr.Logger, manager feature.PodTemplateManagers, ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, resourcesManager feature.ResourceManagers) {
+func applyFIPSConfig(manager feature.PodTemplateManagers, ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) {
 	globalConfig := ddaSpec.Global
 	fipsConfig := globalConfig.FIPS
 
@@ -86,21 +125,6 @@ func applyFIPSConfig(logger logr.Logger, manager feature.PodTemplateManagers, dd
 				fmt.Sprintf(FIPSProxyCustomConfigMapName, ddaMeta.GetName()),
 				FIPSProxyCustomConfigVolumeName,
 			)
-			// configData
-		} else if fipsConfig.CustomFIPSConfig.ConfigData != nil {
-			cm, err := configmap.BuildConfigMapMulti(
-				ddaMeta.GetNamespace(),
-				map[string]string{FIPSProxyCustomConfigFileName: *fipsConfig.CustomFIPSConfig.ConfigData},
-				fmt.Sprintf(FIPSProxyCustomConfigMapName, ddaMeta.GetName()),
-				false,
-			)
-			if err != nil {
-				logger.Error(err, "couldn't generate config map data for fips custom config")
-			}
-
-			if cm != nil {
-				resourcesManager.Store().AddOrUpdate(kubernetes.ConfigMapKind, cm)
-			}
 		}
 		manager.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.CoreAgentContainerName)
 		manager.VolumeMount().AddVolumeMountToContainer(&volMount, apicommon.FIPSProxyContainerName)

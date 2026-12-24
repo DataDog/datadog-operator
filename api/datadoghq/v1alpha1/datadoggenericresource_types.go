@@ -34,6 +34,12 @@ type DatadogGenericResourceSpec struct {
 	// JsonSpec is the specification of the API object
 	// +kubebuilder:validation:MinLength=1
 	JsonSpec string `json:"jsonSpec"`
+	// The ID of an existing Datadog resource to adopt instead of creating a new one.
+	// Not supported for software_catalog_entity.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	ID string `json:"id,omitempty"`
 }
 
 // DatadogGenericResourceStatus defines the observed state of DatadogGenericResource

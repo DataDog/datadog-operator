@@ -1,6 +1,8 @@
 # Secrets Management
 
-For enhanced security, the Datadog Operator can retrieve Datadog credentials (API key and application key) using [Secrets][4]. 
+The Datadog Operator can read API and application keys from [Kubernetes Secrets][4]. It can also use a secret backend to retrieve credentials and replace secret references in managed resources.
+
+On AWS, the Operator can also replace its application key with its IAM role (EKS Pod Identity or IRSA). See [Cloud identity (delegated) authentication](delegated_auth.md) for more information.
 
 ## Setting up Secrets
 
@@ -102,9 +104,15 @@ spec:
 ```
 ## Use the secret backend
 
-The Datatog Operator is compatible with the [secret backend][1].
+The Operator uses its own [secret backend][1], separate from the Agents' backend, to retrieve its credentials and secret references in resources such as `DatadogGenericResource`.
+
+To use the Operator's [secret-generic-connector][6], set `-secretBackendType` on the Operator container, for example `-secretBackendType=k8s.secrets`. If the backend needs configuration, pass it as JSON with `-secretBackendConfig`. See [backend setup and handle formats][5] for the available types. With the `datadog-operator` Helm chart, set `secretBackend.type` and `secretBackend.config`.
+
+**Note**: The secret-generic-connector backend requires Datadog Operator v1.32+.
 
 ### Deploy the Datadog Operator with the secret backend
+
+To use a custom command, set `-secretBackendCommand` and `-secretBackendArgs`. With the `datadog-operator` Helm chart, set `secretBackend.command` and `secretBackend.arguments`, as shown in step 2. If both a custom command and `-secretBackendType` are set, the Operator uses the custom command.
 
 1. Create a Datadog Operator container image that contains the secret backend command.
 
@@ -142,7 +150,11 @@ Kubernetes supports exposing Secrets as files inside a pod. Datadog provides a h
    helm [install|upgrade] dd-operator --set "secretBackend.command=/readsecret.sh" --set "secretBackend.arguments=/etc/secret-volume" ./chart/datadog-operator
    ```
 
-### Deploying Agent components using the secret backend feature with the DatadogAgent 
+**Note**: `/readsecret.sh` reads the files with the embedded [secret-generic-connector][6] `k8s.file` backend. Secret handles must resolve inside the configured directory (for example, `ENC[../other/key]` is rejected), and each secret file is limited to 8 KiB.
+
+Each handle is a file path in that directory. For example, `ENC[tls.key]` and `ENC[/etc/secret-volume/tls.key]` both read `/etc/secret-volume/tls.key`.
+
+### Deploying Agent components using the secret backend feature with the DatadogAgent
 
 **Note**: Requires Datadog Operator v1.11+.
 
@@ -194,6 +206,31 @@ spec:
 #### With secret management solutions
 
 Datadog Agent also can be integrated with other secret management solutions, such as AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager and more. Configurations depend on each backend type. Please see the [instructions][5] for more information.
+
+## Secret references in resources
+
+**Note**: Requires Datadog Operator v1.34+.
+
+Configure the [Operator secret backend](#use-the-secret-backend) and set `DD_RESOURCE_SECRET_REFERENCES_ENABLED=true` (or `-resourceSecretReferencesEnabled`) on the Operator, or `secretBackend.resourceReferences.enabled: true` with the Helm chart, then use `ENC[<handle>]` as an entire string value anywhere in a `DatadogGenericResource` `spec.jsonSpec`. Spaces and tabs around `ENC[...]` are allowed. Strings with other text, such as `"token ENC[<handle>]"`, and JSON object keys are left unchanged.
+
+The Operator sends resolved values to Datadog and keeps only the references in Kubernetes. These values are kept out of status, events, and logs. If a secret can't be retrieved, references are not enabled, or no backend is configured, the Operator doesn't change the resource in Datadog, reports an error on the Kubernetes resource, and retries. Retries start at the requeue period (`DD_GENERIC_RESOURCE_REQUEUE_PERIOD` or `-datadogGenericResourceRequeuePeriod`, 60 seconds by default) and roughly double after each failure, up to 15 minutes. A successful retrieval, a change to the resource's spec, or an Operator restart resets the delay. Deleting a resource doesn't require access to secrets.
+
+> [!WARNING]
+> Users who can view the resulting configuration in Datadog, such as a Synthetics test or a monitor, can see resolved values. See [Secret access for resources](#secret-access-for-resources) for which secrets a resource can reference and how to limit who can use them.
+
+Secrets are retrieved at each create, update, and force sync. The Operator caches retrieved values in memory and uses them for 5 minutes, so resources that reference the same secret don't each retrieve it again. Failed retrievals aren't cached. A changed secret reaches Datadog at the next force sync after the cached value expires, and editing a resource before then still sends the cached value. The same applies to a deleted or revoked secret, which keeps resolving until its cached value expires. To change how long cached values are used, set `DD_SECRET_CACHE_TTL` (or `-secretCacheTTL`), for example to `1m`. Set it to `0` to turn off the cache, so changes and deletions apply at the next retrieval. `-secretRefreshInterval` only applies to the Operator's own API and application keys.
+
+### Secret access for resources
+
+The Operator retrieves secrets with its own backend permissions, not those of the user who created the resource. The rules in this section don't apply to the Operator's own API and application keys.
+
+With the `k8s.secrets` backend, a resource can by default only reference Secrets in its own namespace, using the `ENC[<namespace>/<secret-name>;<key>]` format. The namespace is required even for Secrets in the resource's own namespace. To also allow Secrets from other namespaces, set the Operator flag `-secretAllowedNamespaces=<ns1>,<ns2>`, or `secretBackend.allowedNamespaces` with the Helm chart. Every resource can then reference Secrets in those namespaces. Denied references are reported on the resource, and no secret is retrieved.
+
+Other backends, and custom commands such as `/readsecret.sh`, have no namespace rules. A resource can reference any secret the Operator's backend can read, so give the backend access only to the secrets that the Operator and its resources need. For example, with `/readsecret.sh`, any resource can read every file in the mounted directory, so mount only the Secrets that are needed.
+
+`-secretAllowedNamespaces` only works with the `k8s.secrets` backend and no custom command. If it's set in any other setup, or contains an invalid namespace name, the Operator logs an error and doesn't retrieve secrets for any resource. Resources without secret references aren't affected.
+
+Anyone who can create a supported resource in a namespace can use every secret that namespace is allowed to reference, so use Kubernetes RBAC to control who can create these resources.
 
 ## Additional notes
 
@@ -251,3 +288,4 @@ For versions prior to Operator 1.11, `spec.global.secretBackend` is unavailable.
 [3]: https://github.com/DataDog/datadog-operator/blob/2bbda7adace27de3d397b3d76d87fbd49fa304e3/docs/secret_management.md#how-to-deploy-the-agent-components-using-the-secret-backend-feature-with-datadogagent
 [4]: https://kubernetes.io/docs/concepts/configuration/secret/
 [5]: https://docs.datadoghq.com/agent/configuration/secrets-management
+[6]: https://github.com/DataDog/datadog-agent/tree/main/cmd/secret-generic-connector

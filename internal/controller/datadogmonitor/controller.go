@@ -38,7 +38,6 @@ import (
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
-	pkgutils "github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
@@ -70,16 +69,14 @@ const requiredTag = "generated:kubernetes"
 
 // Reconciler reconciles a DatadogMonitor object
 type Reconciler struct {
-	client                 client.Client
-	apiReader              client.Reader
-	datadogClient          *datadogV1.MonitorsApi
-	credsManager           *config.CredentialManager
-	log                    logr.Logger
-	scheme                 *runtime.Scheme
-	recorder               record.EventRecorder
-	operatorMetricsEnabled bool
-	forwarders             pkgutils.MetricsForwardersManager
-	requeuePeriod          time.Duration
+	client        client.Client
+	apiReader     client.Reader
+	datadogClient *datadogV1.MonitorsApi
+	credsManager  *config.CredentialManager
+	log           logr.Logger
+	scheme        *runtime.Scheme
+	recorder      record.EventRecorder
+	requeuePeriod time.Duration
 	// statePollingDisabled is inverted so the zero value keeps polling on.
 	statePollingDisabled bool
 }
@@ -91,7 +88,7 @@ type ReconcilerOptions struct {
 }
 
 // NewReconciler returns a new Reconciler object
-func NewReconciler(client client.Client, credsManager *config.CredentialManager, scheme *runtime.Scheme, log logr.Logger, recorder record.EventRecorder, operatorMetricsEnabled bool, metricForwardersMgr pkgutils.MetricsForwardersManager, opts ...ReconcilerOptions) *Reconciler {
+func NewReconciler(client client.Client, credsManager *config.CredentialManager, scheme *runtime.Scheme, log logr.Logger, recorder record.EventRecorder, opts ...ReconcilerOptions) *Reconciler {
 	options := ReconcilerOptions{}
 	if len(opts) > 0 {
 		options = opts[0]
@@ -102,17 +99,15 @@ func NewReconciler(client client.Client, credsManager *config.CredentialManager,
 	}
 
 	return &Reconciler{
-		client:                 client,
-		apiReader:              options.APIReader,
-		datadogClient:          datadogclient.InitMonitorClient(),
-		credsManager:           credsManager,
-		scheme:                 scheme,
-		log:                    log,
-		recorder:               recorder,
-		operatorMetricsEnabled: operatorMetricsEnabled,
-		forwarders:             metricForwardersMgr,
-		requeuePeriod:          requeuePeriod(log, options.RequeuePeriod),
-		statePollingDisabled:   !ctrutils.StatePollingEnabledFromEnv(log),
+		client:               client,
+		apiReader:            options.APIReader,
+		datadogClient:        datadogclient.InitMonitorClient(credsManager),
+		credsManager:         credsManager,
+		scheme:               scheme,
+		log:                  log,
+		recorder:             recorder,
+		requeuePeriod:        requeuePeriod(log, options.RequeuePeriod),
+		statePollingDisabled: !ctrutils.StatePollingEnabledFromEnv(log),
 	}
 }
 
@@ -127,16 +122,11 @@ func requeuePeriod(logger logr.Logger, configured time.Duration) time.Duration {
 // Reconcile is similar to reconciler.Reconcile interface, but taking a context
 func (r *Reconciler) Reconcile(ctx context.Context, instance *datadoghqv1alpha1.DatadogMonitor) (reconcile.Result, error) {
 	if datadoghqv1alpha1.IsOrphaned(instance) {
-		// Before anything that needs credentials. No reconcile metrics either:
-		// they would register a metrics forwarder for the resource again.
+		// Before anything that needs credentials.
 		return r.reconcileOrphaned(ctx, instance)
 	}
 
 	res, err := r.internalReconcile(ctx, instance)
-
-	if r.operatorMetricsEnabled {
-		r.forwarders.ProcessError(instance, err)
-	}
 
 	return res, err
 }
@@ -426,7 +416,7 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, datadogMon
 	if err != nil {
 		return err
 	}
-	event := buildEventInfo(datadogMonitor.Name, datadogMonitor.Namespace, pkgutils.CreationEvent)
+	event := buildEventInfo(datadogMonitor.Name, datadogMonitor.Namespace, controllerutils.CreationEvent)
 	r.recordEvent(datadogMonitor, event)
 
 	// As this is a new monitor, add static information to status
@@ -469,7 +459,7 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, datadogMon
 	}
 	status.RemoteDefinitionHash = remoteDefinitionHash(logger, m)
 
-	event := buildEventInfo(datadogMonitor.Name, datadogMonitor.Namespace, pkgutils.UpdateEvent)
+	event := buildEventInfo(datadogMonitor.Name, datadogMonitor.Namespace, controllerutils.UpdateEvent)
 	r.recordEvent(datadogMonitor, event)
 
 	// Set Updated Condition
@@ -561,7 +551,7 @@ func setStatePollingDisabled(now metav1.Time, status *datadoghqv1alpha1.DatadogM
 // Removing the annotation triggers a reconcile, so there is no need to requeue.
 func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *datadoghqv1alpha1.DatadogMonitor) (ctrl.Result, error) {
 	logger := ctrl.LoggerFrom(ctx)
-	final := finalizer.NewOrphanFinalizer(logger, r.client, r.requeuePeriod, defaultErrRequeuePeriod, r.recorder, r.unregisterForwarder)
+	final := finalizer.NewOrphanFinalizer(logger, r.client, r.requeuePeriod, defaultErrRequeuePeriod, r.recorder, nil)
 	if result, err := final.HandleFinalizer(ctx, instance, fmt.Sprint(instance.Status.ID), datadogMonitorFinalizer); ctrutils.ShouldReturn(result, err) {
 		return result, err
 	}

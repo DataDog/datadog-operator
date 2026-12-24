@@ -7,6 +7,7 @@ package kueue
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -22,6 +23,7 @@ import (
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object/volume"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
@@ -50,8 +52,10 @@ type kueueFeature struct {
 	collectWorkloadEvents bool
 	// clusterAgentEvents is true when the Cluster Agent leader emits the Workload events.
 	clusterAgentEvents bool
-	serviceName        string
-	serviceNamespace   string
+	// gpuTopology is set when the Cluster Agent reports the GPU topology of the Kueue TAS flavors.
+	gpuTopology      *featureutils.GPUTopologyConfig
+	serviceName      string
+	serviceNamespace string
 
 	clusterAgentServiceAccountName string
 	agentServiceAccountName        string
@@ -141,7 +145,7 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 
 	clusterAgentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName)
 	if !utils.IsAboveMinVersion(clusterAgentVersion, kueueMinVersion, nil) {
-		f.logger.V(1).Info("Kueue feature needs a newer Cluster Agent; not enabling it",
+		loglimit.Throttle(f.logger).Info("Kueue feature needs a newer Cluster Agent; not enabling it",
 			"version", clusterAgentVersion, "minVersion", kueueMinVersion)
 		return reqComp
 	}
@@ -149,16 +153,17 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	reqComp.ClusterAgent.IsRequired = new(true)
 	reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
 	f.clusterAgentEvents = f.useClusterAgentEvents(kueue, clusterAgentVersion)
+	f.gpuTopology = featureutils.ResolveGPUTopologyConfig(f.logger, dda, clusterAgentVersion)
 	f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if !constants.IsClusterChecksEnabled(ddaSpec) {
-		f.logger.V(1).Info("Kueue check requires features.clusterChecks.enabled; only Kueue metadata collection is enabled in the Cluster Agent")
+		loglimit.Throttle(f.logger).Info("Kueue check requires features.clusterChecks.enabled; only Kueue metadata collection is enabled in the Cluster Agent")
 		return reqComp
 	}
 
 	agentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
 	if !utils.IsAboveMinVersion(agentVersion, kueueMinVersion, nil) {
-		f.logger.V(1).Info("Kueue check needs a newer Agent; only Kueue metadata collection is enabled in the Cluster Agent",
+		loglimit.Throttle(f.logger).Info("Kueue check needs a newer Agent; only Kueue metadata collection is enabled in the Cluster Agent",
 			"version", agentVersion, "minVersion", kueueMinVersion)
 		return reqComp
 	}
@@ -169,7 +174,7 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	f.agentServiceAccountName = constants.GetAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if ddaSpec.Global != nil && apiutils.BoolValue(ddaSpec.Global.DisableNonResourceRules) {
-		f.logger.V(1).Info("Warning: global.disableNonResourceRules removes the node Agent permission on the /metrics non-resource URL; the Kueue check will get 403 errors unless it is granted separately")
+		loglimit.Throttle(f.logger).Info("Warning: global.disableNonResourceRules removes the node Agent permission on the /metrics non-resource URL; the Kueue check will get 403 errors unless it is granted separately")
 	}
 
 	// The node check must not emit the events the Cluster Agent already sends.
@@ -200,7 +205,7 @@ func (f *kueueFeature) useClusterAgentEvents(kueue kueueConfig, clusterAgentVers
 		return false
 	}
 	if !utils.IsAboveMinVersion(clusterAgentVersion, clusterAgentEventsMinVersion, new(false)) {
-		f.logger.V(1).Info("Kueue Workload events in the Cluster Agent need a newer Cluster Agent; the node Agent check keeps sending them",
+		loglimit.Throttle(f.logger).Info("Kueue Workload events in the Cluster Agent need a newer Cluster Agent; the node Agent check keeps sending them",
 			"version", clusterAgentVersion, "minVersion", clusterAgentEventsMinVersion)
 		return false
 	}
@@ -212,7 +217,11 @@ func (f *kueueFeature) useClusterAgentEvents(kueue kueueConfig, clusterAgentVers
 func (f *kueueFeature) ManageDependencies(managers feature.ResourceManagers) error {
 	ns := f.owner.GetNamespace()
 
-	if err := managers.RBACManager().AddClusterPolicyRules(ns, getKueueRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kueueClusterAgentRBACPolicyRules); err != nil {
+	clusterAgentRules := kueueClusterAgentRBACPolicyRules
+	if f.gpuTopology != nil {
+		clusterAgentRules = append(slices.Clone(clusterAgentRules), kueueGPUTopologyClusterAgentRBACPolicyRules...)
+	}
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ns, getKueueRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, clusterAgentRules); err != nil {
 		return fmt.Errorf("failed to add Kueue Cluster Agent RBAC: %w", err)
 	}
 
@@ -234,7 +243,7 @@ func (f *kueueFeature) ManageDependencies(managers feature.ResourceManagers) err
 		return nil
 	}
 
-	if err := managers.RBACManager().AddClusterPolicyRules(ns, getKueueRBACResourceName(f.owner, common.NodeAgentSuffix), f.agentServiceAccountName, kueueNodeAgentRBACPolicyRules); err != nil {
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.NodeAgentComponentName, ns, getKueueRBACResourceName(f.owner, common.NodeAgentSuffix), f.agentServiceAccountName, kueueNodeAgentRBACPolicyRules); err != nil {
 		return fmt.Errorf("failed to add Kueue node Agent RBAC: %w", err)
 	}
 
@@ -253,6 +262,15 @@ func (f *kueueFeature) ManageClusterAgent(managers feature.PodTemplateManagers) 
 			Name:  DDClusterAgentKueueEventsEnabled,
 			Value: "true",
 		})
+	}
+	if f.gpuTopology != nil {
+		envVars, err := f.gpuTopology.EnvVars()
+		if err != nil {
+			return err
+		}
+		for _, envVar := range envVars {
+			managers.EnvVar().AddEnvVarToContainer(apicommon.ClusterAgentContainerName, envVar)
+		}
 	}
 
 	if !f.checkEnabled {

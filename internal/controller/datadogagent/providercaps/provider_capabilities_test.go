@@ -13,7 +13,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/merger"
 	mergerfake "github.com/DataDog/datadog-operator/internal/controller/datadogagent/merger/fake"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
@@ -171,4 +173,75 @@ func TestApplyProviderCapabilities_PodLevel(t *testing.T) {
 		assert.Nil(t, manager.PodTemplateSpec().Spec.SecurityContext)
 		assert.Empty(t, manager.PodTemplateSpec().Spec.Tolerations)
 	})
+}
+
+// realManagers is a PodTemplateManager backed by the merger managers, which
+// merge env vars by name where the fakes append.
+type realManagers struct{ tmpl *corev1.PodTemplateSpec }
+
+func (m realManagers) PodTemplateSpec() *corev1.PodTemplateSpec { return m.tmpl }
+func (m realManagers) EnvVar() merger.EnvVarManager             { return merger.NewEnvVarManager(m.tmpl) }
+func (m realManagers) Volume() merger.VolumeManager             { return merger.NewVolumeManager(m.tmpl) }
+func (m realManagers) VolumeMount() merger.VolumeMountManager {
+	return merger.NewVolumeMountManager(m.tmpl)
+}
+
+// TestApplyProviderCapabilities_EnvVarReplaces covers the env var merge: a provider
+// env var replaces an earlier entry of the same name in the containers it targets,
+// and the other containers keep theirs.
+func TestApplyProviderCapabilities_EnvVarReplaces(t *testing.T) {
+	const (
+		markerEnv = "DD_MARKER"
+		agent     = apicommon.CoreAgentContainerName
+		probe     = apicommon.SystemProbeContainerName
+		trace     = apicommon.TraceAgentContainerName
+		fips      = apicommon.FIPSProxyContainerName
+	)
+
+	user := func() corev1.EnvVar {
+		return corev1.EnvVar{Name: markerEnv, ValueFrom: &corev1.EnvVarSource{
+			ConfigMapKeyRef: &corev1.ConfigMapKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "user"},
+				Key:                  "marker",
+			},
+		}}
+	}
+	provider := corev1.EnvVar{Name: markerEnv, Value: "provider"}
+	other := corev1.EnvVar{Name: "DD_OTHER", Value: "kept"}
+
+	tests := []struct {
+		name       string
+		containers []apicommon.AgentContainerName
+		want       map[apicommon.AgentContainerName][]corev1.EnvVar
+	}{
+		{
+			name:       "in listed containers",
+			containers: []apicommon.AgentContainerName{agent, probe},
+			want:       map[apicommon.AgentContainerName][]corev1.EnvVar{agent: {provider, other}, probe: {provider, other}, trace: {user(), other}, fips: {user(), other}},
+		},
+		{
+			name: "in every agent container for an empty list",
+			want: map[apicommon.AgentContainerName][]corev1.EnvVar{agent: {provider, other}, probe: {provider, other}, trace: {provider, other}, fips: {user(), other}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpl := &corev1.PodTemplateSpec{}
+			for _, name := range []apicommon.AgentContainerName{agent, probe, trace, fips} {
+				tmpl.Spec.Containers = append(tmpl.Spec.Containers, corev1.Container{Name: string(name), Env: []corev1.EnvVar{user(), other}})
+			}
+			caps := ProviderCapabilityMap{
+				kubernetes.GKECosProvider: {EnvVars: []EnvVarSet{{EnvVar: provider, Containers: tt.containers}}},
+			}
+
+			ApplyProviderCapabilities(realManagers{tmpl}, kubernetes.GKECosProvider, caps)
+
+			got := map[apicommon.AgentContainerName][]corev1.EnvVar{}
+			for _, c := range tmpl.Spec.Containers {
+				got[apicommon.AgentContainerName(c.Name)] = c.Env
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

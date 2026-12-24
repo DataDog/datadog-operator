@@ -195,7 +195,7 @@ func TestBuildResources_Services(t *testing.T) {
 		{
 			name: "exposed ports",
 			workerFunc: func(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker) {
-				worker.Spec.Service = &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerServiceSpec{Type: corev1.ServiceTypeLoadBalancer}
+				worker.Spec.Service = &datadoghqv1alpha1.DatadogBYOCClusterServiceSpec{Type: corev1.ServiceTypeLoadBalancer}
 			},
 			wantService: &corev1.Service{
 				ObjectMeta: metav1.ObjectMeta{
@@ -228,6 +228,37 @@ func TestBuildResources_Services(t *testing.T) {
 				{Name: "otlp-http", ContainerPort: 4318, Protocol: corev1.ProtocolTCP},
 				{Name: "api", ContainerPort: 8686, Protocol: corev1.ProtocolTCP},
 			},
+		},
+		{
+			name: "traffic distribution",
+			workerFunc: func(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker) {
+				worker.Spec.Ports = nil
+				worker.Spec.Service = &datadoghqv1alpha1.DatadogBYOCClusterServiceSpec{TrafficDistribution: ptr.To(corev1.ServiceTrafficDistributionPreferSameZone)}
+			},
+			wantService: &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "byoc-pipeline",
+					Namespace: "testing",
+					Labels: map[string]string{
+						"app.kubernetes.io/name":       "observability-pipelines-worker",
+						"app.kubernetes.io/instance":   "byoc-pipeline",
+						"app.kubernetes.io/managed-by": "datadog-operator",
+						"app.kubernetes.io/component":  "pipeline",
+						"team":                         "logs",
+					},
+					Annotations: map[string]string{"example.com/owner": "operator"},
+				},
+				Spec: corev1.ServiceSpec{
+					Type: corev1.ServiceTypeClusterIP,
+					Selector: map[string]string{
+						"app.kubernetes.io/name":     "observability-pipelines-worker",
+						"app.kubernetes.io/instance": "byoc-pipeline",
+					},
+					Ports:               []corev1.ServicePort{{Name: "api", Port: 8686, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromInt32(8686)}},
+					TrafficDistribution: ptr.To(corev1.ServiceTrafficDistributionPreferSameZone),
+				},
+			},
+			wantContainerPorts: []corev1.ContainerPort{{Name: "api", ContainerPort: 8686, Protocol: corev1.ProtocolTCP}},
 		},
 		{
 			name: "no exposed ports",

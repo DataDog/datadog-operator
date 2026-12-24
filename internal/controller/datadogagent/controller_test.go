@@ -9,12 +9,10 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
-
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 )
 
 func containsEnv(slice []corev1.EnvVar, name, value string) bool {
@@ -120,27 +118,4 @@ func hasAllNodeLevelRbacResources(policyRules []rbacv1.PolicyRule) bool {
 		}
 	}
 	return len(nodeLevelResources) == 0
-}
-
-// dummyManager mocks the metric forwarder by implementing the metricForwardersManager interface
-// the metricForwardersManager logic is tested in the util/datadog package
-type dummyManager struct{}
-
-func (dummyManager) Register(client.Object) {
-}
-
-func (dummyManager) Unregister(client.Object) {
-}
-
-func (dummyManager) ProcessError(client.Object, error) {
-}
-
-func (dummyManager) ProcessEvent(client.Object, datadog.Event) {
-}
-
-func (dummyManager) MetricsForwarderStatusForObj(obj client.Object) *datadog.ConditionCommon {
-	return nil
-}
-
-func (dummyManager) SetEnabledFeatures(obj client.Object, features []string) {
 }

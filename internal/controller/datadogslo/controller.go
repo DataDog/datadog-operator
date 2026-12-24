@@ -34,7 +34,6 @@ import (
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
 )
 
@@ -58,7 +57,7 @@ type Reconciler struct {
 func NewReconciler(client client.Client, credsManager *config.CredentialManager, log logr.Logger, recorder record.EventRecorder) *Reconciler {
 	return &Reconciler{
 		client:        client,
-		datadogClient: datadogclient.InitSLOClient(),
+		datadogClient: datadogclient.InitSLOClient(credsManager),
 		credsManager:  credsManager,
 		log:           log,
 		recorder:      recorder,
@@ -282,7 +281,7 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, instance *
 	status.CurrentHash = hash
 
 	logger.Info("Created a new DatadogSLO", "SLO ID", status.ID)
-	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent))
+	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, utils.CreationEvent))
 
 	return nil
 }
@@ -300,7 +299,7 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, instance *
 		updateErrStatus(status, now, v1alpha1.DatadogSLOSyncStatusUpdateError, "UpdatingSLO", err)
 		return err
 	}
-	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, datadog.UpdateEvent))
+	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, utils.UpdateEvent))
 
 	// Set condition and status
 	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeUpdated, metav1.ConditionTrue, "UpdatingSLO", "DatadogSLO Updated")
@@ -324,13 +323,13 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context) fi
 				logger.Info("Successfully deleted object", "kind", kind, "ID", datadogID)
 			}
 		}
-		r.recordEvent(k8sObj, buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), datadog.DeletionEvent))
+		r.recordEvent(k8sObj, buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), utils.DeletionEvent))
 		return nil
 	}
 }
 
 // buildEventInfo creates a new EventInfo instance.
-func buildEventInfo(name, ns string, eventType datadog.EventType) utils.EventInfo {
+func buildEventInfo(name, ns string, eventType utils.EventType) utils.EventInfo {
 	return utils.BuildEventInfo(name, ns, datadogSLOKind, eventType)
 }
 

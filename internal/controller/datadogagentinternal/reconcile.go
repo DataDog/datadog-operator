@@ -65,9 +65,12 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 	now := metav1.NewTime(time.Now())
 	conditionMessages := make(map[string][]string)
 
-	configuredFeatures, enabledFeatures, requiredComponents, unsupportedFeatures := feature.BuildFeatures(instance, &instance.Spec, instance.Status.RemoteConfigConfiguration, r.reconcilerOptionsToFeatureOptions(ctx, instance))
-	// update list of enabled features for metrics forwarder
-	r.updateMetricsForwardersFeatures(instance, enabledFeatures)
+	featureOptions := r.reconcilerOptionsToFeatureOptions(ctx, instance)
+	// Profile DDAIs don't manage the runner groups or the Cluster Agent.
+	if !isDDAILabeledWithProfile(instance) {
+		featureOptions.ActivatedClusterChecksRunnerGroups = r.activateClusterChecksRunnerGroups(ctx, instance, newStatus, now)
+	}
+	configuredFeatures, enabledFeatures, requiredComponents, unsupportedFeatures := feature.BuildFeatures(instance, &instance.Spec, instance.Status.RemoteConfigConfiguration, featureOptions)
 
 	// Provider-support gate. An enabled feature the provider rejects blocks the whole reconcile
 	// (mirrors Helm's install-time fail) before any dependency/resource is created; a degraded
@@ -145,8 +148,15 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 	}
 
 	// 4. Cleanup stale dependencies (only for default DDAIs).
+	// If any step after the initial apply added or updated objects in the dependency store
+	// (e.g. trimming a disabled component's subject from a shared RoleBinding/ClusterRoleBinding),
+	// re-apply before cleanup so those updates are persisted to the API server.
 	if !isDDAILabeledWithProfile(instance) {
-		if cleanupErrs := depsStore.Cleanup(ctx, r.client, true); len(cleanupErrs) > 0 {
+		if depsStore.HasPendingChanges() {
+			if err = r.applyAndCleanupDependencies(ctx, instance, depsStore); err != nil {
+				return r.updateStatusIfNeeded(ctx, instance, newStatus, result, err, now)
+			}
+		} else if cleanupErrs := depsStore.Cleanup(ctx, r.client, true); len(cleanupErrs) > 0 {
 			return r.updateStatusIfNeeded(ctx, instance, newStatus, result, cleanupErrs[0], now)
 		}
 	}
@@ -212,7 +222,11 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 		condition.UpdateDatadogAgentInternalStatusConditions(newStatus, now, common.DatadogAgentReconcileErrorConditionType, metav1.ConditionTrue, "DatadogAgent_reconcile_error", currentError.Error(), false)
 	}
 
-	r.setMetricsForwarderStatus(ctx, agentdeployment, newStatus)
+	// Clean up the conditions set by the removed operator metrics forwarder so
+	// objects upgraded from a release that still ran it don't keep advertising
+	// stale forwarding status (e.g. ActiveDatadogMetrics=True). No-op once gone.
+	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.LegacyMetricsForwarderActiveConditionType)
+	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.LegacyMetricsForwarderErrorConditionType)
 
 	if !IsEqualStatus(&agentdeployment.Status, newStatus) {
 		updateAgentDeployment := agentdeployment.DeepCopy()
@@ -229,34 +243,4 @@ func (r *Reconciler) updateStatusIfNeeded(ctx context.Context, agentdeployment *
 	}
 
 	return result, currentError
-}
-
-// setMetricsForwarderStatus sets the metrics forwarder status condition if enabled
-func (r *Reconciler) setMetricsForwarderStatus(ctx context.Context, agentdeployment *v1alpha1.DatadogAgentInternal, newStatus *v1alpha1.DatadogAgentInternalStatus) {
-	if r.options.OperatorMetricsEnabled {
-		if forwarderCondition := r.forwarders.MetricsForwarderStatusForObj(agentdeployment); forwarderCondition != nil {
-			condition.UpdateDatadogAgentInternalStatusConditions(
-				newStatus,
-				forwarderCondition.LastUpdateTime,
-				forwarderCondition.ConditionType,
-				condition.GetMetav1ConditionStatus(forwarderCondition.Status),
-				forwarderCondition.Reason,
-				forwarderCondition.Message,
-				true,
-			)
-		} else {
-			ctrl.LoggerFrom(ctx).V(1).Info("metrics conditions status could not be set")
-		}
-	}
-}
-
-func (r *Reconciler) updateMetricsForwardersFeatures(dda *v1alpha1.DatadogAgentInternal, features []feature.Feature) {
-	if r.forwarders != nil {
-		featureIDs := make([]string, len(features))
-		for i, f := range features {
-			featureIDs[i] = string(f.ID())
-		}
-
-		r.forwarders.SetEnabledFeatures(dda, featureIDs)
-	}
 }

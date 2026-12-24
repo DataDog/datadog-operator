@@ -33,7 +33,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
 	"github.com/DataDog/datadog-operator/internal/controller/metrics"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -107,9 +106,10 @@ type DatadogAgentReconciler struct {
 
 // KAI Scheduler
 // +kubebuilder:rbac:groups=scheduling.run.ai,resources=podgroups,verbs=list;watch
+// +kubebuilder:rbac:groups=kai.scheduler,resources=topologies,verbs=list;watch
 
 // Kueue
-// +kubebuilder:rbac:groups=kueue.x-k8s.io,resources=clusterqueues;localqueues;resourceflavors;workloads,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kueue.x-k8s.io,resources=clusterqueues;localqueues;resourceflavors;topologies;workloads,verbs=get;list;watch
 
 // Configure Datadog Intrumentation
 // +kubebuilder:rbac:groups=datadoghq.com,resources=datadoginstrumentations,verbs=get;list;watch
@@ -269,7 +269,7 @@ type DatadogAgentReconciler struct {
 // +kubebuilder:rbac:groups=autoscaling.k8s.io,resources=verticalpodautoscalers,verbs=list;watch
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,verbs=list;watch
 // +kubebuilder:rbac:groups=apiregistration.k8s.io,resources=apiservices,verbs=list;watch
-// +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims;resourceslices;devicetaintrules,verbs=list;watch
+// +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims;resourceslices;devicetaintrules;deviceclasses,verbs=list;watch
 
 // Profiles
 // +kubebuilder:rbac:groups="",resources=nodes,verbs=list;watch;patch
@@ -280,7 +280,7 @@ func (r *DatadogAgentReconciler) Reconcile(ctx context.Context, dda *v2alpha1.Da
 }
 
 // SetupWithManager creates a new DatadogAgent controller.
-func (r *DatadogAgentReconciler) SetupWithManager(mgr ctrl.Manager, metricForwardersMgr datadog.MetricsForwardersManager) error {
+func (r *DatadogAgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	builder := ctrl.NewControllerManagedBy(mgr).
 		WithLogConstructor(reconcileLogConstructor(mgr.GetLogger(), agentControllerName)).
 		Owns(&corev1.Secret{}).
@@ -338,25 +338,14 @@ func (r *DatadogAgentReconciler) SetupWithManager(mgr ctrl.Manager, metricForwar
 		builder = builder.Owns(policy)
 	}
 
-	var builderOptions []ctrlbuilder.ForOption
-	if r.Options.OperatorMetricsEnabled {
-		builderOptions = append(builderOptions, ctrlbuilder.WithPredicates(predicate.Funcs{
-			// On `DatadogAgent` object creation, we register a metrics forwarder for it.
-			CreateFunc: func(e event.CreateEvent) bool {
-				metricForwardersMgr.Register(e.Object)
-				return true
-			},
-		}))
-	}
-
 	or := reconcile.AsReconciler[*v2alpha1.DatadogAgent](r.Client, r)
-	if err := builder.For(&v2alpha1.DatadogAgent{}, builderOptions...).WithEventFilter(predicate.Or(predicate.GenerationChangedPredicate{}, datadogAnnotationChangedPredicate(), experimentPhaseChangedPredicate())).Complete(or); err != nil {
+	if err := builder.For(&v2alpha1.DatadogAgent{}).WithEventFilter(predicate.Or(predicate.GenerationChangedPredicate{}, datadogAnnotationChangedPredicate(), experimentPhaseChangedPredicate())).Complete(or); err != nil {
 		return err
 	}
 
 	r.Options.APIReader = mgr.GetAPIReader()
 
-	internal, err := datadogagent.NewReconciler(r.Options, r.Client, r.PlatformInfo, r.Scheme, r.Recorder, metricForwardersMgr)
+	internal, err := datadogagent.NewReconciler(r.Options, r.Client, r.PlatformInfo, r.Scheme, r.Recorder)
 	if err != nil {
 		return err
 	}

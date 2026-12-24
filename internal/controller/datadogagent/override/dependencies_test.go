@@ -147,6 +147,22 @@ func TestDependencies(t *testing.T) {
 			expectsErrors: false,
 		},
 		{
+			name: "override don't createRbac with serviceAccountAnnotations skips annotations without errors",
+			dda: v2alpha1.DatadogAgent{
+				Spec: v2alpha1.DatadogAgentSpec{
+					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+						v2alpha1.ClusterAgentComponentName: {
+							CreateRbac: ptr.To(false),
+							ServiceAccountAnnotations: map[string]string{
+								"example.com/annotation": "value",
+							},
+						},
+					},
+				},
+			},
+			expectsErrors: false,
+		},
+		{
 			name: "override clusterAgent createPDB without errors",
 			dda: v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{

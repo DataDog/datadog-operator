@@ -10,9 +10,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -221,6 +224,95 @@ func TestDetectPodIssues(t *testing.T) {
 	}
 }
 
+func TestDetectPodIssues_Context(t *testing.T) {
+	spec := corev1.PodSpec{Containers: []corev1.Container{{
+		Name:  "cluster-agent",
+		Image: "gcr.io/datadoghq/cluster-agent:7.99.0",
+		Resources: corev1.ResourceRequirements{
+			Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("256Mi")},
+			Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("128Mi")},
+		},
+	}}}
+	detectOne := func(t *testing.T, status corev1.PodStatus) DetectedIssue {
+		t.Helper()
+		pod := componentPod(constants.DefaultClusterAgentResourceSuffix, status)
+		pod.Spec = spec
+		issues := DetectPodIssues(pod, defaultTestThreshold)
+		if !assert.Len(t, issues, 1) {
+			t.FailNow()
+		}
+		return issues[0]
+	}
+
+	t.Run("oomkilled", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  "cluster-agent",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+				Reason: "OOMKilled", ExitCode: 137,
+			}},
+		}}})
+		assert.Equal(t, IssueOOMKilled, i.IssueType)
+		assert.Equal(t, "cluster-agent", i.Container)
+		assert.Equal(t, "OOMKilled", i.Reason)
+		assert.Equal(t, int32(137), *i.ExitCode)
+		assert.Equal(t, "256Mi", i.MemoryLimit)
+		assert.Equal(t, "128Mi", i.MemoryRequest)
+	})
+
+	t.Run("crash looping", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:         "cluster-agent",
+			RestartCount: 3,
+			State:        corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff", Message: "back-off 40s"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+				Reason: "Error", ExitCode: 2, Message: "panic: invalid config",
+			}},
+		}}})
+		assert.Equal(t, IssueCrashLooping, i.IssueType)
+		assert.Equal(t, "CrashLoopBackOff", i.Reason)
+		assert.Equal(t, "panic: invalid config", i.Message, "message is the last termination message")
+		assert.Equal(t, int32(2), *i.ExitCode)
+		assert.Equal(t, int32(3), i.RestartCount)
+	})
+
+	t.Run("high restart count", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:         "cluster-agent",
+			RestartCount: 9,
+			State:        corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 1}},
+		}}})
+		assert.Equal(t, IssueCrashLooping, i.IssueType)
+		assert.Equal(t, "HighRestartCount", i.Reason)
+		assert.Equal(t, int32(1), *i.ExitCode)
+		assert.Equal(t, int32(9), i.RestartCount)
+	})
+
+	t.Run("unschedulable", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{
+			Phase: corev1.PodPending,
+			Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+				Reason: corev1.PodReasonUnschedulable, Message: "0/3 nodes are available: insufficient memory",
+			}},
+		})
+		assert.Equal(t, IssueUnschedulable, i.IssueType)
+		assert.Empty(t, i.Container)
+		assert.Equal(t, "0/3 nodes are available: insufficient memory", i.Message)
+	})
+
+	t.Run("image pull failure", func(t *testing.T) {
+		i := detectOne(t, corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  "cluster-agent",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ErrImagePull", Message: "manifest unknown"}},
+		}}})
+		assert.Equal(t, IssueImagePullFailure, i.IssueType)
+		assert.Equal(t, "ErrImagePull", i.Reason)
+		assert.Equal(t, "gcr.io/datadoghq/cluster-agent:7.99.0", i.Image, "image comes from the container spec")
+		assert.Equal(t, "manifest unknown", i.Message)
+	})
+}
+
 func TestSeverityForIssueType(t *testing.T) {
 	tests := []struct {
 		issueType string
@@ -243,4 +335,72 @@ func TestDetectPodIssues_RestartThresholdDisabled(t *testing.T) {
 	})
 	// threshold <= 0 disables the high-restart heuristic.
 	assert.Nil(t, DetectPodIssues(pod, 0))
+}
+
+func TestDetectComponentStatusIssues(t *testing.T) {
+	failed := &v2alpha1.DeploymentStatus{
+		State: string(condition.DatadogAgentStateFailed), Status: "Failed (3/5/3)", Replicas: 5, AvailableReplicas: 3,
+	}
+	running := &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateRunning), Replicas: 5, AvailableReplicas: 5}
+	// A routine rollout must NOT be reported as unavailable.
+	updating := &v2alpha1.DeploymentStatus{State: string(condition.DatadogAgentStateUpdating), Replicas: 5, AvailableReplicas: 2}
+	reconcileOK := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "Success"}
+	reconcileBad := &metav1.Condition{Status: metav1.ConditionFalse, Reason: "Error", Message: "boom"}
+
+	tests := []struct {
+		name          string
+		deploy        *v2alpha1.DeploymentStatus
+		reconcileCond *metav1.Condition
+		want          []string
+	}{
+		{"healthy", running, reconcileOK, nil},
+		{"nil inputs", nil, nil, nil},
+		{"rollout failed", failed, reconcileOK, []string{IssueUnavailable}},
+		{"routine rollout not flagged", updating, reconcileOK, nil},
+		{"reconcile failed", running, reconcileBad, []string{IssueReconcileFailed}},
+		// A reconcile error sets State == Failed synthetically; report only the
+		// reconcile failure, not a (false) rollout failure.
+		{"synthetic failed on reconcile error", failed, reconcileBad, []string{IssueReconcileFailed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := DetectComponentStatusIssues(constants.DefaultClusterAgentResourceSuffix, "datadog", tt.deploy, tt.reconcileCond)
+			assert.ElementsMatch(t, tt.want, issueTypes(issues))
+			for _, i := range issues {
+				assert.Equal(t, constants.DefaultClusterAgentResourceSuffix, i.Component)
+				assert.Equal(t, "datadog", i.Namespace)
+				assert.Equal(t, SeverityHigh, i.Severity)
+				assert.Empty(t, i.PodName, "status issues are not attributed to a pod")
+			}
+		})
+	}
+}
+
+func TestDetectAgentStatusIssues(t *testing.T) {
+	reconcileOK := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "Success"}
+	reconcileBad := &metav1.Condition{Status: metav1.ConditionFalse, Reason: "Error", Message: "boom"}
+	ds := &v2alpha1.DaemonSetStatus{DaemonsetName: "datadog-agent", Desired: 3, Available: 0}
+
+	tests := []struct {
+		name          string
+		reconcileCond *metav1.Condition
+		want          []string
+	}{
+		{"nil condition", nil, nil},
+		{"reconcile ok", reconcileOK, nil},
+		{"reconcile failed", reconcileBad, []string{IssueReconcileFailed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := DetectAgentStatusIssues(constants.DefaultAgentResourceSuffix, "datadog", ds, tt.reconcileCond)
+			assert.ElementsMatch(t, tt.want, issueTypes(issues))
+			// The node Agent never reports availability issues, even when unavailable.
+			assert.NotContains(t, issueTypes(issues), IssueUnavailable)
+			for _, i := range issues {
+				assert.Equal(t, constants.DefaultAgentResourceSuffix, i.Component)
+				assert.Equal(t, "datadog", i.Namespace)
+				assert.Equal(t, "datadog-agent", i.Workload, "reconcile issue reports the affected DaemonSet name")
+			}
+		})
+	}
 }

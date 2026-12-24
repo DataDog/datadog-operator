@@ -236,11 +236,11 @@ func (f *privateActionRunnerFeature) ManageDependencies(managers feature.Resourc
 		if selfEnroll && useK8sSecret {
 			// This creates a Role (not ClusterRole) with permissions on the identity secret used during self enrollment
 			err := managers.RBACManager().AddPolicyRulesByComponent(
+				v2alpha1.ClusterAgentComponentName,
 				f.owner.GetNamespace(),
 				f.getRbacResourcesName(),
 				f.clusterServiceAccountName,
 				getClusterAgentRBACPolicyRules(f.clusterConfig.IdentitySecretName),
-				string(v2alpha1.ClusterAgentComponentName),
 			)
 			if err != nil {
 				return err
@@ -250,11 +250,11 @@ func (f *privateActionRunnerFeature) ManageDependencies(managers feature.Resourc
 		if f.k8sRemediationEnabled {
 			// This creates a ClusterRole with cluster-wide access to workload resources for k8s remediation.
 			err := managers.RBACManager().AddClusterPolicyRulesByComponent(
+				v2alpha1.ClusterAgentComponentName,
 				f.owner.GetNamespace(),
 				f.getRbacResourcesName(),
 				f.clusterServiceAccountName,
 				getK8sRemediationPolicyRules(),
-				string(v2alpha1.ClusterAgentComponentName),
 			)
 			if err != nil {
 				return err

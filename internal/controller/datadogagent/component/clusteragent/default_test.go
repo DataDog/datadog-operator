@@ -78,6 +78,7 @@ func clusterAgentDefaultPodSpec(dda *datadoghqv2alpha1.DatadogAgent) corev1.PodS
 	return corev1.PodSpec{
 		// from default
 		Affinity:           DefaultAffinity(),
+		NodeSelector:       map[string]string{corev1.LabelOSStable: string(corev1.Linux)},
 		ServiceAccountName: "foo-cluster-agent",
 		Containers: []corev1.Container{
 			{

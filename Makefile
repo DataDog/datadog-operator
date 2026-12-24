@@ -52,6 +52,8 @@ BUNDLE_METADATA_OPTS ?= $(BUNDLE_CHANNELS) $(BUNDLE_DEFAULT_CHANNEL)
 # Image URL to use all building/pushing image targets
 IMG ?= gcr.io/datadoghq/operator:$(IMG_VERSION)
 IMG_CHECK ?= gcr.io/datadoghq/operator-check:latest
+GO_BUILDER_IMAGE_ARG = $(if $(GO_BUILDER_IMAGE),--build-arg GO_BUILDER_IMAGE="$(GO_BUILDER_IMAGE)")
+GOPROXY_ARG = $(if $(GOPROXY),--build-arg GOPROXY="$(GOPROXY)")
 
 # ENVTEST_K8S_VERSION refers to the version of kubebuilder assets to be downloaded by envtest binary.
 ENVTEST_K8S_VERSION = 1.30
@@ -184,23 +186,23 @@ docker-build: generate docker-build-ci docker-build-check-ci
 # For local use
 .PHONY: docker-build-ci
 docker-build-ci:
-	docker build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_VERSION="${SGC_VERSION}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}"
+	docker build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_VERSION="${SGC_VERSION}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" $(GO_BUILDER_IMAGE_ARG) $(GOPROXY_ARG)
 
 # For local use
 .PHONY: docker-build-check-ci
 docker-build-check-ci:
-	docker build . -t ${IMG_CHECK} -f check-operator.Dockerfile --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}"
+	docker build . -t ${IMG_CHECK} -f check-operator.Dockerfile --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" $(GO_BUILDER_IMAGE_ARG) $(GOPROXY_ARG)
 
 
 # For Gitlab use
 .PHONY: docker-build-push-ci
 docker-build-push-ci:
-	docker buildx build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_VERSION="${SGC_VERSION}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" --platform=linux/${GOARCH} --output=type=image,oci-mediatypes=true --push
+	docker buildx build . -t ${IMG} --build-arg FIPS_ENABLED="${FIPS_ENABLED}" --build-arg SGC_VERSION="${SGC_VERSION}" --build-arg SGC_TAG_SUFFIX="${SGC_TAG_SUFFIX}" --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" $(GO_BUILDER_IMAGE_ARG) $(GOPROXY_ARG) --platform=linux/${GOARCH} --provenance=false --output=type=image,oci-mediatypes=true $(if $(METADATA_FILE),--metadata-file "$(METADATA_FILE)") --push
 
 # For Gitlab use
 .PHONY: docker-build-push-check-ci
 docker-build-push-check-ci:
-	docker buildx build . -t ${IMG_CHECK} -f check-operator.Dockerfile --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" --platform=linux/${GOARCH} --push
+	docker buildx build . -t ${IMG_CHECK} -f check-operator.Dockerfile --build-arg LDFLAGS="${LDFLAGS}" --build-arg GOARCH="${GOARCH}" $(GO_BUILDER_IMAGE_ARG) $(GOPROXY_ARG) --platform=linux/${GOARCH} --push
 
 # Push the docker images
 .PHONY: docker-push
@@ -399,7 +401,7 @@ licenses: bin/$(PLATFORM)/go-licenses
 		IFS=/ read -r goos goarch cgo <<< "$$target"; \
 		printf 'Generating licenses for %s/%s (CGO_ENABLED=%s)\n' "$$goos" "$$goarch" "$$cgo"; \
 		if ! GOOS="$$goos" GOARCH="$$goarch" CGO_ENABLED="$$cgo" \
-			./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/helpers ./cmd/yaml-mapper \
+			./bin/$(PLATFORM)/go-licenses report ./cmd ./cmd/kubectl-datadog ./cmd/check-operator ./cmd/yaml-mapper \
 			--template ./hack/licenses.tpl > "$$reports/$$goos-$$goarch-$$cgo.csv" 2> "$$reports/errors"; then \
 			cat "$$reports/errors" >&2; \
 			exit 1; \

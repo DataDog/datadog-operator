@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	testutils_test "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/pkg/config"
@@ -307,6 +308,55 @@ func Test_GetPayload(t *testing.T) {
 	} else {
 		t.Errorf("GetPayload() resource_count is not a map, got: %T", metadata["resource_count"])
 	}
+}
+
+func Test_UpdateResourceCounts_DDGRByType(t *testing.T) {
+	scheme := testutils_test.TestScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	firstMonitor := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "private-monitor", Namespace: "private-namespace", UID: "private-resource-uid"},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: v1alpha1.Monitor, JsonSpec: `{"message":"private-config"}`},
+	}
+	secondMonitor := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "another-monitor", Namespace: firstMonitor.Namespace},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: v1alpha1.Monitor},
+	}
+	notebook := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "private-notebook", Namespace: firstMonitor.Namespace},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: v1alpha1.Notebook},
+	}
+	unknown := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "unknown-resource", Namespace: firstMonitor.Namespace},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: "private-unexpected-type"},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(firstMonitor, secondMonitor, notebook, unknown).Build()
+	omf := NewOperatorMetadataForwarder(zap.New(), client, "v1.28.0", "v1.19.0", config.NewCredentialManager(client))
+	omf.OperatorMetadata.DatadogGenericResourceEnabled = true
+	omf.OperatorMetadata.ResourceCounts = map[string]int{"datadogagent": 3}
+
+	omf.updateResourceCounts()
+	payload := omf.GetPayload("cluster-uid")
+	var metadata OperatorMetadataPayload
+	if err := json.Unmarshal(payload, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	assert.Equal(t, map[string]int{
+		"datadogagent":           3,
+		"datadoggenericresource": 4,
+		"ddgr_monitor":           2,
+		"ddgr_notebook":          1,
+		"ddgr_unknown":           1,
+	}, metadata.Metadata.ResourceCounts)
+	assert.NotContains(t, string(payload), "private-")
+
+	if err := client.Delete(t.Context(), notebook); err != nil {
+		t.Fatal(err)
+	}
+	omf.updateResourceCounts()
+	assert.Equal(t, 3, omf.OperatorMetadata.ResourceCounts["datadoggenericresource"])
+	assert.NotContains(t, omf.OperatorMetadata.ResourceCounts, "ddgr_notebook")
 }
 
 // Test that GetPayload is safe for concurrent access (no data races)

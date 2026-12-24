@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -157,23 +159,126 @@ func AgentSupportsADPDogstatsdDelegation(ddaSpec *v2alpha1.DatadogAgentSpec) boo
 	return utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName), ADPDogstatsdDelegationMinVersion, nil)
 }
 
-// IsDataPlaneEnabled returns true if the Data Plane is enabled.
-// CRD configuration takes precedence over the legacy annotation, which takes precedence over defaultEnabled.
+// IsDataPlaneEnabled returns true if the Data Plane is enabled. See ResolveDataPlane.
 func IsDataPlaneEnabled(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) bool {
-	// CRD takes precedence.
-	if ddaSpec.Features != nil && ddaSpec.Features.DataPlane != nil && ddaSpec.Features.DataPlane.Enabled != nil {
-		return *ddaSpec.Features.DataPlane.Enabled
-	}
+	enabled, _ := ResolveDataPlane(dda, ddaSpec, defaultEnabled)
+	return enabled
+}
 
-	// Fall back to the legacy annotation before applying the Operator default.
+// ResolveDataPlane decides whether the Data Plane is enabled, and returns the reason for logs and tests.
+//
+// The decision has three steps:
+//  1. An explicit setting wins: the CRD (`spec.features.dataPlane.enabled`) takes precedence over the legacy
+//     annotation.
+//  2. Otherwise the Data Plane is only allowed through the Operator-level default, for Agent versions that support it.
+//  3. When allowed, it is enabled if a feature requires it (see dataPlaneRequired) or if it has at least one active
+//     pipeline (see dataPlaneHasActivePipeline). Without one, the Data Plane would exit on startup and restart
+//     repeatedly.
+func ResolveDataPlane(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, defaultEnabled bool) (bool, string) {
+	// Step 1: explicit settings.
+	if ddaSpec.Features != nil && ddaSpec.Features.DataPlane != nil && ddaSpec.Features.DataPlane.Enabled != nil {
+		if *ddaSpec.Features.DataPlane.Enabled {
+			return true, "enabled by spec.features.dataPlane.enabled"
+		}
+		return false, "disabled by spec.features.dataPlane.enabled"
+	}
 	if HasFeatureDisableAnnotation(dda, EnableADPAnnotation) {
-		return false
+		return false, "disabled by the " + EnableADPAnnotation + " annotation"
 	}
 	if HasFeatureEnableAnnotation(dda, EnableADPAnnotation) {
-		return true
+		return true, "enabled by the " + EnableADPAnnotation + " annotation"
 	}
 
-	return defaultEnabled && AgentSupportsDefaultDataPlane(ddaSpec)
+	// Step 2: the Operator-level default must apply.
+	if !defaultEnabled {
+		return false, "the Operator-level default is disabled"
+	}
+	if !AgentSupportsDefaultDataPlane(ddaSpec) {
+		return false, "the Operator-level default requires Agent " + DefaultDataPlaneMinAgentVersion + " or later"
+	}
+
+	// Step 3: something must need the Data Plane.
+	if reason, required := dataPlaneRequired(dda); required {
+		return true, reason
+	}
+	if !dataPlaneHasActivePipeline(dda, ddaSpec) {
+		return false, "no active pipeline"
+	}
+	return true, "Operator-level default with an active pipeline"
+}
+
+// dataPlaneRequired reports whether a feature depends on the Data Plane, and which one.
+func dataPlaneRequired(dda metav1.Object) (string, bool) {
+	if HasFeatureEnableAnnotation(dda, EnableCheckRunnerAnnotation) {
+		return "required by the check runner (" + EnableCheckRunnerAnnotation + ")", true
+	}
+	return "", false
+}
+
+// dataPlaneHasActivePipeline reports whether the Data Plane would have at least one pipeline to run. The DogStatsD
+// pipeline is active unless `spec.features.dataPlane.dogstatsd.enabled` is false or the spec disables DogStatsD in
+// the Core Agent, which then turns off the Data Plane's DogStatsD pipeline too.
+//
+// When the Operator starts enabling another Data Plane pipeline (OTLP, logs, traces, ...), add it here; otherwise the
+// default leaves the Data Plane off whenever DogStatsD is off.
+func dataPlaneHasActivePipeline(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	if IsDataPlaneDogstatsdEnabled(ddaSpec) && !CoreAgentDogstatsdDisabled(ddaSpec) {
+		return true
+	}
+	// The check runner's checks pipeline also counts; it is reported as required by dataPlaneRequired first.
+	return HasFeatureEnableAnnotation(dda, EnableCheckRunnerAnnotation)
+}
+
+// CoreAgentDogstatsdDisabled returns true if the spec disables DogStatsD in the Core Agent (`use_dogstatsd: false`).
+//
+// The Core Agent then forces `data_plane.dogstatsd.enabled` to false, which leaves the Data Plane with no pipeline:
+// it exits and crash-loops, so the Operator-level default must not enable it. Environment variables take precedence
+// over `datadog.yaml`, and later env sources override earlier ones in the order the Operator applies them:
+// `spec.global.env`, then `spec.override.nodeAgent.env`, then `spec.override.nodeAgent.containers.agent.env`.
+// Values that can't be read from the spec (`valueFrom`, `envFrom`, a `datadog.yaml` ConfigMap) are not considered.
+func CoreAgentDogstatsdDisabled(ddaSpec *v2alpha1.DatadogAgentSpec) bool {
+	value, set := "", false
+	applyEnv := func(envs []corev1.EnvVar) {
+		for _, env := range envs {
+			if env.Name != common.DDDogstatsdEnabled {
+				continue
+			}
+			set = true
+			value = ""
+			if env.ValueFrom == nil {
+				value = env.Value
+			}
+		}
+	}
+
+	if ddaSpec.Global != nil {
+		applyEnv(ddaSpec.Global.Env)
+	}
+	nodeAgent := ddaSpec.Override[v2alpha1.NodeAgentComponentName]
+	if nodeAgent != nil {
+		applyEnv(nodeAgent.Env)
+		if container := nodeAgent.Containers[apicommon.CoreAgentContainerName]; container != nil {
+			applyEnv(container.Env)
+		}
+	}
+
+	if !set && nodeAgent != nil {
+		if customConfig, ok := nodeAgent.CustomConfigurations[v2alpha1.AgentGeneralConfigFile]; ok && customConfig.ConfigData != nil {
+			config := map[string]any{}
+			if err := yaml.Unmarshal([]byte(*customConfig.ConfigData), &config); err == nil {
+				if useDogstatsd, found := config["use_dogstatsd"]; found {
+					set = true
+					value = fmt.Sprint(useDogstatsd)
+				}
+			}
+		}
+	}
+
+	if !set {
+		return false
+	}
+	enabled, err := strconv.ParseBool(strings.TrimSpace(value))
+	return err == nil && !enabled
 }
 
 // AgentSupportsDefaultDataPlane checks the Agent image selected by the spec.

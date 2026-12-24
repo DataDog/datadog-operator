@@ -467,6 +467,15 @@ rules:
   - list
   - watch
 - apiGroups:
+  - resource.k8s.io
+  resources:
+  - deviceclasses
+  - resourceclaims
+  - resourceslices
+  verbs:
+  - list
+  - watch
+- apiGroups:
   - serving.kserve.io
   resources:
   - clusterservingruntimes
@@ -837,6 +846,12 @@ rules:
   verbs:
   - get
   - update
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - patch
 - apiGroups:
   - coordination.k8s.io
   resources:
@@ -1407,7 +1422,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: b401c721dbf4c26083effef0087503bf
+    agent.datadoghq.com/agentspechash: 10ab93ee9b5833938a6423a09d26a30e
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1433,7 +1448,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: b1b099534c640569
+        agent.datadoghq.com/configmapshash: 617e4bd00c579e23
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
         container.apparmor.security.beta.kubernetes.io/system-probe: unconfined
       labels:
@@ -1992,7 +2007,7 @@ spec:
       hostPID: true
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c
@@ -2140,7 +2155,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 2505eefcf84f1897ee648d2761b494dc
+    agent.datadoghq.com/agentspechash: 19e729541f578ba63649983f982a0376
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -2168,7 +2183,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: f2dfd6e2aee465c6
+        agent.datadoghq.com/configmapshash: 55b81f1d12318afc
         checksum/cluster_checks-custom-config: f7dc31a1080204b2a0f72ea0cc314033
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       labels:
@@ -2381,6 +2396,8 @@ spec:
         - mountPath: /etc/datadog-agent/conf.d/orchestrator.d
           name: orchestrator-explorer-config
           readOnly: true
+      nodeSelector:
+        kubernetes.io/os: linux
       serviceAccountName: datadog-agent-cluster-agent
       volumes:
       - configMap:

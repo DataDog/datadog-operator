@@ -107,11 +107,11 @@ func (f *autoscalingFeature) ManageDependencies(managers feature.ResourceManager
 	}
 
 	return managers.RBACManager().AddClusterPolicyRulesByComponent(
+		v2alpha1.ClusterAgentComponentName,
 		f.owner.GetNamespace(),
 		componentdca.GetClusterAgentRbacResourcesName(f.owner)+"-autoscaling",
 		f.serviceAccountName,
 		getDCAClusterPolicyRules(f),
-		string(v2alpha1.ClusterAgentComponentName),
 	)
 }
 

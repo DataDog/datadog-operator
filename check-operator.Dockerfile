@@ -1,5 +1,8 @@
-# Build the manager binary
-FROM golang:1.26.11 AS builder
+ARG GO_BUILDER_IMAGE=golang:1.26.12
+
+# Build the operator check binary
+FROM ${GO_BUILDER_IMAGE} AS builder
+ARG GOPROXY
 
 WORKDIR /workspace
 # Copy the Go Modules manifests

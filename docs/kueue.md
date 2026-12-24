@@ -23,3 +23,7 @@ The Cluster Agent needs version 7.82.0 or newer. The Kueue check also requires c
 Set `clusterAgentEvents` to `true` in `kueue-config` to send the Kueue Workload events from the Cluster Agent leader (the `job_scheduler_events` check) instead of from the node Agent check. The operator then sets `DD_CLUSTER_AGENT_KUEUE_EVENTS_ENABLED=true` on the Cluster Agent and `collect_workload_events: false` in the generated Kueue check configuration, and does not grant the node Agent access to Workloads. It overrides `collectWorkloadEvents`. The Cluster Agent already runs with leader election and has the permissions it needs.
 
 This requires Cluster Agent 7.87.0 or newer. With an older or unparsable Cluster Agent version, `clusterAgentEvents` is ignored and the node Agent check keeps sending the events, so none are lost or duplicated. If you provide the check configuration with `conf`, set `collect_workload_events: false` in it yourself.
+
+## GPU topology
+
+Set the `experimental.agent.datadoghq.com/gpu-topology-enabled` annotation to `"true"` to send the `gpu.scheduling.topology.*` metrics of the Kueue Topology-Aware Scheduling flavors from the Cluster Agent. See [GPU topology](gpu_topology.md).

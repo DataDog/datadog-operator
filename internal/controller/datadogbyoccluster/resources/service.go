@@ -8,10 +8,12 @@ package resources
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
 
-func newService(metadata metav1.ObjectMeta, selector map[string]string, ports []corev1.ServicePort) *corev1.Service {
-	return &corev1.Service{
+func newService(metadata metav1.ObjectMeta, selector map[string]string, ports []corev1.ServicePort, spec *datadoghqv1alpha1.DatadogBYOCClusterServiceSpec) *corev1.Service {
+	service := &corev1.Service{
 		ObjectMeta: metadata,
 		Spec: corev1.ServiceSpec{
 			Type:     corev1.ServiceTypeClusterIP,
@@ -19,4 +21,11 @@ func newService(metadata metav1.ObjectMeta, selector map[string]string, ports []
 			Ports:    ports,
 		},
 	}
+	if spec != nil {
+		if spec.Type != "" {
+			service.Spec.Type = spec.Type
+		}
+		service.Spec.TrafficDistribution = spec.TrafficDistribution
+	}
+	return service
 }

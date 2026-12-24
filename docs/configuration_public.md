@@ -298,6 +298,9 @@ spec:
 `features.externalMetricsServer`
 : ExternalMetricsServer configuration. See [link](https://github.com/DataDog/datadog-operator/blob/main/docs/configuration.v2alpha1.md) for more information.
 
+`features.gpu.driverEvents.enabled`
+: Enables the collection of GPU driver events from the kernel log. System Probe reads them from the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on GKE Autopilot. Default: false
+
 `features.gpu.enabled`
 : Enables GPU monitoring core check. Default: false
 
@@ -500,10 +503,10 @@ spec:
 : Enable this option to activate SBOM collection. Default: false
 
 `features.sbom.containerImage.overlayFSDirectScan`
-: Enable this option to enable experimental overlayFS direct scan. Default: false
+: Enable this option to scan container images in place from the container runtime storage, without the `SYS_ADMIN` capability that `uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by default, so for those versions, this option only removes `SYS_ADMIN`. For Agent 7.87 and later, SBOMs of containerd images scanned without `SYS_ADMIN` can include packages from directories that a later image layer replaced. Default: false
 
 `features.sbom.containerImage.uncompressedLayersSupport`
-: Enable this option to enable support for uncompressed layers. Default: false
+: Enable this option to mount the container runtime storage in the Agent container and grant it the `SYS_ADMIN` capability. Agent versions earlier than 7.87 need both to scan containerd images when the runtime discards their compressed layers. For Agent 7.87 and later, the Operator mounts the storage by default for in-place scans. Agent 7.87 and later use `SYS_ADMIN` to find directories that a later image layer replaced in containerd images. Default: false
 
 `features.sbom.enabled`
 : Enable this option to activate SBOM collection. Default: false
@@ -820,7 +823,7 @@ Use an integer value for `limits.cpu` so the runtime can read it directly. If yo
 <br /> Specify additional environment variables in the container. See also: https://docs.datadoghq.com/agent/kubernetes/?tab=helm#environment-variables
 
 `[component].containers.[container].healthPort`
-: HealthPort of the container for the internal liveness probe. Must be the same as the Liveness/Readiness probes.
+: HealthPort of the container for the internal liveness probe. The liveness, readiness and startup probes that use the default health port, or that set no handler, are moved to this port. A probe that sets its own handler keeps its port.
 
 `[component].containers.[container].livenessProbe`
 : Configure the Liveness Probe of the container See [link](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) for more information.
