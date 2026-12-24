@@ -66,7 +66,7 @@ func Test_sbomFeature_NodeAgentProviderCapabilities(t *testing.T) {
 	})
 
 	t.Run("autopilot removes the container runtime storage volumes", func(t *testing.T) {
-		f := &sbomFeature{enabled: true, containerImageEnabled: true, containerImageMountStorage: true}
+		f := &sbomFeature{enabled: true, containerImageEnabled: true, containerImageMountStorage: map[apicommon.AgentContainerName]bool{apicommon.CoreAgentContainerName: true}}
 		tmpl := newPodTemplate()
 		mgr := feature.NewPodTemplateManagers(tmpl)
 		require.NoError(t, f.ManageNodeAgent(mgr))
