@@ -14,6 +14,7 @@ import (
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
 	"github.com/DataDog/datadog-agent/pkg/remoteconfig/state"
 	"google.golang.org/protobuf/proto"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -32,6 +33,14 @@ type stateDoesntMatchError struct {
 }
 
 func (e *stateDoesntMatchError) Error() string { return e.msg }
+
+// isRetryable returns true for errors that are worth retrying (i.e. not permanent).
+func isRetryable(err error) bool {
+	return !apierrors.IsNotFound(err) &&
+		!apierrors.IsForbidden(err) &&
+		!apierrors.IsInvalid(err) &&
+		!apierrors.IsMethodNotSupported(err)
+}
 
 const (
 	methodStartDatadogAgentExperiment   = "operator/start_datadogagent_experiment"

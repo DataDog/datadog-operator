@@ -773,16 +773,33 @@ func validateFleetDatadogAgentCredentials(dda *v2alpha1.DatadogAgent) error {
 }
 
 func validateFleetDatadogAgentManagedAgentInstallationReady(dda *v2alpha1.DatadogAgent) error {
-	return validateFleetDatadogAgentExperimentOperationState(dda, pendingIntentStart)
+	if err := validateFleetDatadogAgentManaged(dda); err != nil {
+		return err
+	}
+	if dda.Labels[fleetManagedAgentInstallationStateLabel] != fleetManagedAgentInstallationStateReady {
+		return errFleetDatadogAgentInstallGateIncomplete(dda)
+	}
+	return nil
 }
 
-func validateFleetDatadogAgentExperimentOperationState(dda *v2alpha1.DatadogAgent, intent pendingIntent) error {
+func validateFleetDatadogAgentManaged(dda *v2alpha1.DatadogAgent) error {
 	owned, err := classifyFleetDatadogAgentOwnership(dda)
 	if err != nil {
 		return err
 	}
 	if !owned {
 		return &stateDoesntMatchError{msg: fmt.Sprintf("DatadogAgent %s/%s is not managed by Fleet Automation", dda.Namespace, dda.Name)}
+	}
+	return nil
+}
+
+func errFleetDatadogAgentInstallGateIncomplete(dda *v2alpha1.DatadogAgent) error {
+	return &stateDoesntMatchError{msg: fmt.Sprintf("Fleet-managed DatadogAgent %s/%s has not completed its install gate", dda.Namespace, dda.Name)}
+}
+
+func validateFleetDatadogAgentExperimentOperationState(dda *v2alpha1.DatadogAgent, intent pendingIntent) error {
+	if err := validateFleetDatadogAgentManaged(dda); err != nil {
+		return err
 	}
 	state := dda.Labels[fleetManagedAgentInstallationStateLabel]
 	if state == fleetManagedAgentInstallationStateReady {
@@ -804,7 +821,7 @@ func validateFleetDatadogAgentExperimentOperationState(dda *v2alpha1.DatadogAgen
 			return nil
 		}
 	}
-	return &stateDoesntMatchError{msg: fmt.Sprintf("Fleet-managed DatadogAgent %s/%s has not completed its install gate", dda.Namespace, dda.Name)}
+	return errFleetDatadogAgentInstallGateIncomplete(dda)
 }
 
 func classifyFleetDatadogAgentOwnership(dda *v2alpha1.DatadogAgent) (bool, error) {

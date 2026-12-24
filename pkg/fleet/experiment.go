@@ -89,14 +89,6 @@ var experimentBackoff = wait.Backoff{
 	Steps:    math.MaxInt32,
 }
 
-// isRetryable returns true for errors that are worth retrying (i.e. not permanent).
-func isRetryable(err error) bool {
-	return !apierrors.IsNotFound(err) &&
-		!apierrors.IsForbidden(err) &&
-		!apierrors.IsInvalid(err) &&
-		!apierrors.IsMethodNotSupported(err)
-}
-
 // retryWithBackoff retries fn on transient errors with exponential backoff.
 // The total retry window is bounded by a 3-minute context timeout.
 // Permanent errors (not-found, forbidden, invalid, method-not-supported) are not retried.
