@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -677,4 +679,104 @@ func TestFIPSConfigData_PersistedInStep1WithoutFlapping(t *testing.T) {
 	require.NoError(t, r.client.Get(ctx, types.NamespacedName{Namespace: ns, Name: cmName}, cm2))
 	assert.Equal(t, cm1.ResourceVersion, cm2.ResourceVersion)
 	assert.Equal(t, map[string]string{global.FIPSProxyCustomConfigFileName: customCfg}, cm2.Data)
+}
+
+func TestReconcileInstance_DisabledClusterAgentRBACIsNotRecreated(t *testing.T) {
+	ctx := context.Background()
+	ns := "datadog"
+	name := "dda"
+
+	isRBAC := func(obj client.Object) bool {
+		switch obj.(type) {
+		case *corev1.ServiceAccount, *rbacv1.Role, *rbacv1.RoleBinding, *rbacv1.ClusterRole, *rbacv1.ClusterRoleBinding:
+			return true
+		}
+		return false
+	}
+
+	tests := []struct {
+		name     string
+		override *v2alpha1.DatadogAgentComponentOverride
+	}{
+		{
+			name:     "disabled",
+			override: &v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)},
+		},
+		{
+			name:     "disabled with createRbac false",
+			override: &v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true), CreateRbac: ptr.To(false)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ddai := &datadoghqv1alpha1.DatadogAgentInternal{
+				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: "ddai-uid"},
+				Spec: v2alpha1.DatadogAgentSpec{
+					Global: &v2alpha1.GlobalConfig{
+						Credentials: &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+					},
+				},
+			}
+
+			var writes []string
+			record := func(verb string, obj client.Object) {
+				if isRBAC(obj) {
+					writes = append(writes, fmt.Sprintf("%s %T %s", verb, obj, obj.GetName()))
+				}
+			}
+			r := newRolloutTestReconciler(false)
+			r.scheme = agenttestutils.TestScheme()
+			r.platformInfo = kubernetes.NewPlatformInfoFromVersionMaps(&version.Info{GitVersion: "1.32.0"}, nil, nil)
+			r.client = fake.NewClientBuilder().WithScheme(r.scheme).WithStatusSubresource(ddai).WithObjects(ddai).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+						record("create", obj)
+						return c.Create(ctx, obj, opts...)
+					},
+					Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+						record("delete", obj)
+						return c.Delete(ctx, obj, opts...)
+					},
+				}).Build()
+			r.componentRegistry = NewComponentRegistry(r)
+			r.componentRegistry.Register(NewClusterAgentComponent(r))
+			r.componentRegistry.Register(NewClusterChecksRunnerComponent(r))
+			r.componentRegistry.Register(NewOtelAgentGatewayComponent(r))
+
+			reconcile := func() []string {
+				writes = nil
+				instance := ddai.DeepCopy()
+				defaults.DefaultDatadogAgentSpec(&instance.Spec)
+				_, err := r.reconcileInstance(ctx, instance)
+				require.NoError(t, err)
+				return writes
+			}
+
+			dcaRBACName := componentdca.GetClusterAgentRbacResourcesName(ddai)
+			dcaServiceAccount := types.NamespacedName{Namespace: ns, Name: constants.GetClusterAgentServiceAccount(name, &ddai.Spec)}
+
+			// The Cluster Agent is enabled: its RBAC is created once and then left alone.
+			reconcile()
+			require.NoError(t, r.client.Get(ctx, types.NamespacedName{Name: dcaRBACName}, &rbacv1.ClusterRole{}))
+			require.NoError(t, r.client.Get(ctx, dcaServiceAccount, &corev1.ServiceAccount{}))
+			assert.Empty(t, reconcile())
+
+			// Disabling it removes its RBAC.
+			ddai.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName: tt.override,
+			}
+			reconcile()
+			assert.True(t, apierrors.IsNotFound(r.client.Get(ctx, types.NamespacedName{Name: dcaRBACName}, &rbacv1.ClusterRole{})))
+			assert.True(t, apierrors.IsNotFound(r.client.Get(ctx, types.NamespacedName{Name: dcaRBACName}, &rbacv1.ClusterRoleBinding{})))
+			assert.True(t, apierrors.IsNotFound(r.client.Get(ctx, dcaServiceAccount, &corev1.ServiceAccount{})))
+
+			// The next reconciles neither recreate nor delete it again.
+			assert.Empty(t, reconcile())
+			assert.Empty(t, reconcile())
+
+			// The node Agent keeps its own RBAC.
+			require.NoError(t, r.client.Get(ctx, types.NamespacedName{Name: componentagent.GetAgentRoleName(ddai)}, &rbacv1.ClusterRole{}))
+		})
+	}
 }
