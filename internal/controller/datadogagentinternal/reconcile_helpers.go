@@ -23,9 +23,10 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	"github.com/DataDog/datadog-operator/pkg/trace"
 )
 
 // STEP 2 of the reconcile loop: reconcile 3 components
@@ -59,7 +60,12 @@ func (r *Reconciler) manageGlobalDependencies(ctx context.Context, ddai *v1alpha
 	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.NodeAgentComponentName, requiredComponents.Agent, true); len(err) > 0 {
 		errs = append(errs, err...)
 	}
-	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.ClusterChecksRunnerComponentName, requiredComponents.ClusterChecksRunner, true); len(err) > 0 {
+	// Runner group pods use the CCR ServiceAccount, even without the default CCR Deployment.
+	ccrRequiredComponents := requiredComponents.ClusterChecksRunner
+	if !ccrRequiredComponents.IsEnabled() && requiredComponents.ClusterAgent.IsEnabled() && componentccr.RunnersRequired(ddai, &ddai.Spec) {
+		ccrRequiredComponents = feature.RequiredComponent{IsRequired: new(true)}
+	}
+	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.ClusterChecksRunnerComponentName, ccrRequiredComponents, true); len(err) > 0 {
 		errs = append(errs, err...)
 	}
 	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.OtelAgentGatewayComponentName, requiredComponents.OtelAgentGateway, true); len(err) > 0 {
@@ -100,7 +106,9 @@ func (r *Reconciler) overrideDependencies(ctx context.Context, resourceManagers 
 // *************************************
 
 // cleanupExtraneousResources groups the cleanup calls for old components.
-func (r *Reconciler) cleanupExtraneousResources(ctx context.Context, instance *v1alpha1.DatadogAgentInternal, newStatus *v1alpha1.DatadogAgentInternalStatus, resourceManagers feature.ResourceManagers) error {
+func (r *Reconciler) cleanupExtraneousResources(ctx context.Context, instance *v1alpha1.DatadogAgentInternal, newStatus *v1alpha1.DatadogAgentInternalStatus, resourceManagers feature.ResourceManagers) (err error) {
+	span, ctx := trace.StartSpan(ctx)
+	defer trace.FinishSpan(span, &err)
 	logger := ctrl.LoggerFrom(ctx)
 	var errs []error
 	// Cleanup old DaemonSets, DCA and CCR deployments.
@@ -140,7 +148,9 @@ func (r *Reconciler) cleanupExtraneousResources(ctx context.Context, instance *v
 // applyAndCleanupDependencies applies pending changes and cleans up unused dependencies.
 // It excludes DDA-managed resources from cleanup to avoid competition between the DDA
 // and DDAI controllers.
-func (r *Reconciler) applyAndCleanupDependencies(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, depsStore *store.Store) error {
+func (r *Reconciler) applyAndCleanupDependencies(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, depsStore *store.Store) (err error) {
+	span, ctx := trace.StartSpan(ctx)
+	defer trace.FinishSpan(span, &err)
 	logger := ctrl.LoggerFrom(ctx)
 	logger.V(1).Info("Applying pending dependencies and cleaning up unused dependencies")
 	var errs []error
@@ -190,7 +200,7 @@ func (r *Reconciler) deleteDeploymentWithEvent(ctx context.Context, ddai *v1alph
 		return reconcile.Result{}, err
 	}
 	// Record event only if deletion was successful
-	event := buildEventInfo(existingDeployment.Name, existingDeployment.Namespace, kubernetes.DeploymentKind, datadog.DeletionEvent)
+	event := buildEventInfo(existingDeployment.Name, existingDeployment.Namespace, kubernetes.DeploymentKind, utils.DeletionEvent)
 	r.recordEvent(ddai, event)
 
 	return reconcile.Result{}, nil
@@ -231,6 +241,9 @@ func (r *Reconciler) cleanupOldCCRDeployments(ctx context.Context, ddai *v1alpha
 		return err
 	}
 	for _, deployment := range deploymentList.Items {
+		if _, isGroupDeployment := deployment.Labels[componentccr.ClusterChecksRunnerGroupLabelKey]; isGroupDeployment {
+			continue
+		}
 		if deploymentName != deployment.Name {
 			if _, err := r.deleteDeploymentWithEvent(ctx, ddai, &deployment); err != nil {
 				return err

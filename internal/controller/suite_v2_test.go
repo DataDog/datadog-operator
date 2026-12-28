@@ -110,6 +110,7 @@ var _ = BeforeSuite(func(ctx context.Context) {
 		DatadogAgentEnabled:        true,
 		DatadogMonitorEnabled:      true,
 		DatadogAgentProfileEnabled: true,
+		DatadogBYOCClusterEnabled:  true,
 		V2APIEnabled:               true,
 		UntaintControllerEnabled:   true,
 	}

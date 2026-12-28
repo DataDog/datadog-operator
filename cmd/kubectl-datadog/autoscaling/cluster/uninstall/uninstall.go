@@ -27,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/tools/pager"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -46,6 +47,7 @@ import (
 
 const (
 	maxWaitDuration = 15 * time.Minute
+	pollInterval    = 10 * time.Second
 )
 
 var (
@@ -136,15 +138,14 @@ func (o *options) run(cmd *cobra.Command) error {
 	}
 
 	if err = clients.ValidateAWSAccountConsistency(ctx, cli, clusterName, o.ConfigFlags); err != nil {
-		var lookupUnavailable *clients.ClusterLookupUnavailableError
-		if !errors.As(err, &lookupUnavailable) {
+		if _, ok := errors.AsType[*clients.ClusterLookupUnavailableError](err); !ok {
 			return err
 		}
 		// The cluster may already be deleted; warn but proceed with cleanup.
 		log.Printf("Warning: AWS account consistency check skipped: %v", err)
 	}
 
-	nodePoolNames, nodes := displayResourceSummary(ctx, cmd, cli, clusterName)
+	nodePoolNames, nodeClassNames, nodes := displayResourceSummary(ctx, cmd, cli, clusterName)
 	if len(nodes) > 0 && !yes {
 		if promptConfirmation(cmd) != nil {
 			return nil // User cancelled
@@ -164,9 +165,14 @@ func (o *options) run(cmd *cobra.Command) error {
 		errs = append(errs, fmt.Errorf("EC2NodeClass deletion: %w", err))
 	}
 
-	if err = waitForKarpenterNodesToTerminate(ctx, cli, clusterName, nodePoolNames); err != nil {
-		log.Printf("Warning: failed to wait for Karpenter nodes to terminate: %v", err)
-		errs = append(errs, fmt.Errorf("node termination wait: %w", err))
+	if err = waitForKarpenterInstancesToTerminate(ctx, cli, clusterName, nodePoolNames); err != nil {
+		log.Printf("Warning: failed to wait for Karpenter instances to terminate: %v", err)
+		errs = append(errs, fmt.Errorf("instance termination wait: %w", err))
+	}
+
+	if err = waitForKarpenterNodesToBeDeleted(ctx, cli, nodeClassNames); err != nil {
+		log.Printf("Warning: failed to wait for Karpenter nodes to be deleted: %v", err)
+		errs = append(errs, fmt.Errorf("node deletion wait: %w", err))
 	}
 
 	if err = o.uninstallHelmChart(ctx, karpenterNamespace); err != nil {
@@ -202,7 +208,7 @@ func (o *options) run(cmd *cobra.Command) error {
 	return nil
 }
 
-func displayResourceSummary(ctx context.Context, cmd *cobra.Command, cli *clients.Clients, clusterName string) (nodePools []string, nodes []string) {
+func displayResourceSummary(ctx context.Context, cmd *cobra.Command, cli *clients.Clients, clusterName string) (nodePools, nodeClasses, nodes []string) {
 	cmd.Println("\nThis will delete:")
 
 	if n, err := listKarpenterNodePools(ctx, cli); err != nil {
@@ -263,7 +269,7 @@ func displayResourceSummary(ctx context.Context, cmd *cobra.Command, cli *client
 		cmd.Println(color.YellowString("⚠ WARNING: %d Karpenter node(s) will be drained and terminated.", len(nodes)))
 	}
 
-	return nodePools, nodes
+	return nodePools, nodeClasses, nodes
 }
 
 func promptConfirmation(cmd *cobra.Command) error {
@@ -413,64 +419,87 @@ func listKarpenterNodes(ctx context.Context, cli *clients.Clients, ec2NodeClassN
 	return names, nil
 }
 
-func waitForKarpenterNodesToTerminate(ctx context.Context, cli *clients.Clients, clusterName string, nodePoolNames []string) error {
+// waitForKarpenterInstancesToTerminate waits until the EC2 instances of the nodes provisioned by the given NodePools
+// are terminated.
+func waitForKarpenterInstancesToTerminate(ctx context.Context, cli *clients.Clients, clusterName string, nodePoolNames []string) error {
 	if len(nodePoolNames) == 0 {
 		log.Println("No managed NodePools to wait for.")
 		return nil
 	}
 
-	log.Println("Waiting for Karpenter-managed nodes to terminate…")
+	log.Println("Waiting for Karpenter-managed instances to terminate…")
 
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-
-	timeout := time.After(maxWaitDuration)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timeout:
-			return fmt.Errorf("timeout waiting for Karpenter nodes to terminate after %v", maxWaitDuration)
-		case <-ticker.C:
-			result, err := cli.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
-				Filters: []ec2types.Filter{
-					{
-						Name:   awssdk.String("tag:kubernetes.io/cluster/" + clusterName),
-						Values: []string{"owned"},
-					},
-					{
-						Name:   awssdk.String("tag:karpenter.sh/nodepool"),
-						Values: nodePoolNames,
-					},
-					{
-						Name: awssdk.String("instance-state-name"),
-						Values: []string{
-							string(ec2types.InstanceStateNamePending),
-							string(ec2types.InstanceStateNameRunning),
-							string(ec2types.InstanceStateNameStopping),
-							string(ec2types.InstanceStateNameStopped),
-							string(ec2types.InstanceStateNameShuttingDown),
-						},
+	if err := wait.PollUntilContextTimeout(ctx, pollInterval, maxWaitDuration, true, func(ctx context.Context) (bool, error) {
+		result, err := cli.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+			Filters: []ec2types.Filter{
+				{
+					Name:   awssdk.String("tag:kubernetes.io/cluster/" + clusterName),
+					Values: []string{"owned"},
+				},
+				{
+					Name:   awssdk.String("tag:karpenter.sh/nodepool"),
+					Values: nodePoolNames,
+				},
+				{
+					Name: awssdk.String("instance-state-name"),
+					Values: []string{
+						string(ec2types.InstanceStateNamePending),
+						string(ec2types.InstanceStateNameRunning),
+						string(ec2types.InstanceStateNameStopping),
+						string(ec2types.InstanceStateNameStopped),
+						string(ec2types.InstanceStateNameShuttingDown),
 					},
 				},
-			})
-			if err != nil {
-				return fmt.Errorf("failed to describe EC2 instances: %w", err)
-			}
-
-			instanceCount := lo.SumBy(result.Reservations, func(r ec2types.Reservation) int {
-				return len(r.Instances)
-			})
-
-			if instanceCount == 0 {
-				log.Println("All Karpenter-managed nodes have been terminated.")
-				return nil
-			}
-
-			log.Printf("Waiting for %d Karpenter-managed instance(s) to terminate…", instanceCount)
+			},
+		})
+		if err != nil {
+			return false, fmt.Errorf("failed to describe EC2 instances: %w", err)
 		}
+
+		instanceCount := lo.SumBy(result.Reservations, func(r ec2types.Reservation) int {
+			return len(r.Instances)
+		})
+		if instanceCount == 0 {
+			log.Println("All Karpenter-managed instances have been terminated.")
+			return true, nil
+		}
+
+		log.Printf("Waiting for %d Karpenter-managed instance(s) to terminate…", instanceCount)
+		return false, nil
+	}); err != nil {
+		return fmt.Errorf("waiting for Karpenter-managed instances to terminate: %w", err)
 	}
+
+	return nil
+}
+
+// waitForKarpenterNodesToBeDeleted waits until the Node objects of the nodes provisioned from the given
+// EC2NodeClasses are deleted.
+func waitForKarpenterNodesToBeDeleted(ctx context.Context, cli *clients.Clients, nodeClassNames []string) error {
+	if len(nodeClassNames) == 0 {
+		log.Println("No managed EC2NodeClasses to wait for.")
+		return nil
+	}
+
+	log.Println("Waiting for Karpenter-managed nodes to be deleted…")
+
+	if err := wait.PollUntilContextTimeout(ctx, pollInterval, maxWaitDuration, true, func(ctx context.Context) (bool, error) {
+		nodes, err := listKarpenterNodes(ctx, cli, nodeClassNames)
+		if err != nil {
+			return false, err
+		}
+		if len(nodes) == 0 {
+			log.Println("All Karpenter-managed nodes have been deleted.")
+			return true, nil
+		}
+
+		log.Printf("Waiting for %d Karpenter-managed node(s) to be deleted…", len(nodes))
+		return false, nil
+	}); err != nil {
+		return fmt.Errorf("waiting for Karpenter-managed nodes to be deleted: %w", err)
+	}
+
+	return nil
 }
 
 func (o *options) uninstallHelmChart(ctx context.Context, karpenterNamespace string) error {
@@ -522,8 +551,7 @@ func deleteKarpenterInstanceProfiles(ctx context.Context, cli *clients.Clients, 
 	})
 	if err != nil {
 		// If the role doesn't exist, there's nothing to clean up
-		var noSuchEntity *iamtypes.NoSuchEntityException
-		if errors.As(err, &noSuchEntity) {
+		if _, ok := errors.AsType[*iamtypes.NoSuchEntityException](err); ok {
 			log.Println("KarpenterNodeRole not found, skipping instance profile cleanup.")
 			return nil
 		}

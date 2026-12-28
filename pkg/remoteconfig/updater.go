@@ -209,6 +209,23 @@ func (d dummyTelemetryReporter) IncConfigSubscriptionsDisconnectedCounter()    {
 func (d dummyTelemetryReporter) SetConfigSubscriptionsActive(value int)        {}
 func (d dummyTelemetryReporter) SetConfigSubscriptionClientsTracked(value int) {}
 
+// APIKeyCredentialsGetter returns Datadog credentials that are only required to
+// contain an API key. *config.CredentialManager implements it.
+type APIKeyCredentialsGetter interface {
+	GetAPIKeyCredentials() (config.Creds, error)
+}
+
+// SetupWithCredentials loads credentials and sets up Remote Configuration.
+// Remote Configuration authenticates with the API key only, so an App key is
+// not required.
+func (r *RemoteConfigUpdater) SetupWithCredentials(credsGetter APIKeyCredentialsGetter) error {
+	creds, err := credsGetter.GetAPIKeyCredentials()
+	if err != nil {
+		return fmt.Errorf("unable to get API key for Remote Configuration: %w", err)
+	}
+	return r.Setup(creds)
+}
+
 func (r *RemoteConfigUpdater) Setup(creds config.Creds) error {
 	apiKey := creds.APIKey
 	if apiKey == "" {
@@ -317,37 +334,23 @@ func (r *RemoteConfigUpdater) newUpdaterClient(configFetcher client.ConfigFetche
 }
 
 func (r *RemoteConfigUpdater) RefreshUpdaterTags(ctx context.Context) error {
-	updaterTags, err := r.getUpdaterTags(ctx, true)
-	if err != nil {
-		return fmt.Errorf("resolve refreshed Remote Configuration updater tags: %w", err)
-	}
+	updaterTags, resolveErr := r.getUpdaterTags(ctx, true)
 
-	r.callbackMu.Lock()
-	defer r.callbackMu.Unlock()
 	r.clientMu.Lock()
 	defer r.clientMu.Unlock()
 	if r.rcClient == nil || r.rcService == nil {
 		return errors.New("Remote Configuration client is not running") //nolint:staticcheck // Remote Configuration is a product name.
 	}
-	if slices.Equal(r.updaterTags, updaterTags) {
-		return nil
+	if !slices.Equal(r.updaterTags, updaterTags) {
+		installerStateCopy := proto.Clone(r.rcClient.GetInstallerState()).(*pbgo.ClientUpdater)
+		installerStateCopy.Tags = append([]string(nil), updaterTags...)
+		r.rcClient.SetInstallerState(installerStateCopy)
+		r.updaterTags = append([]string(nil), updaterTags...)
+		r.logger.Info("Refreshed Remote Configuration updater tags")
 	}
-
-	replacement, err := r.newUpdaterClient(r.rcService, updaterTags)
-	if err != nil {
-		return fmt.Errorf("create Remote Configuration client with refreshed updater tags: %w", err)
+	if resolveErr != nil {
+		return fmt.Errorf("resolve refreshed Remote Configuration updater tags: %w", resolveErr)
 	}
-	replacement.ID = r.rcClient.ID
-	replacement.SetInstallerState(r.rcClient.GetInstallerState())
-	for _, subscription := range r.subscriptions {
-		replacement.Subscribe(subscription.product, r.wrapRemoteConfigCallback(replacement, subscription.callback))
-	}
-
-	r.rcClient.Close()
-	r.rcClient = replacement
-	r.updaterTags = append([]string(nil), updaterTags...)
-	replacement.Start()
-	r.logger.Info("Refreshed Remote Configuration updater tags")
 	return nil
 }
 
@@ -396,6 +399,10 @@ func (r *RemoteConfigUpdater) configureService(apiKey, site, clusterName, direct
 	cfg.SetDefault("site", site)
 	cfg.SetDefault("remote_configuration.config_root", configRoot)
 	cfg.SetDefault("remote_configuration.director_root", directorRoot)
+	// The config must be built before it is read: an unbuilt config returns
+	// empty values, so the Remote Configuration service would get an empty
+	// site and verify every site against the prod TUF roots.
+	cfg.BuildSchema()
 	hostname, _ := os.Hostname()
 
 	if endpoint == "" {

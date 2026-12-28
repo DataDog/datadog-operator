@@ -95,8 +95,8 @@ func NewSecretBackend() *SecretBackend {
 
 // Decrypt tries to decrypt a given string slice using the secret backend command
 func (sb *SecretBackend) Decrypt(encrypted []string) (map[string]string, error) {
-	if !sb.isConfigured() {
-		return nil, NewDecryptorError(errors.New("secret backend command not configured"), false)
+	if !sb.IsConfigured() {
+		return nil, backendError(errors.New("secret backend command not configured"), false, "secret backend command not configured")
 	}
 
 	return sb.fetchSecret(encrypted)
@@ -128,34 +128,44 @@ func (sb *SecretBackend) fetchSecret(encrypted []string) (map[string]string, err
 
 	jsonPayload, err := json.Marshal(sb.buildPayload(handles))
 	if err != nil {
-		return nil, NewDecryptorError(err, false)
+		return nil, backendError(err, false, "invalid secret backend payload")
 	}
 
 	output, err := sb.execCommand(string(jsonPayload))
 	if err != nil {
-		return nil, NewDecryptorError(err, true)
+		return nil, err
 	}
 
 	secrets := map[string]Secret{}
 	err = json.Unmarshal(output, &secrets)
 	if err != nil {
-		return nil, NewDecryptorError(err, true)
+		return nil, backendError(err, true, "secret backend returned invalid JSON")
 	}
 
 	decrypted := map[string]string{}
-	for _, handle := range handles {
+	failed := &HandleResolutionError{}
+	for i, handle := range handles {
 		secretHandle, found := secrets[handle]
-		if !found {
-			return nil, NewDecryptorError(fmt.Errorf("secret handle '%s' was not decrypted by the secret_backend_command", handle), false)
+		var reason, detail string
+		switch {
+		case !found:
+			reason, detail = ReasonNotReturned, fmt.Sprintf("secret handle '%s' was not decrypted by the secret_backend_command", handle)
+		case secretHandle.ErrorMsg != "":
+			reason, detail = ReasonBackendError, fmt.Sprintf("an error occurred while decrypting '%s': %s", handle, secretHandle.ErrorMsg)
+		case secretHandle.Value == "":
+			reason, detail = ReasonEmpty, fmt.Sprintf("decrypted secret for '%s' is empty", handle)
 		}
-		if secretHandle.ErrorMsg != "" {
-			return nil, NewDecryptorError(fmt.Errorf("an error occurred while decrypting '%s': %s", handle, secretHandle.ErrorMsg), false)
+		if reason != "" {
+			failed.Handles = append(failed.Handles, handle)
+			failed.Reasons = append(failed.Reasons, reason)
+			failed.details = append(failed.details, detail)
+			continue
 		}
-		if secretHandle.Value == "" {
-			return nil, NewDecryptorError(fmt.Errorf("decrypted secret for '%s' is empty", handle), false)
-		}
-
-		decrypted[encFormat(handle)] = secretHandle.Value
+		// Key by the original input so callers can look up padded references as-is
+		decrypted[encrypted[i]] = secretHandle.Value
+	}
+	if len(failed.Handles) > 0 {
+		return nil, NewDecryptorError(failed, false)
 	}
 
 	return decrypted, nil
@@ -183,17 +193,24 @@ func (sb *SecretBackend) execCommand(inputPayload string) ([]byte, error) {
 
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("error while running '%s': command timeout", sb.cmd)
+			return nil, backendError(fmt.Errorf("error while running '%s': command timeout", sb.cmd), true, "secret backend timed out")
 		}
-		return nil, fmt.Errorf("error while running '%s': %w", sb.cmd, err)
+		runErr := fmt.Errorf("error while running '%s': %w", sb.cmd, err)
+		if errors.Is(err, errOutputTooLong) {
+			return nil, backendError(runErr, true, "secret backend output exceeded size limit")
+		}
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return nil, backendError(runErr, true, fmt.Sprintf("secret backend exited with code %d", exitErr.ExitCode()))
+		}
+		return nil, backendError(runErr, true, "secret backend command failed")
 	}
 
 	return stdout.buf.Bytes(), nil
 }
 
-// isConfigured returns true if the secret backend command is configured
-func (sb *SecretBackend) isConfigured() bool {
-	return sb.cmd != ""
+// IsConfigured reports whether a secret backend command is configured.
+func (sb *SecretBackend) IsConfigured() bool {
+	return sb != nil && sb.cmd != ""
 }
 
 // GetDefaultCredentialsSecretName returns the default name for credentials secret

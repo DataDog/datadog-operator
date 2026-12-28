@@ -90,12 +90,18 @@ type DatadogFeatures struct {
 	OTLP *OTLPFeatureConfig `json:"otlp,omitempty"`
 	// Remote Configuration configuration.
 	RemoteConfiguration *RemoteConfigurationFeatureConfig `json:"remoteConfiguration,omitempty"`
+	// PrivateActionRunner configuration for the Node Agent and Cluster Agent.
+	// +optional
+	PrivateActionRunner *PrivateActionRunnerFeatureConfig `json:"privateActionRunner,omitempty"`
 	// SBOM collection configuration.
 	SBOM *SBOMFeatureConfig `json:"sbom,omitempty"`
 	// ServiceDiscovery
 	ServiceDiscovery *ServiceDiscoveryFeatureConfig `json:"serviceDiscovery,omitempty"`
 	// GPU monitoring
 	GPU *GPUFeatureConfig `json:"gpu,omitempty"`
+	// HostProfiler configuration.
+	// +optional
+	HostProfiler *HostProfilerFeatureConfig `json:"hostProfiler,omitempty"`
 	// DataPlane configuration for the Agent Data Plane.
 	// Agent Data Plane is a high-performance sidecar that handles data ingestion.
 	// +optional
@@ -128,13 +134,109 @@ type DatadogFeatures struct {
 	KubernetesActions *KubernetesActionsFeatureConfig `json:"kubernetesActions,omitempty"`
 }
 
+// PrivateActionRunnerFeatureConfig contains Private Action Runner configuration.
+// When present, this block replaces the legacy enable and configdata annotations.
+// Advanced settings use override.nodeAgent.customConfigurations["datadog.yaml"] and
+// override.clusterAgent.customConfigurations["datadog-cluster.yaml"].
+// Split mode and host systemd access remain configured through annotations.
+// +k8s:openapi-gen=true
+type PrivateActionRunnerFeatureConfig struct {
+	// Enabled enables Private Action Runner on both the Node Agent and Cluster Agent,
+	// with self-enrollment by default. Per-component Enabled takes precedence.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// ActionsAllowlist contains additional action patterns allowed on both agents.
+	// Per-component ActionsAllowlist replaces this list when set, including an empty list.
+	// Typed allowlists take precedence over private_action_runner.actions_allowlist in customConfigurations.
+	// Built-in actions remain controlled by private_action_runner.default_actions_enabled.
+	// +optional
+	ActionsAllowlist *[]string `json:"actionsAllowlist,omitempty"`
+
+	// KubernetesRemediationsEnabled enables the built-in Kubernetes remediation actions
+	// and their RBAC permissions on the Cluster Agent Private Action Runner.
+	// Also enables Kubernetes Actions unless features.kubernetesActions.enabled is explicitly false.
+	// Default: false
+	// +optional
+	KubernetesRemediationsEnabled *bool `json:"kubernetesRemediationsEnabled,omitempty"`
+
+	// NodeAgent configures Private Action Runner on the Node Agent.
+	// Omitted settings inherit the shared feature settings.
+	// +optional
+	NodeAgent *PrivateActionRunnerComponentConfig `json:"nodeAgent,omitempty"`
+
+	// ClusterAgent configures Private Action Runner on the Cluster Agent.
+	// Omitted settings inherit the shared feature settings.
+	// +optional
+	ClusterAgent *PrivateActionRunnerComponentConfig `json:"clusterAgent,omitempty"`
+}
+
+// PrivateActionRunnerComponentConfig configures Private Action Runner for one component.
+// Advanced settings use the component's customConfigurations without changing their file-mount semantics.
+// +k8s:openapi-gen=true
+type PrivateActionRunnerComponentConfig struct {
+	// Enabled overrides the shared Private Action Runner enablement for this component.
+	// Takes precedence over private_action_runner.enabled in customConfigurations.
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// ActionsAllowlist replaces the shared additional action patterns for this component.
+	// An explicit empty list clears inherited additional action patterns.
+	// Takes precedence over private_action_runner.actions_allowlist in customConfigurations.
+	// +optional
+	ActionsAllowlist *[]string `json:"actionsAllowlist,omitempty"`
+}
+
 // KubernetesActionsFeatureConfig allows configuration of the Kubernetes Actions feature.
 // When enabled, the Cluster Agent is granted RBAC to perform remediation actions
 // (deleting pods, restarting deployments) driven by the Datadog Kubernetes Actions product.
 // +k8s:openapi-gen=true
 type KubernetesActionsFeatureConfig struct {
 	// Enabled enables the Kubernetes Actions feature on the Cluster Agent.
+	// Requires Cluster Agent 7.84.0 or greater.
 	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Communication selects the channels the Cluster Agent uses to receive Kubernetes actions.
+	// At least one channel must be enabled; both can be enabled at the same time.
+	// +optional
+	Communication *KubernetesActionsCommunicationConfig `json:"communication,omitempty"`
+}
+
+// KubernetesActionsCommunicationConfig selects the channels used to deliver Kubernetes actions to the Cluster Agent.
+// +k8s:openapi-gen=true
+type KubernetesActionsCommunicationConfig struct {
+	// RemoteConfiguration configures delivery of Kubernetes actions through Remote Configuration.
+	// +optional
+	RemoteConfiguration *KubernetesActionsRemoteConfigurationConfig `json:"remoteConfiguration,omitempty"`
+
+	// PrivateActionRunner configures delivery of Kubernetes actions through the Cluster Agent Private Action Runner.
+	// +optional
+	PrivateActionRunner *KubernetesActionsPrivateActionRunnerConfig `json:"privateActionRunner,omitempty"`
+}
+
+// KubernetesActionsRemoteConfigurationConfig configures delivery of Kubernetes actions through Remote Configuration.
+// +k8s:openapi-gen=true
+type KubernetesActionsRemoteConfigurationConfig struct {
+	// Enabled enables delivery of Kubernetes actions through Remote Configuration.
+	// Disabling it requires Cluster Agent 7.86.0 or greater (older versions always use Remote Configuration).
+	// Default: true
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// KubernetesActionsPrivateActionRunnerConfig configures delivery of Kubernetes actions through the Cluster Agent
+// Private Action Runner.
+// +k8s:openapi-gen=true
+type KubernetesActionsPrivateActionRunnerConfig struct {
+	// Enabled enables delivery of Kubernetes actions through the Cluster Agent Private Action Runner.
+	// When enabled, the Cluster Agent Private Action Runner is enabled with self-enrollment, unless it is already
+	// configured with spec.features.privateActionRunner or the cluster-agent.datadoghq.com/private-action-runner-* annotations.
+	// When disabled on Cluster Agent 7.86.0 or greater, Kubernetes actions
+	// are not allowed in the Private Action Runner even if it is enabled for other workflows.
+	// Default: true
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
 }
@@ -342,7 +444,7 @@ const (
 	InjectionModeAuto InjectionModeType = "auto"
 	// InjectionModeInitContainer uses init containers for library injection.
 	InjectionModeInitContainer InjectionModeType = "init_container"
-	// InjectionModeCSI uses CSI driver for library injection (experimental, requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+).
+	// InjectionModeCSI uses CSI driver for library injection (requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+).
 	InjectionModeCSI InjectionModeType = "csi"
 	// InjectionModeImageVolume uses image volumes for library injection (experimental, requires Cluster Agent 7.77.0+).
 	InjectionModeImageVolume InjectionModeType = "image_volume"
@@ -388,7 +490,7 @@ type SingleStepInstrumentation struct {
 	Injector *InjectorConfig `json:"injector,omitempty"`
 
 	// InjectionMode is the injection mode to use for libraries injection.
-	// Valid values are: "auto", "init_container", "csi" (experimental, requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+), "image_volume" (experimental, requires Cluster Agent 7.77.0+).
+	// Valid values are: "auto", "init_container", "csi" (requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+), "image_volume" (experimental, requires Cluster Agent 7.77.0+).
 	// Empty by default so the Cluster Agent can apply its own defaults.
 	// +optional
 	InjectionMode InjectionModeType `json:"injectionMode,omitempty"`
@@ -533,7 +635,6 @@ type CSIAPMConfig struct {
 	// PullSecrets are kubernetes.io/dockerconfigjson Secrets used to download APM
 	// libraries from private registries. Propagated to the managed DatadogCSIDriver as
 	// spec.apm.pullSecrets. Restart the CSI DaemonSet after rotating these Secrets.
-	// Not supported on GKE Autopilot.
 	// +optional
 	// +listType=atomic
 	PullSecrets []corev1.LocalObjectReference `json:"pullSecrets,omitempty"`
@@ -727,9 +828,14 @@ type CSPMFeatureConfig struct {
 	// +optional
 	HostBenchmarks *CSPMHostBenchmarksConfig `json:"hostBenchmarks,omitempty"`
 
-	// RunInSystemProbe configures CSPM to send payloads directly from the system-probe, without using the security-agent.
-	// This is an experimental feature. Contact support before using.
-	// Default: false
+	// DatabaseBenchmarks contains configuration for database benchmarks.
+	// +optional
+	DatabaseBenchmarks *CSPMDatabaseBenchmarksConfig `json:"databaseBenchmarks,omitempty"`
+
+	// RunInSystemProbe configures CSPM to run the compliance checks in the system-probe and send
+	// payloads directly, without using the security-agent.
+	// Requires Agent 7.77.0 or above; on older Agents this defaults to false.
+	// Default: true
 	// +optional
 	RunInSystemProbe *bool `json:"runInSystemProbe,omitempty"`
 }
@@ -743,8 +849,18 @@ type CSPMHostBenchmarksConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// CSPMDatabaseBenchmarksConfig contains configuration for database benchmarks.
+// +k8s:openapi-gen=true
+type CSPMDatabaseBenchmarksConfig struct {
+	// Enabled enables database benchmarks. Requires `features.cspm.enabled` to be set to `true`.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
 // CWSFeatureConfig contains CWS (Cloud Workload Security) configuration.
-// CWS runs in the Security Agent.
+// CWS runs in the System Probe, which also sends the events unless
+// DirectSendFromSystemProbe is disabled, in which case the Security Agent sends them.
 type CWSFeatureConfig struct {
 	// Enabled enables Cloud Workload Security.
 	// Default: false
@@ -757,8 +873,8 @@ type CWSFeatureConfig struct {
 	SyscallMonitorEnabled *bool `json:"syscallMonitorEnabled,omitempty"`
 
 	// DirectSendFromSystemProbe configures CWS to send payloads directly from the system-probe, without using the security-agent.
-	// This is an experimental feature. Contact support before using.
-	// Default: false
+	// Requires Agent 7.63.0 or above; on older Agents this defaults to false.
+	// Default: true
 	// +optional
 	DirectSendFromSystemProbe *bool `json:"directSendFromSystemProbe,omitempty"`
 
@@ -849,12 +965,24 @@ type SBOMContainerImageConfig struct {
 	// +listType=set
 	Analyzers []string `json:"analyzers,omitempty"`
 
-	// Enable this option to enable support for uncompressed layers.
+	// Enable this option to mount the container runtime storage in the Agent
+	// container and grant it the `SYS_ADMIN` capability. Agent versions earlier
+	// than 7.87 need both to scan containerd images when the runtime discards
+	// their compressed layers. For Agent 7.87 and later, the Operator mounts the
+	// storage by default for in-place scans. Agent 7.87 and later use
+	// `SYS_ADMIN` to find directories that a later image layer replaced in
+	// containerd images.
 	// Default: false
 	// +optional
 	UncompressedLayersSupport bool `json:"uncompressedLayersSupport,omitempty"`
 
-	// Enable this option to enable experimental overlayFS direct scan.
+	// Enable this option to scan container images in place from the container
+	// runtime storage, without the `SYS_ADMIN` capability that
+	// `uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by
+	// default, so for those versions, this option only removes `SYS_ADMIN`.
+	// For Agent 7.87 and later, SBOMs of containerd images scanned without
+	// `SYS_ADMIN` can include packages from directories that a later image
+	// layer replaced.
 	// Default: false
 	// +optional
 	OverlayFSDirectScan bool `json:"overlayFSDirectScan,omitempty"`
@@ -933,13 +1061,14 @@ type GPUFeatureConfig struct {
 	// probes are disabled; privileged mode is retained for cgroup permission patching.
 	// To re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the
 	// core agent and system-probe containers via spec.override.nodeAgent.containers.
+	// Applies to NVIDIA GPUs only.
 	// Default: false
 	// +optional
 	PrivilegedMode *bool `json:"privilegedMode,omitempty"`
 
 	// PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.
 	// If the value is an empty string, the runtime class is not set.
-	// Default: nvidia
+	// Default: nvidia, or unset when vendor is amd
 	// +optional
 	PodRuntimeClassName *string `json:"requiredRuntimeClassName,omitempty"`
 
@@ -948,7 +1077,40 @@ type GPUFeatureConfig struct {
 	// Default: false
 	// +optional
 	PatchCgroupPermissions *bool `json:"patchCgroupPermissions,omitempty"`
+
+	// Vendor selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings,
+	// sets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.
+	// +optional
+	Vendor *GPUVendor `json:"vendor,omitempty"`
+
+	// DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.
+	// Requires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.
+	// +optional
+	DriverEvents *GPUDriverEventsConfig `json:"driverEvents,omitempty"`
 }
+
+// GPUDriverEventsConfig contains the configuration of the GPU driver events collection.
+// +k8s:openapi-gen=true
+type GPUDriverEventsConfig struct {
+	// Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from
+	// the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on
+	// hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on
+	// GKE Autopilot.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// GPUVendor is the vendor of the GPUs on the nodes.
+// +kubebuilder:validation:Enum=nvidia;amd
+type GPUVendor string
+
+const (
+	// GPUVendorNVIDIA is the NVIDIA GPU vendor.
+	GPUVendorNVIDIA GPUVendor = "nvidia"
+	// GPUVendorAMD is the AMD GPU vendor.
+	GPUVendorAMD GPUVendor = "amd"
+)
 
 // DataPlaneFeatureConfig contains the Data Plane configuration.
 // Data Plane runs as a sidecar container alongside the Core Agent.
@@ -1100,6 +1262,15 @@ type EventCollectionFeatureConfig struct {
 	// +optional
 	// +listType=atomic
 	CollectedEventTypes []EventTypes `json:"collectedEventTypes,omitempty"`
+
+	// CollectionMode sets how the Cluster Agent collects Kubernetes events from the API server.
+	// `poll` re-opens a watch on every check run. `watch` streams events through a single
+	// persistent reflector-backed watch, which avoids dropping events in high-churn clusters.
+	// Requires Cluster Agent 7.81.1+.
+	// Default: unset (the Cluster Agent's default is `poll`)
+	// +optional
+	// +kubebuilder:validation:Enum=poll;watch
+	CollectionMode *string `json:"collectionMode,omitempty"`
 }
 
 // EventTypes defines the kind and reasons of events to collect.
@@ -1212,6 +1383,15 @@ type KubeStateMetricsCoreFeatureConfig struct {
 	// +optional
 	// +listType=atomic
 	CollectCrMetrics []Resource `json:"collectCrMetrics,omitempty"`
+
+	// `ShardingEnabled` splits the `kubernetes_state_core` check into three check instances (pods, nodes, and all other
+	// resources), each dispatched as a separate cluster check. (Requires Cluster Agent 7.83.0+) Trade-off: label joins
+	// cannot cross shards, so pod metrics lose these six node-derived tags: `kube_region`, `kube_zone`,
+	// `container_runtime_version`, `kernel_version`, `kubelet_version`, `os_image`.
+	//
+	// Default behavior is unchanged when this field is unset.
+	// +optional
+	ShardingEnabled *bool `json:"shardingEnabled,omitempty"`
 }
 
 // KSMPodCollectionMode controls where the kubernetes_state_core check collects pod metrics.
@@ -1369,6 +1549,45 @@ type MetricStateSet struct {
 	ValueFrom []string `json:"valueFrom,omitempty" yaml:"valueFrom,omitempty"`
 }
 
+// HostProfilerFeatureConfig contains the Host Profiler configuration.
+// Host Profiler runs as a dedicated container in the node Agent pod and requires host PID.
+type HostProfilerFeatureConfig struct {
+	// Enabled enables the Host Profiler.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Seccomp configures the seccomp profile applied to the Host Profiler container.
+	// +optional
+	Seccomp *HostProfilerSeccompConfig `json:"seccomp,omitempty"`
+
+	// RunAsRoot runs the Host Profiler container as root. When false, the container runs as the
+	// dd-agent user.
+	// Default: true
+	// +optional
+	RunAsRoot *bool `json:"runAsRoot,omitempty"`
+
+	// SELinuxType sets the SELinux type for the Host Profiler container and its seccomp setup init container.
+	// Default: spc_t
+	// +optional
+	SELinuxType *string `json:"seLinuxType,omitempty"`
+}
+
+// HostProfilerSeccompConfig contains the seccomp configuration of the Host Profiler.
+type HostProfilerSeccompConfig struct {
+	// Enabled applies the Host Profiler localhost seccomp profile and adds the init container that installs it on the node.
+	// When disabled, the Host Profiler container runs with an Unconfined seccomp profile.
+	// Default: true
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// LoggingEnabled uses the logging seccomp profile instead of the default one.
+	// Has no effect when the seccomp profile is disabled.
+	// Default: false
+	// +optional
+	LoggingEnabled *bool `json:"loggingEnabled,omitempty"`
+}
+
 // OtelCollectorFeatureConfig contains the configuration for the otel-agent.
 // +k8s:openapi-gen=true
 type OtelCollectorFeatureConfig struct {
@@ -1499,6 +1718,15 @@ type AdmissionControllerFeatureConfig struct {
 	// Registry defines an image registry for the admission controller.
 	// +optional
 	Registry *string `json:"registry,omitempty"`
+
+	// RegistryAllowList restricts which registries can be used for APM library injection.
+	// When non-empty, the admission controller only injects libraries from the listed
+	// registries, for all injection modes. It is also enforced by the DatadogCSIDriver managed
+	// by the operator. An empty list allows all registries.
+	// (Requires Cluster Agent 7.80.0+ and Datadog CSI Driver 1.3.0+)
+	// +optional
+	// +listType=set
+	RegistryAllowList []string `json:"registryAllowList,omitempty"`
 
 	// KubernetesAdmissionEvents holds the Kubernetes Admission Events configuration.
 	// +optional
@@ -2635,7 +2863,8 @@ type DatadogAgentGenericContainer struct {
 	Args []string `json:"args,omitempty"`
 
 	// HealthPort of the container for the internal liveness probe.
-	// Must be the same as the Liveness/Readiness probes.
+	// The liveness, readiness and startup probes that use the default health port, or that set
+	// no handler, are moved to this port. A probe that sets its own handler keeps its port.
 	// +optional
 	HealthPort *int32 `json:"healthPort,omitempty"`
 

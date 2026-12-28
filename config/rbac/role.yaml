@@ -202,6 +202,7 @@ rules:
   - horizontalpodautoscalers
   verbs:
   - list
+  - patch
   - watch
 - apiGroups:
   - autoscaling.k8s.io
@@ -214,8 +215,17 @@ rules:
   - batch
   resources:
   - cronjobs
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - batch
+  resources:
   - jobs
   verbs:
+  - delete
   - get
   - list
   - watch
@@ -320,7 +330,6 @@ rules:
   - datadoghq.com
   resources:
   - datadoginstrumentations
-  - watermarkpodautoscalers
   verbs:
   - get
   - list
@@ -351,6 +360,15 @@ rules:
   - datadogpodautoscalers/status
   verbs:
   - '*'
+- apiGroups:
+  - datadoghq.com
+  resources:
+  - watermarkpodautoscalers
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
 - apiGroups:
   - discovery.k8s.io
   resources:
@@ -437,6 +455,13 @@ rules:
   - list
   - watch
 - apiGroups:
+  - kai.scheduler
+  resources:
+  - topologies
+  verbs:
+  - list
+  - watch
+- apiGroups:
   - karpenter.sh
   resources:
   - '*'
@@ -453,6 +478,18 @@ rules:
   resources:
   - models
   verbs:
+  - list
+  - watch
+- apiGroups:
+  - kueue.x-k8s.io
+  resources:
+  - clusterqueues
+  - localqueues
+  - resourceflavors
+  - topologies
+  - workloads
+  verbs:
+  - get
   - list
   - watch
 - apiGroups:
@@ -600,6 +637,23 @@ rules:
   - list
   - patch
   - update
+  - watch
+- apiGroups:
+  - resource.k8s.io
+  resources:
+  - deviceclasses
+  - devicetaintrules
+  - resourceclaims
+  - resourceslices
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - scheduling.run.ai
+  resources:
+  - podgroups
+  verbs:
+  - list
   - watch
 - apiGroups:
   - security.openshift.io

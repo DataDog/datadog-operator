@@ -1,6 +1,7 @@
 package datadogagent
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -17,7 +18,6 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 func Test_addDDAIStatusToDDAStatus(t *testing.T) {
@@ -27,6 +27,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 	_ = v2alpha1.AddToScheme(sch)
 
 	now := metav1.NewTime(time.Now())
+	waitingSince := metav1.NewTime(now.Add(-time.Hour).Truncate(time.Second))
 
 	tests := []struct {
 		name           string
@@ -128,6 +129,38 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 			},
 		},
 		{
+			name:   "Default DDAI core runner group condition is copied to the DDA with its transition time",
+			status: v2alpha1.DatadogAgentStatus{},
+			existingDDAI: v1alpha1.DatadogAgentInternal{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-ddai",
+					Namespace: "test-namespace",
+				},
+				Status: v1alpha1.DatadogAgentInternalStatus{
+					Conditions: []metav1.Condition{
+						{
+							Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+							Status:             metav1.ConditionFalse,
+							Reason:             "WaitingForAvailableRunner",
+							Message:            "waiting",
+							LastTransitionTime: waitingSince,
+						},
+					},
+				},
+			},
+			expectedStatus: v2alpha1.DatadogAgentStatus{
+				Conditions: []metav1.Condition{
+					{
+						Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+						Status:             metav1.ConditionFalse,
+						LastTransitionTime: waitingSince,
+						Reason:             "WaitingForAvailableRunner",
+						Message:            "waiting",
+					},
+				},
+			},
+		},
+		{
 			name:   "Profile DDAI reconcile error is NOT surfaced on the DDA",
 			status: v2alpha1.DatadogAgentStatus{},
 			existingDDAI: v1alpha1.DatadogAgentInternal{
@@ -159,10 +192,9 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 
 			r := &Reconciler{
 				client: fakeClient,
-				log:    logf.Log.WithName(tt.name),
 			}
 
-			err := r.addDDAIStatusToDDAStatus(&tt.status, tt.existingDDAI.ObjectMeta, now)
+			err := r.addDDAIStatusToDDAStatus(context.TODO(), &tt.status, tt.existingDDAI.ObjectMeta, now)
 			assert.NoError(t, err)
 			assert.Equal(t, tt.expectedStatus, tt.status)
 		})

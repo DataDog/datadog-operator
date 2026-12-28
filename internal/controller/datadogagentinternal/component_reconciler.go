@@ -27,6 +27,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils"
+	"github.com/DataDog/datadog-operator/pkg/trace"
 )
 
 // checkComponentEnabledWithOverride is a helper function that determines if a component is enabled
@@ -109,6 +110,7 @@ type ReconcileComponentParams struct {
 	Features           []feature.Feature
 	ResourceManagers   feature.ResourceManagers
 	Status             *v1alpha1.DatadogAgentInternalStatus
+	ConditionMessages  map[string][]string
 	Provider           string
 }
 
@@ -135,7 +137,6 @@ func (r *ComponentRegistry) Register(component ComponentReconciler) {
 func (r *ComponentRegistry) ReconcileComponents(ctx context.Context, params *ReconcileComponentParams) (reconcile.Result, error) {
 	var result reconcile.Result
 	now := metav1.NewTime(time.Now())
-	hasConflict := false
 
 	for _, comp := range r.components {
 		// Check if component is enabled and if there's a conflict
@@ -147,10 +148,10 @@ func (r *ComponentRegistry) ReconcileComponents(ctx context.Context, params *Rec
 		if !enabled {
 			// Component is disabled, clean it up
 			if conflict {
-				hasConflict = true
 				// Set conflict status condition
-				condition.UpdateDatadogAgentInternalStatusConditions(
+				condition.AppendDatadogAgentInternalStatusConditions(
 					params.Status,
+					params.ConditionMessages,
 					now,
 					common.OverrideReconcileConflictConditionType,
 					metav1.ConditionTrue,
@@ -174,19 +175,13 @@ func (r *ComponentRegistry) ReconcileComponents(ctx context.Context, params *Rec
 		}
 	}
 
-	// Clear conflict condition only after all components are processed and none has a conflict.
-	// This prevents prematurely removing the condition when a later component is enabled
-	// but an earlier one still has a conflict.
-	if !hasConflict {
-		condition.DeleteDatadogAgentInternalStatusCondition(params.Status, common.OverrideReconcileConflictConditionType)
-	}
-
 	return result, nil
 }
 
 // reconcileComponent reconciles a single component
-func (r *ComponentRegistry) reconcileComponent(ctx context.Context, params *ReconcileComponentParams, component ComponentReconciler) (reconcile.Result, error) {
-	var result reconcile.Result
+func (r *ComponentRegistry) reconcileComponent(ctx context.Context, params *ReconcileComponentParams, component ComponentReconciler) (result reconcile.Result, err error) {
+	span, ctx := trace.StartSpan(ctx, trace.Tag(trace.TagAgentComponent, string(component.Name())))
+	defer trace.FinishSpan(span, &err)
 	now := metav1.NewTime(time.Now())
 
 	// Start by creating the Default deployment
@@ -240,7 +235,7 @@ func (r *ComponentRegistry) reconcileComponent(ctx context.Context, params *Reco
 	}
 
 	if r.reconciler.options.RolloutOnConfigMapChangeEnabled {
-		if err := r.reconciler.annotateConfigMapsChecksum(ctx, deployment.Namespace, &deployment.Spec.Template); err != nil {
+		if err = r.reconciler.annotateConfigMapsChecksum(ctx, deployment.Namespace, &deployment.Spec.Template, common.GetInstallInfoConfigMapName(params.DDAI)); err != nil {
 			component.UpdateStatus(deployment, params.Status, now, metav1.ConditionFalse, fmt.Sprintf("%s configmap checksum error", component.Name()), err.Error())
 			return result, err
 		}
@@ -265,7 +260,9 @@ func (r *ComponentRegistry) reconcileComponent(ctx context.Context, params *Reco
 }
 
 // Cleanup removes the component deployment, associated resources and updates status
-func (r *ComponentRegistry) Cleanup(ctx context.Context, params *ReconcileComponentParams, component ComponentReconciler) (reconcile.Result, error) {
+func (r *ComponentRegistry) Cleanup(ctx context.Context, params *ReconcileComponentParams, component ComponentReconciler) (_ reconcile.Result, err error) {
+	span, ctx := trace.StartSpan(ctx, trace.Tag(trace.TagAgentComponent, string(component.Name())))
+	defer trace.FinishSpan(span, &err)
 	deployment := component.GetNewDeploymentFunc()(params.DDAI, &params.DDAI.Spec)
 
 	// Apply the name override so we delete the correct deployment

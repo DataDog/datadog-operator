@@ -5,25 +5,24 @@ import (
 	"fmt"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
-	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
-	"github.com/DataDog/datadog-operator/internal/controller/testutils"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
-
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
+	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
+	"github.com/DataDog/datadog-operator/internal/controller/testutils"
+	"github.com/DataDog/datadog-operator/pkg/agentprofile"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 )
 
 func Test_handleFinalizer(t *testing.T) {
@@ -121,7 +120,12 @@ func Test_handleFinalizer(t *testing.T) {
 
 	nodes := []*corev1.Node{
 		testutils.NewNode("node-1", nil),
-		testutils.NewNode("node-2", map[string]string{constants.ProfileLabelKey: "true"}), // The label should be deleted
+		testutils.NewNode("node-2", map[string]string{
+			constants.ProfileLabelKey:          "legacy-profile",
+			agentprofile.NodeLabelKey("foo"):   "profile",
+			agentprofile.NodeLabelKey("other"): "other-profile",
+		}),
+		testutils.NewNode("node-3", map[string]string{agentprofile.NodeLabelKey("foo"): "profile"}),
 	}
 
 	for _, clusterRole := range existingClusterRoles {
@@ -138,7 +142,7 @@ func Test_handleFinalizer(t *testing.T) {
 
 	reconciler := reconcilerForFinalizerTest(initialKubeObjects)
 
-	err := reconciler.finalizeDad(logf.Log.WithName("Handle Finalizer V2 test"), dda)
+	err := reconciler.finalizeDad(context.Background(), dda)
 	assert.NoError(t, err)
 
 	// With DDAI always enabled, the DDA finalizer no longer deletes cluster-level resources
@@ -159,6 +163,10 @@ func Test_handleFinalizer(t *testing.T) {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: node.Name}, currentNode)
 		assert.NoError(t, err)
 		assert.NotContains(t, currentNode.Labels, constants.ProfileLabelKey)
+		assert.NotContains(t, currentNode.Labels, agentprofile.NodeLabelKey("foo"))
+		if node.Name == "node-2" {
+			assert.Equal(t, "other-profile", currentNode.Labels[agentprofile.NodeLabelKey("other")])
+		}
 	}
 }
 
@@ -168,11 +176,9 @@ func reconcilerForFinalizerTest(initialKubeObjects []client.Object) Reconciler {
 	fakeClient := fake.NewClientBuilder().WithObjects(initialKubeObjects...).WithScheme(s).Build()
 
 	return Reconciler{
-		client:     fakeClient,
-		scheme:     s,
-		recorder:   record.NewBroadcaster().NewRecorder(s, corev1.EventSource{}),
-		forwarders: dummyManager{},
-		options:    ReconcilerOptions{},
-		log:        logf.Log.WithName("reconciler"),
+		client:   fakeClient,
+		scheme:   s,
+		recorder: record.NewBroadcaster().NewRecorder(s, corev1.EventSource{}),
+		options:  ReconcilerOptions{},
 	}
 }

@@ -24,6 +24,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
@@ -139,7 +140,7 @@ func TestDecodeManagedAgentInstallationIntent(t *testing.T) {
 	require.NotNil(t, decoded.Spec)
 	require.NotNil(t, decoded.Spec.Global)
 	assert.Equal(t, "test-cluster", *decoded.Spec.Global.ClusterName)
-	assert.Equal(t, "datadoghq.com", *decoded.Spec.Global.Site)
+	assert.Equal(t, "site.example", *decoded.Spec.Global.Site)
 	assert.Equal(t, map[string]string{corev1.LabelOSStable: string(corev1.Linux)}, decoded.Spec.Override[v2alpha1.NodeAgentComponentName].NodeSelector)
 	assert.Len(t, digest, 64)
 
@@ -221,9 +222,34 @@ func TestDecodeManagedAgentInstallationIntentRejectsUnsafeInput(t *testing.T) {
 			wantError: "cluster name is invalid",
 		},
 		{
-			name:      "unsupported site",
-			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":"example.com"`, 1)),
-			wantError: "site \"example.com\" is unsupported",
+			name:      "empty site",
+			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":""`, 1)),
+			wantError: "bootstrap site is invalid",
+		},
+		{
+			name:      "site URL",
+			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":"https://site.example"`, 1)),
+			wantError: "bootstrap site is invalid",
+		},
+		{
+			name:      "site with port",
+			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":"site.example:443"`, 1)),
+			wantError: "bootstrap site is invalid",
+		},
+		{
+			name:      "site with path",
+			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":"site.example/path"`, 1)),
+			wantError: "bootstrap site is invalid",
+		},
+		{
+			name:      "site with whitespace",
+			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":" site.example"`, 1)),
+			wantError: "bootstrap site is invalid",
+		},
+		{
+			name:      "site with oversized label",
+			raw:       []byte(strings.Replace(valid, `"site":"datadoghq.com"`, `"site":"`+strings.Repeat("a", 64)+`.example"`, 1)),
+			wantError: "bootstrap site label exceeds 63 characters",
 		},
 		{
 			name:      "unsupported desired state",
@@ -260,7 +286,6 @@ func TestManagedAgentInstallationIntentInstallAndUninstall(t *testing.T) {
 	daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon(
 		[]*pbgo.PackageState{{Package: packageDatadogOperator}},
 		testFleetCredentialSecret(),
-		unrelated,
 	)
 
 	install := managedAgentInstallationIntentSnapshot{raw: testManagedAgentInstallationIntent(
@@ -270,6 +295,7 @@ func TestManagedAgentInstallationIntentInstallAndUninstall(t *testing.T) {
 	)}
 	putManagedAgentInstallationIntentConfigMap(t, kubeClient, install.raw)
 	require.NoError(t, daemon.handleManagedAgentInstallationIntent(ctx, install))
+	assert.Equal(t, 1, rcClient.refreshCalls, "a new install must clear stale acknowledgement tags before execution")
 
 	dda := &v2alpha1.DatadogAgent{}
 	require.NoError(t, kubeClient.Get(ctx, testDDANSN, dda))
@@ -322,6 +348,7 @@ func TestManagedAgentInstallationIntentInstallAndUninstall(t *testing.T) {
 		daemon.taskMu.Unlock()
 	}
 
+	require.NoError(t, kubeClient.Create(ctx, unrelated))
 	uninstall := managedAgentInstallationIntentSnapshot{raw: testManagedAgentInstallationIntent(
 		t,
 		testAddonUninstallOperationID,
@@ -1032,7 +1059,9 @@ func TestManagedAgentInstallationIntentRejectsInstallOperationReplacement(t *tes
 		managedAgentInstallationDesiredStateInstalled,
 	)}
 	putManagedAgentInstallationIntentConfigMap(t, daemon.client, reused.raw)
+	refreshCallsBeforeMismatch := rcClient.refreshCalls
 	require.Error(t, daemon.handleManagedAgentInstallationIntent(ctx, reused))
+	assert.Equal(t, refreshCallsBeforeMismatch+1, rcClient.refreshCalls, "an intent mismatch must clear stale acknowledgement tags")
 	assert.Equal(t, testAddonUninstallOperationID, rcClient.state[0].GetTask().GetId())
 	assert.Equal(t, pbgo.TaskState_INVALID_STATE, rcClient.state[0].GetTask().GetState())
 
@@ -1067,10 +1096,13 @@ func TestReadManagedAgentInstallationStateRejectsForeignOwnership(t *testing.T) 
 	require.ErrorContains(t, err, "managed Agent installation state ownership")
 }
 
-func TestRehydrateManagedAgentInstallationStateKeepsTaskReserved(t *testing.T) {
-	d, kubeClient, rcClient := testManagedAgentInstallationDaemon(
-		[]*pbgo.PackageState{{Package: packageDatadogOperator, StableConfigVersion: testAddonInstallOperationID}},
-	)
+func TestRehydrateManagedAgentInstallationDoneStateFallsBackToHistoricalConfigAtomically(t *testing.T) {
+	original := &pbgo.PackageState{
+		Package:             packageDatadogOperator,
+		StableConfigVersion: "previous-config",
+		ProcessStates:       map[string]string{"agent": "running"},
+	}
+	d, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{original})
 	acknowledgedIntent := testManagedAgentInstallationIntent(
 		t,
 		testAddonInstallOperationID,
@@ -1090,13 +1122,49 @@ func TestRehydrateManagedAgentInstallationStateKeepsTaskReserved(t *testing.T) {
 		AcknowledgedOperationID: testAddonInstallOperationID,
 		TaskState:               pbgo.TaskState_DONE,
 	}))
+	d.apiReader = &managedAgentInstallationFaultClient{
+		Client: kubeClient,
+		listError: func(list client.ObjectList) error {
+			if _, ok := list.(*v2alpha1.DatadogAgentList); ok {
+				return errors.New("DatadogAgent list unavailable")
+			}
+			return nil
+		},
+	}
 
-	require.NoError(t, d.rehydrateManagedAgentInstallationState(context.Background()))
+	require.ErrorContains(t, d.rehydrateManagedAgentInstallationState(context.Background()), "DatadogAgent list unavailable")
 
 	require.True(t, d.managedAgentInstallationTaskReserved)
+	require.Len(t, rcClient.stateHistory, 1, "rehydration must publish coupled config and task evidence once")
+	require.Len(t, rcClient.stateHistory[0], 1)
+	published := rcClient.stateHistory[0][0]
+	require.Equal(t, testAddonInstallOperationID, published.GetStableConfigVersion())
+	require.NotNil(t, published.GetTask())
+	assert.Equal(t, testAddonInstallOperationID, published.GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, published.GetTask().GetState())
+	assert.Equal(t, map[string]string{"agent": "running"}, published.GetProcessStates())
+	assert.Equal(t, "previous-config", original.GetStableConfigVersion(), "the previously published package snapshot must remain immutable")
+	assert.Nil(t, original.GetTask())
+}
+
+func TestRehydrateManagedAgentInstallationDoneUninstallClearsStableConfig(t *testing.T) {
+	ctx := context.Background()
+	d, kubeClient, rcClient := testManagedAgentInstallationDaemon(
+		[]*pbgo.PackageState{{Package: packageDatadogOperator, StableConfigVersion: testAddonInstallOperationID}},
+	)
+	raw := testManagedAgentInstallationIntent(t, testAddonUninstallOperationID, managedAgentInstallationDesiredStateAbsent, testAddonInstallOperationID)
+	putManagedAgentInstallationIntentConfigMap(t, kubeClient, raw)
+	command := testManagedAgentInstallationCommand(t, testAddonUninstallOperationID, managedAgentInstallationDesiredStateAbsent)
+	command.Intent.AcknowledgedOperationID = testAddonInstallOperationID
+	require.NoError(t, d.writeManagedAgentInstallationState(ctx, managedAgentInstallationStateFromCommand(command, pbgo.TaskState_DONE, nil)))
+
+	require.NoError(t, d.rehydrateManagedAgentInstallationState(ctx))
+
 	require.Len(t, rcClient.state, 1)
-	require.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetStableConfigVersion())
-	require.Nil(t, rcClient.state[0].GetTask())
+	assert.Empty(t, rcClient.state[0].GetStableConfigVersion())
+	require.NotNil(t, rcClient.state[0].GetTask())
+	assert.Equal(t, testAddonUninstallOperationID, rcClient.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, rcClient.state[0].GetTask().GetState())
 }
 
 func TestRehydrateManagedAgentInstallationRunningState(t *testing.T) {
@@ -1127,7 +1195,7 @@ func TestRehydrateManagedAgentInstallationTerminalStateReleasesTaskReservation(t
 	for _, taskState := range []pbgo.TaskState{pbgo.TaskState_ERROR, pbgo.TaskState_INVALID_STATE} {
 		t.Run(taskState.String(), func(t *testing.T) {
 			ctx := context.Background()
-			d, kubeClient, _ := testManagedAgentInstallationDaemon(
+			d, kubeClient, rcClient := testManagedAgentInstallationDaemon(
 				[]*pbgo.PackageState{{Package: packageDatadogOperator}},
 			)
 			raw := testManagedAgentInstallationIntent(t, testAddonInstallOperationID, managedAgentInstallationDesiredStateInstalled)
@@ -1142,6 +1210,12 @@ func TestRehydrateManagedAgentInstallationTerminalStateReleasesTaskReservation(t
 			require.NoError(t, d.rehydrateManagedAgentInstallationState(ctx))
 
 			assert.False(t, d.managedAgentInstallationTaskReserved)
+			require.Len(t, rcClient.state, 1)
+			require.NotNil(t, rcClient.state[0].GetTask())
+			assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetTask().GetId())
+			assert.Equal(t, taskState, rcClient.state[0].GetTask().GetState())
+			require.NotNil(t, rcClient.state[0].GetTask().GetError())
+			assert.Contains(t, rcClient.state[0].GetTask().GetError().GetMessage(), "terminal failure")
 		})
 	}
 }
@@ -1259,13 +1333,13 @@ func TestManagedAgentInstallationAcknowledgementValidation(t *testing.T) {
 
 	t.Run("reconcile requires complete acknowledgement", func(t *testing.T) {
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil)
-		require.ErrorContains(t, daemon.reconcileAcknowledgedManagedAgentInstallation(ctx, &current), "acknowledgement state is incomplete")
+		require.ErrorContains(t, daemon.reconcileAcknowledgedManagedAgentInstallation(ctx, &current, managedAgentInstallationIntent{}), "acknowledgement state is incomplete")
 	})
 
 	t.Run("validated acknowledgement propagates target read failure", func(t *testing.T) {
 		daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil)
 		daemon.apiReader = &failManagedAgentInstallationTargetReadClient{Reader: kubeClient}
-		_, err := daemon.validateAcknowledgedManagedAgentInstallation(ctx)
+		_, err := daemon.validateAcknowledgedManagedAgentInstallation(ctx, nil)
 		require.ErrorContains(t, err, "transient managed Agent installation target read failure")
 	})
 
@@ -1273,13 +1347,13 @@ func TestManagedAgentInstallationAcknowledgementValidation(t *testing.T) {
 		dda := managedDDA(t)
 		dda.Labels[fleetManagedAgentInstallationStateLabel] = fleetManagedAgentInstallationStatePartial
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, dda)
-		_, err := daemon.validateAcknowledgedManagedAgentInstallation(ctx)
+		_, err := daemon.validateAcknowledgedManagedAgentInstallation(ctx, nil)
 		require.ErrorContains(t, err, "install gate")
 	})
 
 	t.Run("validated acknowledgement requires Windows profile", func(t *testing.T) {
 		daemon, _, _ := testManagedAgentInstallationDaemon(nil, managedDDA(t))
-		_, err := daemon.validateAcknowledgedManagedAgentInstallation(ctx)
+		_, err := daemon.validateAcknowledgedManagedAgentInstallation(ctx, nil)
 		require.ErrorContains(t, err, "Windows DatadogAgentProfile")
 	})
 }
@@ -1366,6 +1440,42 @@ func TestManagedAgentInstallationAcknowledgementPreservesNewerFleetState(t *test
 	assert.Equal(t, "fleet-task", rcClient.state[0].GetTask().GetId())
 	assert.Equal(t, pbgo.TaskState_DONE, rcClient.state[0].GetTask().GetState())
 	assert.False(t, daemon.managedAgentInstallationTaskReserved)
+}
+
+func TestManagedAgentInstallationValidationRegressionRefreshesUpdaterTags(t *testing.T) {
+	ctx := context.Background()
+	daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon(
+		[]*pbgo.PackageState{{Package: packageDatadogOperator}},
+		testFleetCredentialSecret(),
+	)
+	install := managedAgentInstallationIntentSnapshot{raw: testManagedAgentInstallationIntent(
+		t,
+		testAddonInstallOperationID,
+		managedAgentInstallationDesiredStateInstalled,
+	)}
+	putManagedAgentInstallationIntentConfigMap(t, kubeClient, install.raw)
+	require.NoError(t, daemon.handleManagedAgentInstallationIntent(ctx, install))
+	acknowledged := managedAgentInstallationIntentSnapshot{raw: testManagedAgentInstallationIntent(
+		t,
+		testAddonInstallOperationID,
+		managedAgentInstallationDesiredStateInstalled,
+		testAddonInstallOperationID,
+	)}
+	putManagedAgentInstallationIntentConfigMap(t, kubeClient, acknowledged.raw)
+	require.NoError(t, daemon.handleManagedAgentInstallationIntent(ctx, acknowledged))
+
+	dda := &v2alpha1.DatadogAgent{}
+	require.NoError(t, kubeClient.Get(ctx, managedAgentInstallationTarget, dda))
+	require.NoError(t, kubeClient.Delete(ctx, dda))
+	refreshCallsBeforeRegression := rcClient.refreshCalls
+
+	require.ErrorContains(t, daemon.handleManagedAgentInstallationIntent(ctx, acknowledged), "target is absent")
+	assert.Greater(t, rcClient.refreshCalls, refreshCallsBeforeRegression, "a later validation failure must refresh away stale success tags")
+	require.Len(t, rcClient.state, 1)
+	assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetStableConfigVersion())
+	require.NotNil(t, rcClient.state[0].GetTask())
+	assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, rcClient.state[0].GetTask().GetState())
 }
 
 func TestManagedAgentInstallationReadinessTagsRequireDurableAcknowledgement(t *testing.T) {
@@ -1656,7 +1766,7 @@ func TestManagedAgentInstallationReadinessTagsRejectStateFailures(t *testing.T) 
 	})
 }
 
-func TestManagedAgentInstallationIntentWorkerStopsOnReadFailure(t *testing.T) {
+func TestManagedAgentInstallationIntentWorkerRefreshesTagsOnReadFailure(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		err  error
@@ -1668,9 +1778,21 @@ func TestManagedAgentInstallationIntentWorkerStopsOnReadFailure(t *testing.T) {
 		{name: "transient error", err: errors.New("intent read failed")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			daemon, kubeClient, _ := testManagedAgentInstallationDaemon(nil)
+			terminalTask := &pbgo.PackageStateTask{Id: testAddonInstallOperationID, State: pbgo.TaskState_DONE}
+			daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{{
+				Package:             packageDatadogOperator,
+				StableConfigVersion: testAddonInstallOperationID,
+				Task:                terminalTask,
+			}})
 			daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
 			read := make(chan struct{}, 1)
+			refreshed := make(chan struct{}, 1)
+			rcClient.refreshHook = func() {
+				select {
+				case refreshed <- struct{}{}:
+				default:
+				}
+			}
 			daemon.apiReader = &managedAgentInstallationFaultClient{
 				Client: kubeClient,
 				getError: func(key client.ObjectKey, _ client.Object) error {
@@ -1696,14 +1818,46 @@ func TestManagedAgentInstallationIntentWorkerStopsOnReadFailure(t *testing.T) {
 			case <-time.After(time.Second):
 				require.Fail(t, "worker did not read the intent")
 			}
+			select {
+			case <-refreshed:
+			case <-time.After(time.Second):
+				require.Fail(t, "worker did not refresh updater tags after the intent read failure")
+			}
 			cancel()
 			select {
 			case <-done:
 			case <-time.After(time.Second):
 				require.Fail(t, "worker did not stop")
 			}
+			require.Len(t, rcClient.state, 1)
+			assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetStableConfigVersion())
+			require.NotNil(t, rcClient.state[0].GetTask())
+			assert.Equal(t, testAddonInstallOperationID, rcClient.state[0].GetTask().GetId())
+			assert.Equal(t, pbgo.TaskState_DONE, rcClient.state[0].GetTask().GetState())
 		})
 	}
+}
+
+func TestManagedAgentInstallationIntentDeleteEnqueuesRefresh(t *testing.T) {
+	informer := &recordingInformer{}
+	daemon := &Daemon{
+		cache:                             &recordingCache{informer: informer},
+		managedAgentInstallationNamespace: testManagedAgentInstallationNamespace,
+		managedAgentInstallationUpdates:   make(chan struct{}, 1),
+	}
+	require.NoError(t, daemon.installManagedAgentInstallationIntentForwarder(context.Background()))
+	require.Len(t, informer.handlers, 1)
+	intent := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name:      managedAgentInstallationIntentKey.Name,
+		Namespace: managedAgentInstallationIntentKey.Namespace,
+	}}
+
+	informer.handlers[0].OnDelete(intent)
+	require.Len(t, daemon.managedAgentInstallationUpdates, 1)
+	<-daemon.managedAgentInstallationUpdates
+
+	informer.handlers[0].OnDelete(toolscache.DeletedFinalStateUnknown{Key: "intent", Obj: intent})
+	require.Len(t, daemon.managedAgentInstallationUpdates, 1, "a tombstoned delete must also enqueue conservative tag clearing")
 }
 
 func TestManagedAgentInstallationForwardersIgnoreUnrelatedObjects(t *testing.T) {
@@ -1753,7 +1907,7 @@ func testManagedAgentInstallationIntent(t *testing.T, operationID string, desire
 		DesiredState:   desiredState,
 		Bootstrap: managedAgentInstallationBootstrap{
 			ClusterName: "test-cluster",
-			Site:        "datadoghq.com",
+			Site:        "site.example",
 		},
 	}
 	if len(acknowledgedOperationID) > 0 {

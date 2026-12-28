@@ -17,8 +17,9 @@ import (
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	"github.com/DataDog/datadog-operator/pkg/trace"
 
 	// Use to register features
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/admissioncontroller"
@@ -40,8 +41,10 @@ import (
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/externalmetrics"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/gpu"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/helmcheck"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kaischeduler"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kubernetesactions"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kubernetesstatecore"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kueue"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/livecontainer"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/liveprocess"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/logcollection"
@@ -62,12 +65,13 @@ import (
 const (
 	defaultRequeuePeriod    = 15 * time.Second
 	defaultErrRequeuePeriod = 5 * time.Second
+
+	ddaiOperationName = "datadogagentinternal.reconcile"
 )
 
 // ReconcilerOptions provides options read from command line
 type ReconcilerOptions struct {
 	SupportCilium                   bool
-	OperatorMetricsEnabled          bool
 	UntaintControllerEnabled        bool
 	RolloutOnConfigMapChangeEnabled bool
 	DefaultDataPlaneLinuxEnabled    bool
@@ -81,12 +85,12 @@ type Reconciler struct {
 	platformInfo kubernetes.PlatformInfo
 	scheme       *runtime.Scheme
 	recorder     record.EventRecorder
-	forwarders   datadog.MetricsForwardersManager
 	// apiReader bypasses the controller cache for feature-owned reads outside
 	// the watched namespace set, for example OpenShift control-plane source
 	// secrets. Writes still go through the normal dependency store and client.
 	apiReader         client.Reader
 	componentRegistry *ComponentRegistry
+	coreSizer         *coreGroupSizer
 }
 
 func (r *Reconciler) initializeComponentRegistry() {
@@ -98,19 +102,19 @@ func (r *Reconciler) initializeComponentRegistry() {
 }
 
 // NewReconciler returns a reconciler for DatadogAgent
-func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo kubernetes.PlatformInfo, scheme *runtime.Scheme, recorder record.EventRecorder, metricForwardersMgr datadog.MetricsForwardersManager) *Reconciler {
+func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo kubernetes.PlatformInfo, scheme *runtime.Scheme, recorder record.EventRecorder) *Reconciler {
 	r := &Reconciler{
 		options:      options,
 		client:       client,
 		platformInfo: platformInfo,
 		scheme:       scheme,
 		recorder:     recorder,
-		forwarders:   metricForwardersMgr,
 		apiReader:    options.APIReader,
 	}
 	if r.apiReader == nil {
 		r.apiReader = client
 	}
+	r.coreSizer = newCoreGroupSizer(r.apiReader)
 
 	// Initialize component registry
 	r.initializeComponentRegistry()
@@ -119,13 +123,14 @@ func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo
 }
 
 // Reconcile is similar to reconciler.Reconcile interface, but taking a context
-func (r *Reconciler) Reconcile(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) (reconcile.Result, error) {
-	var resp reconcile.Result
-	var err error
+func (r *Reconciler) Reconcile(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) (resp reconcile.Result, err error) {
+	span, ctx := trace.StartReconcileSpan(ctx, "DatadogAgentInternal", ddaiOperationName, ddai)
+	defer trace.FinishSpan(span, &err)
+
+	ctx = loglimit.WithObjectScope(ctx, ddai)
 
 	resp, err = r.internalReconcile(ctx, ddai)
 
-	r.metricsForwarderProcessError(ddai, err)
 	return resp, err
 }
 
@@ -137,12 +142,5 @@ func (r *Reconciler) reconcilerOptionsToFeatureOptions(ctx context.Context, ddai
 		Client:                  r.apiReader,
 		PlatformInfo:            r.platformInfo,
 		DefaultDataPlaneEnabled: r.options.DefaultDataPlaneLinuxEnabled && !windowsProfile,
-	}
-}
-
-// metricsForwarderProcessError convert the reconciler errors into metrics if metrics forwarder is enabled
-func (r *Reconciler) metricsForwarderProcessError(dda *v1alpha1.DatadogAgentInternal, err error) {
-	if r.options.OperatorMetricsEnabled {
-		r.forwarders.ProcessError(dda, err)
 	}
 }

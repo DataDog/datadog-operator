@@ -14,7 +14,9 @@ import (
 
 	"github.com/go-logr/logr"
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
@@ -43,18 +45,23 @@ const (
 	genericResourceWatchNamespaceEnvVar = "DD_GENERIC_RESOURCE_WATCH_NAMESPACE"
 	// MonitorWatchNamespaceEnvVar is a comma-separated list of namespaces watched by the DatadogMonitor controller.
 	monitorWatchNamespaceEnvVar = "DD_MONITOR_WATCH_NAMESPACE"
-	// ProfilesWatchNamespaceEnvVar is a comma-separated list of namespaces watched by the DatadogAgentProfile controller.
+	// Deprecated: profileWatchNamespaceEnvVar is ignored; profiles use the Agent watch namespaces.
 	profileWatchNamespaceEnvVar = "DD_AGENT_PROFILE_WATCH_NAMESPACE"
 	// SLOWatchNamespaceEnvVar is a comma-separated list of namespaces watched by the DatadogSLO controller.
 	sloWatchNamespaceEnvVar = "DD_SLO_WATCH_NAMESPACE"
 	// CSIDriverWatchNamespaceEnvVar is a comma-separated list of namespaces watched by the DatadogCSIDriver controller.
 	csiDriverWatchNamespaceEnvVar = "DD_CSIDRIVER_WATCH_NAMESPACE"
+	// BYOCClusterWatchNamespaceEnvVar is a comma-separated list of namespaces watched by the DatadogBYOCCluster and DatadogObservabilityPipelinesWorker controllers.
+	// Both controllers share it because DatadogBYOCCluster creates DatadogObservabilityPipelinesWorker objects in its own namespace.
+	byocClusterWatchNamespaceEnvVar = "DD_BYOC_CLUSTER_WATCH_NAMESPACE"
 )
 
 var (
 	agentObj           = &datadoghqv2alpha1.DatadogAgent{}
 	dashboardObj       = &datadoghqv1alpha1.DatadogDashboard{}
 	genericResourceObj = &datadoghqv1alpha1.DatadogGenericResource{}
+	byocClusterObj     = &datadoghqv1alpha1.DatadogBYOCCluster{}
+	workerObj          = &datadoghqv1alpha1.DatadogObservabilityPipelinesWorker{}
 	monitorObj         = &datadoghqv1alpha1.DatadogMonitor{}
 	sloObj             = &datadoghqv1alpha1.DatadogSLO{}
 	profileObj         = &datadoghqv1alpha1.DatadogAgentProfile{}
@@ -63,6 +70,16 @@ var (
 	csiDaemonSetObj    = &appsv1.DaemonSet{}
 	podObj             = &corev1.Pod{}
 	nodeObj            = &corev1.Node{}
+
+	byocOwnedObjs = []client.Object{
+		&corev1.ConfigMap{},
+		&corev1.ServiceAccount{},
+		&corev1.Service{},
+		&appsv1.Deployment{},
+		&appsv1.StatefulSet{},
+		&autoscalingv2.HorizontalPodAutoscaler{},
+		&policyv1.PodDisruptionBudget{},
+	}
 )
 
 type WatchOptions struct {
@@ -73,6 +90,7 @@ type WatchOptions struct {
 	IntrospectionEnabled              bool
 	DatadogDashboardEnabled           bool
 	DatadogGenericResourceEnabled     bool
+	DatadogBYOCClusterEnabled         bool
 	DatadogCSIDriverEnabled           bool
 	UntaintControllerEnabled          bool
 	UntaintControllerWaitForCSIDriver bool
@@ -119,6 +137,20 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 		}
 	}
 
+	if opts.DatadogBYOCClusterEnabled {
+		byocClusterNamespaces := GetWatchNamespacesFromEnv(logger, byocClusterWatchNamespaceEnvVar)
+		logger.Info("DatadogBYOCCluster Enabled", "watching namespaces", slices.Collect(maps.Keys(byocClusterNamespaces)))
+		byObject[byocClusterObj] = cache.ByObject{Namespaces: byocClusterNamespaces}
+		byObject[workerObj] = cache.ByObject{Namespaces: byocClusterNamespaces}
+		// Resources owned by DatadogBYOCCluster and DatadogObservabilityPipelinesWorker live in their namespace, which may
+		// differ from the agent namespace covered by DefaultNamespaces. Merge both so no controller loses its cache coverage.
+		for _, obj := range byocOwnedObjs {
+			ownedNamespaces := maps.Clone(agentNamespaces)
+			maps.Copy(ownedNamespaces, byocClusterNamespaces)
+			byObject[obj] = cache.ByObject{Namespaces: ownedNamespaces}
+		}
+	}
+
 	if opts.DatadogMonitorEnabled {
 		monitorNamespaces := GetWatchNamespacesFromEnv(logger, monitorWatchNamespaceEnvVar)
 		logger.Info("DatadogMonitor Enabled", "watching namespaces", slices.Collect(maps.Keys(monitorNamespaces)))
@@ -136,13 +168,12 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 	}
 
 	if opts.DatadogAgentProfileEnabled {
-		agentProfileNamespaces := GetWatchNamespacesFromEnv(logger, profileWatchNamespaceEnvVar)
-		if opts.ManagedAgentInstallationEnabled {
-			agentProfileNamespaces = includeWatchNamespace(agentProfileNamespaces, opts.ManagedAgentInstallationNamespace)
+		if _, set := os.LookupEnv(profileWatchNamespaceEnvVar); set {
+			logger.Info("Warning: DD_AGENT_PROFILE_WATCH_NAMESPACE is deprecated and ignored. DatadogAgentProfiles now use the DatadogAgent watch namespaces")
 		}
-		logger.Info("DatadogAgentProfile Enabled", "watching namespace", slices.Collect(maps.Keys(agentProfileNamespaces)))
+		logger.Info("DatadogAgentProfile Enabled", "watching namespaces", slices.Collect(maps.Keys(agentNamespaces)))
 		byObject[profileObj] = cache.ByObject{
-			Namespaces: agentProfileNamespaces,
+			Namespaces: agentNamespaces,
 		}
 	}
 
@@ -204,6 +235,9 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 						Namespace: pod.Namespace,
 						Name:      pod.Name,
 						Labels:    pod.Labels,
+						// Keep ResourceVersion so client-go distinguishes updates from resyncs.
+						// See https://github.com/DataDog/datadog-operator/issues/3661.
+						ResourceVersion: pod.ResourceVersion,
 					},
 					Spec: corev1.PodSpec{
 						NodeName: pod.Spec.NodeName,
@@ -262,6 +296,9 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 					ObjectMeta: v1.ObjectMeta{
 						Name:   node.Name,
 						Labels: node.Labels,
+						// Keep ResourceVersion so client-go distinguishes updates from resyncs.
+						// See https://github.com/DataDog/datadog-operator/issues/3661.
+						ResourceVersion: node.ResourceVersion,
 					},
 				}
 
@@ -279,6 +316,8 @@ func CacheOptions(logger logr.Logger, opts WatchOptions) cache.Options {
 				// not only when introspection is enabled; gating it any narrower makes
 				// that fallback silently resolve to the default provider on Talos.
 				newNode.Status.NodeInfo.OSImage = node.Status.NodeInfo.OSImage
+				// Same reason for Spec.ProviderID: Nebius is identified from it alone.
+				newNode.Spec.ProviderID = node.Spec.ProviderID
 
 				return newNode, nil
 			},

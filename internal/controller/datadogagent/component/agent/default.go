@@ -48,6 +48,17 @@ func NewDefaultAgentPodTemplateSpec(dda metav1.Object, agentComponent feature.Re
 	} else {
 		agentContainers = agentOptimizedContainers(dda, requiredContainers)
 	}
+	jemallocEnvs := component.JemallocEnvVars(dda, common.AgentImageConfigForComponent(dda, v2alpha1.NodeAgentComponentName))
+	for i := range agentContainers {
+		if agentContainers[i].Name != string(apicommon.OtelAgent) {
+			agentContainers[i].Env = append(agentContainers[i].Env, jemallocEnvs...)
+		}
+	}
+	for i := range agentContainers {
+		if isConfigStreamConsumerContainer(agentContainers[i].Name) {
+			agentContainers[i].Env = append(agentContainers[i].Env, configStreamConsumerEnvVar())
+		}
+	}
 
 	return &corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{
@@ -281,16 +292,22 @@ func DefaultSyscallsForSystemProbe() []string {
 func syscallsForSystemProbe(ddaSpec *v2alpha1.DatadogAgentSpec) []string {
 	syscalls := DefaultSyscallsForSystemProbe()
 
+	hostBenchmarks := ddaSpec.Features.CSPM != nil &&
+		ptr.Deref(ddaSpec.Features.CSPM.Enabled, false) &&
+		ddaSpec.Features.CSPM.HostBenchmarks != nil &&
+		ptr.Deref(ddaSpec.Features.CSPM.HostBenchmarks.Enabled, false) &&
+		ptr.Deref(ddaSpec.Features.CSPM.RunInSystemProbe, false)
 	if (ddaSpec.Features.CWS != nil &&
 		ptr.Deref(ddaSpec.Features.CWS.Enabled, false) &&
 		ddaSpec.Features.CWS.Enforcement != nil &&
 		ptr.Deref(ddaSpec.Features.CWS.Enforcement.Enabled, false)) ||
-		(ddaSpec.Features.CSPM != nil &&
-			ptr.Deref(ddaSpec.Features.CSPM.Enabled, false) &&
-			ddaSpec.Features.CSPM.HostBenchmarks != nil &&
-			ptr.Deref(ddaSpec.Features.CSPM.HostBenchmarks.Enabled, false) &&
-			ptr.Deref(ddaSpec.Features.CSPM.RunInSystemProbe, false)) {
+		hostBenchmarks {
 		syscalls = append(syscalls, "kill")
+	}
+	if hostBenchmarks {
+		// OpenSCAP enters the host root with chroot and fchdir, and
+		// libgcrypt locks its secure memory with mlock in FIPS mode.
+		syscalls = append(syscalls, "chroot", "fchdir", "mlock", "munlock")
 	}
 	return syscalls
 }
@@ -364,6 +381,10 @@ func ddotCollectorImage() string {
 	return images.GetLatestDdotCollectorImage()
 }
 
+func hostProfilerImage() string {
+	return images.GetLatestHostProfilerImage()
+}
+
 func initContainers(dda metav1.Object, requiredContainers []apicommon.AgentContainerName) []corev1.Container {
 	initContainers := []corev1.Container{
 		initVolumeContainer(),
@@ -382,7 +403,7 @@ func agentSingleContainer(dda metav1.Object) []corev1.Container {
 	agentSingleContainer := corev1.Container{
 		Name:           string(apicommon.UnprivilegedSingleAgentContainerName),
 		Image:          agentImage(),
-		Env:            envVarsForCoreAgent(dda),
+		Env:            envVarsForNodeAgent(dda),
 		VolumeMounts:   volumeMountsForCoreAgent(),
 		LivenessProbe:  constants.GetDefaultLivenessProbe(),
 		ReadinessProbe: constants.GetDefaultReadinessProbe(),
@@ -436,13 +457,52 @@ func coreAgentContainer(dda metav1.Object) corev1.Container {
 		Name:           string(apicommon.CoreAgentContainerName),
 		Image:          agentImage(),
 		Command:        []string{"agent", "run"},
-		Env:            envVarsForCoreAgent(dda),
+		Env:            envVarsForNodeAgent(dda),
 		VolumeMounts:   volumeMountsForCoreAgent(),
 		LivenessProbe:  constants.GetDefaultLivenessProbe(),
 		ReadinessProbe: constants.GetDefaultReadinessProbe(),
 		StartupProbe:   constants.GetDefaultStartupProbe(),
 		SecurityContext: &corev1.SecurityContext{
 			ReadOnlyRootFilesystem: new(true),
+		},
+	}
+}
+
+func envVarsForNodeAgent(dda metav1.Object) []corev1.EnvVar {
+	return append(envVarsForCoreAgent(dda), podNameEnvVar())
+}
+
+// isConfigStreamConsumerContainer reports whether the container reads the config stream consumer
+// switch; the core agent is included so its streamed snapshot reports the same value.
+func isConfigStreamConsumerContainer(name string) bool {
+	switch apicommon.AgentContainerName(name) {
+	case apicommon.CoreAgentContainerName,
+		apicommon.UnprivilegedSingleAgentContainerName,
+		apicommon.TraceAgentContainerName,
+		apicommon.ProcessAgentContainerName,
+		apicommon.SecurityAgentContainerName,
+		apicommon.SystemProbeContainerName:
+		return true
+	}
+	return false
+}
+
+// configStreamConsumerEnvVar disables config streaming by default: since Agent 7.85.0 consumers
+// drop their own environment, which loses per-container settings.
+func configStreamConsumerEnvVar() corev1.EnvVar {
+	return corev1.EnvVar{
+		Name:  DDRemoteAgentConfigStreamConsumerEnabled,
+		Value: "false",
+	}
+}
+
+func podNameEnvVar() corev1.EnvVar {
+	return corev1.EnvVar{
+		Name: DDPodName,
+		ValueFrom: &corev1.EnvVarSource{
+			FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: common.FieldPathMetaName,
+			},
 		},
 	}
 }
@@ -455,6 +515,8 @@ func traceAgentContainer(dda metav1.Object) corev1.Container {
 
 	const traceAgentLoaderMinVersion = "7.75.0-0"
 	defaultIfVersionUnknown := false
+	// The experimental per-container image override can later select a trace-agent
+	// image older than the component image used here, after trace-loader was selected.
 	if utils.IsAboveMinVersion(common.GetComponentVersion(dda, v2alpha1.NodeAgentComponentName), traceAgentLoaderMinVersion, &defaultIfVersionUnknown) {
 		command = append([]string{"trace-loader", agentCustomConfigVolumePath}, command...)
 	}
@@ -523,9 +585,8 @@ func otelAgentContainer(dda metav1.Object) corev1.Container {
 
 func hostProfilerContainer(dda metav1.Object) corev1.Container {
 	return corev1.Container{
-		Name: string(apicommon.HostProfiler),
-		// Note: Need to override image via annotation
-		Image: agentImage(),
+		Name:  string(apicommon.HostProfiler),
+		Image: hostProfilerImage(),
 		Command: []string{
 			"host-profiler",
 			"--core-config=" + agentCustomConfigVolumePath,
@@ -652,7 +713,7 @@ func initVolumeContainer() corev1.Container {
 		Name:    "init-volume",
 		Image:   agentImage(),
 		Command: []string{"bash", "-c"},
-		Args:    []string{"cp -vnr /etc/datadog-agent /opt"},
+		Args:    []string{"cp -r /etc/datadog-agent /opt"},
 		VolumeMounts: []corev1.VolumeMount{
 			{
 				Name:      common.ConfigVolumeName,
@@ -739,7 +800,7 @@ func envVarsForCoreAgent(dda metav1.Object) []corev1.EnvVar {
 		Value: "true",
 	})
 
-	if images.IsJMXImage(component.AgentImageConfigForComponent(dda, v2alpha1.NodeAgentComponentName)) {
+	if images.IsJMXImage(common.AgentImageConfigForComponent(dda, v2alpha1.NodeAgentComponentName)) {
 		envs = append(envs, corev1.EnvVar{
 			Name:  common.DDJMXUseContainerSupport,
 			Value: "true",
@@ -821,6 +882,7 @@ func volumesForAgent(dda metav1.Object, requiredContainers []apicommon.AgentCont
 		common.GetVolumeForConfig(),
 		common.GetVolumeForProc(),
 		common.GetVolumeForCgroups(),
+		common.GetVolumeForOSRelease(),
 		common.GetVolumeForDogstatsd(),
 		common.GetVolumeForRuntimeSocket(),
 		common.GetVolumeForRunPath(),
@@ -848,6 +910,7 @@ func volumeMountsForCoreAgent() []corev1.VolumeMount {
 		common.GetVolumeMountForConfig(),
 		common.GetVolumeMountForProc(),
 		common.GetVolumeMountForCgroups(),
+		common.GetVolumeMountForOSRelease(),
 		common.GetVolumeMountForDogstatsdSocket(false),
 		common.GetVolumeMountForRuntimeSocket(true),
 		common.GetVolumeMountForRunPath(),
@@ -864,6 +927,7 @@ func volumeMountsForTraceAgent() []corev1.VolumeMount {
 		common.GetVolumeMountForConfig(),
 		common.GetVolumeMountForDogstatsdSocket(false),
 		common.GetVolumeMountForRuntimeSocket(true),
+		common.GetVolumeMountForRunPath(),
 		common.GetVolumeMountForTmp(),
 	}
 }
@@ -876,6 +940,8 @@ func volumeMountsForProcessAgent() []corev1.VolumeMount {
 		common.GetVolumeMountForDogstatsdSocket(false),
 		common.GetVolumeMountForRuntimeSocket(true),
 		common.GetVolumeMountForProc(),
+		common.GetVolumeMountForOSRelease(),
+		common.GetVolumeMountForRunPath(),
 		common.GetVolumeMountForTmp(),
 	}
 }
@@ -887,6 +953,7 @@ func volumeMountsForSecurityAgent() []corev1.VolumeMount {
 		common.GetVolumeMountForConfig(),
 		common.GetVolumeMountForDogstatsdSocket(false),
 		common.GetVolumeMountForRuntimeSocket(true),
+		common.GetVolumeMountForRunPath(),
 		common.GetVolumeMountForTmp(),
 	}
 }
@@ -909,6 +976,7 @@ func volumeMountsForPrivateActionRunner() []corev1.VolumeMount {
 		common.GetVolumeMountForAuth(false),
 		common.GetVolumeMountForConfig(),
 		common.GetVolumeMountForDogstatsdSocket(false),
+		common.GetVolumeMountForRunPath(),
 		common.GetVolumeMountForTmp(),
 	}
 }
@@ -932,6 +1000,7 @@ func volumeMountsForOtelAgent() []corev1.VolumeMount {
 
 func volumeMountsForAgentDataPlane() []corev1.VolumeMount {
 	return []corev1.VolumeMount{
+		common.GetVolumeMountForRunPath(),
 		common.GetVolumeMountForLogs(),
 		common.GetVolumeMountForAuth(true),
 		common.GetVolumeMountForConfig(),
@@ -953,6 +1022,8 @@ func volumeMountsForAgentCheckRunner() []corev1.VolumeMount {
 		// Token and cert to authenticate to the Core Agent's IPC endpoint. The auth volume is a
 		// pod-scoped emptyDir, the only way to share them between containers.
 		common.GetVolumeMountForAuth(true),
+		// /opt/datadog-agent/run should always be writable
+		common.GetVolumeMountForRunPath(),
 		common.GetVolumeMountForLogs(),
 		// Python checks allocate temporary files via tempfile and the root filesystem is
 		// read-only; without a writable /tmp the disk check fails with "No usable temporary
@@ -971,5 +1042,6 @@ func volumeMountsForFlightRecorder() []corev1.VolumeMount {
 			Name:      common.FlightRecorderDataVolumeName,
 			MountPath: common.FlightRecorderDataPath,
 		},
+		common.GetVolumeMountForRunPath(),
 	}
 }

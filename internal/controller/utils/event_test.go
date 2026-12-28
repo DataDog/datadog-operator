@@ -6,10 +6,7 @@
 package utils
 
 import (
-	"reflect"
 	"testing"
-
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 )
 
 func Test_EventInfo_GetReason(t *testing.T) {
@@ -17,7 +14,7 @@ func Test_EventInfo_GetReason(t *testing.T) {
 		objName      string
 		objNamespace string
 		objKind      string
-		eventType    datadog.EventType
+		eventType    EventType
 	}
 	tests := []struct {
 		name   string
@@ -30,7 +27,7 @@ func Test_EventInfo_GetReason(t *testing.T) {
 				objName:      "foo",
 				objNamespace: "bar",
 				objKind:      "DaemonSet",
-				eventType:    datadog.CreationEvent,
+				eventType:    CreationEvent,
 			},
 			want: "Create DaemonSet",
 		},
@@ -40,7 +37,7 @@ func Test_EventInfo_GetReason(t *testing.T) {
 				objName:      "foo",
 				objNamespace: "bar",
 				objKind:      "Service",
-				eventType:    datadog.DeletionEvent,
+				eventType:    DeletionEvent,
 			},
 			want: "Delete Service",
 		},
@@ -65,7 +62,7 @@ func Test_EventInfo_GetMessage(t *testing.T) {
 		objName      string
 		objNamespace string
 		objKind      string
-		eventType    datadog.EventType
+		eventType    EventType
 	}
 	tests := []struct {
 		name   string
@@ -78,7 +75,7 @@ func Test_EventInfo_GetMessage(t *testing.T) {
 				objName:      "foo",
 				objNamespace: "bar",
 				objKind:      "DaemonSet",
-				eventType:    datadog.CreationEvent,
+				eventType:    CreationEvent,
 			},
 			want: "bar/foo",
 		},
@@ -88,7 +85,7 @@ func Test_EventInfo_GetMessage(t *testing.T) {
 				objName:      "foo",
 				objNamespace: "",
 				objKind:      "ClusterRole",
-				eventType:    datadog.CreationEvent,
+				eventType:    CreationEvent,
 			},
 			want: "/foo",
 		},
@@ -103,60 +100,6 @@ func Test_EventInfo_GetMessage(t *testing.T) {
 			}
 			if got := ei.GetMessage(); got != tt.want {
 				t.Errorf("EventInfo.GetMessage() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func Test_EventInfo_GetDDEvent(t *testing.T) {
-	type fields struct {
-		objName      string
-		objNamespace string
-		objKind      string
-		eventType    datadog.EventType
-	}
-	tests := []struct {
-		name   string
-		fields fields
-		want   datadog.Event
-	}{
-		{
-			name: "DaemonSet creation",
-			fields: fields{
-				objName:      "foo",
-				objNamespace: "bar",
-				objKind:      "DaemonSet",
-				eventType:    datadog.CreationEvent,
-			},
-			want: datadog.Event{
-				Title: "Create DaemonSet bar/foo",
-				Type:  datadog.CreationEvent,
-			},
-		},
-		{
-			name: "Service deletion",
-			fields: fields{
-				objName:      "foo",
-				objNamespace: "bar",
-				objKind:      "Service",
-				eventType:    datadog.DeletionEvent,
-			},
-			want: datadog.Event{
-				Title: "Delete Service bar/foo",
-				Type:  datadog.DeletionEvent,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ei := &EventInfo{
-				objName:      tt.fields.objName,
-				objNamespace: tt.fields.objNamespace,
-				objKind:      tt.fields.objKind,
-				eventType:    tt.fields.eventType,
-			}
-			if got := ei.GetDDEvent(); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("EventInfo.GetDDEvent() = %v, want %v", got, tt.want)
 			}
 		})
 	}

@@ -17,7 +17,6 @@ import (
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	componentdca "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusteragent"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/helm"
@@ -300,9 +299,8 @@ func applyGlobalSettings(logger logr.Logger, manager feature.PodTemplateManagers
 
 	// Apply FIPS proxy settings - UseFIPSAgent must be false; FIPS sidecar is
 	// not permitted on GKE Autopilot (WorkloadAllowlist rejects extra containers).
-	if !*config.UseFIPSAgent && config.FIPS != nil && apiutils.BoolValue(config.FIPS.Enabled) &&
-		!experimental.IsAutopilotEnabled(ddaMeta) {
-		applyFIPSConfig(logger, manager, ddaMeta, ddaSpec, resourcesManager)
+	if shouldApplyFIPSProxy(ddaMeta, config) {
+		applyFIPSConfig(manager, ddaMeta, ddaSpec)
 	}
 
 	// If Helm migration is enabled, set the ClusterAgent URL

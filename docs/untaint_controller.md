@@ -1,7 +1,5 @@
 # Untaint Controller
 
-This feature was introduced in Datadog Operator v1.28 and is currently in preview.
-
 ## Overview
 
 The Untaint controller watches Kubernetes Nodes carrying the taint
@@ -64,13 +62,23 @@ timeouts are global and cannot be tuned per Node (Group), DDA, or DAP.
 
 ## Prerequisites
 
-- Operator v1.x+
-- Tested on Kubernetes 1.27.0+
+- Datadog Operator v1.28.0+. v1.29.0+ for CSI node-server readiness, environment variable enablement, and automatic toleration injection.
+- Tested on Kubernetes 1.27.0+.
+- Operator RBAC: `patch` on Nodes.
+- Environments that don't allow modifying Nodes, regardless of RBAC, are not supported.
 
 ## Enable the Untaint controller
 
-The Untaint controller is disabled by default. Enable it via CLI flag or
+The Untaint controller is disabled by default. Enable it via Helm, CLI flag, or
 environment variable:
+
+**Helm** (`datadog-operator` chart v2.25.0+):
+```yaml
+untaintController:
+  enabled: true
+  # Optional: require CSI node-server Ready before untainting (see Overview).
+  waitForCSIDriver: true
+```
 
 **CLI flag:**
 ```yaml

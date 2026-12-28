@@ -28,7 +28,6 @@ import (
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
 )
 
@@ -52,7 +51,7 @@ type Reconciler struct {
 func NewReconciler(client client.Client, credsManager *config.CredentialManager, scheme *runtime.Scheme, log logr.Logger, recorder record.EventRecorder) *Reconciler {
 	return &Reconciler{
 		client:        client,
-		datadogClient: datadogclient.InitDashboardClient(),
+		datadogClient: datadogclient.InitDashboardClient(credsManager),
 		credsManager:  credsManager,
 		scheme:        scheme,
 		log:           log,
@@ -65,13 +64,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 }
 
 func (r *Reconciler) internalReconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	logger := r.log.WithValues("datadogdashboard", req.NamespacedName)
+	logger := ctrl.LoggerFrom(ctx)
 	logger.Info("Reconciling Datadog Dashboard")
-
-	auth, credErr := r.credsManager.GetAuth()
-	if credErr != nil {
-		return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, fmt.Errorf("unable to get credentials: %w", credErr)
-	}
 
 	now := metav1.NewTime(time.Now())
 
@@ -99,12 +93,24 @@ func (r *Reconciler) internalReconcile(ctx context.Context, req reconcile.Reques
 		return ctrl.Result{}, err
 	}
 
+	// Before anything that needs credentials.
+	if v1alpha1.IsOrphaned(instance) {
+		return r.reconcileOrphaned(ctx, instance, now)
+	}
+
+	auth, credErr := r.credsManager.GetAuth()
+	if credErr != nil {
+		return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, fmt.Errorf("unable to get credentials: %w", credErr)
+	}
+
 	final := finalizer.NewFinalizer(logger, r.client, r.deleteResource(logger, auth), defaultRequeuePeriod, defaultErrRequeuePeriod)
 	if result, err = final.HandleFinalizer(ctx, instance, instance.Status.ID, datadogDashboardFinalizer); ctrutils.ShouldReturn(result, err) {
 		return result, err
 	}
 
 	status := instance.Status.DeepCopy()
+	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeOrphaned)
+
 	statusSpecHash := instance.Status.CurrentHash
 
 	if err = v1alpha1.IsValidDatadogDashboard(&instance.Spec); err != nil {
@@ -187,7 +193,7 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, instance *
 		return err
 	}
 
-	event := buildEventInfo(instance.Name, instance.Namespace, datadog.UpdateEvent)
+	event := buildEventInfo(instance.Name, instance.Namespace, utils.UpdateEvent)
 	r.recordEvent(instance, event)
 
 	// Set condition and status
@@ -209,7 +215,7 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, instance *
 		updateErrStatus(status, now, v1alpha1.DatadogDashboardSyncStatusCreateError, "CreatingDashboard", err)
 		return err
 	}
-	event := buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent)
+	event := buildEventInfo(instance.Name, instance.Namespace, utils.CreationEvent)
 	r.recordEvent(instance, event)
 
 	// Add static information to status
@@ -226,6 +232,21 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, instance *
 	logger.Info("created a new DatadogDashboard", "dashboard ID", status.ID)
 
 	return nil
+}
+
+// reconcileOrphaned handles a DatadogDashboard with the orphan management policy. It
+// makes no Datadog API call and needs no credentials. Removing the annotation
+// triggers a reconcile, so there is no need to requeue.
+func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *v1alpha1.DatadogDashboard, now metav1.Time) (ctrl.Result, error) {
+	logger := ctrl.LoggerFrom(ctx)
+	final := finalizer.NewOrphanFinalizer(logger, r.client, defaultRequeuePeriod, defaultErrRequeuePeriod, r.recorder, nil)
+	if result, err := final.HandleFinalizer(ctx, instance, instance.Status.ID, datadogDashboardFinalizer); ctrutils.ShouldReturn(result, err) {
+		return result, err
+	}
+	logger.V(1).Info("DatadogDashboard has the orphan management policy; skipping reconciliation")
+	status := instance.Status.DeepCopy()
+	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeOrphaned, metav1.ConditionTrue, condition.OrphanedReason, condition.OrphanedMessage)
+	return r.updateStatusIfNeeded(logger, instance, status, ctrl.Result{})
 }
 
 func updateErrStatus(status *v1alpha1.DatadogDashboardStatus, now metav1.Time, syncStatus v1alpha1.DatadogDashboardSyncStatus, reason string, err error) {
@@ -249,7 +270,7 @@ func (r *Reconciler) updateStatusIfNeeded(logger logr.Logger, instance *v1alpha1
 }
 
 // buildEventInfo creates a new EventInfo instance.
-func buildEventInfo(name, ns string, eventType datadog.EventType) utils.EventInfo {
+func buildEventInfo(name, ns string, eventType utils.EventType) utils.EventInfo {
 	return utils.BuildEventInfo(name, ns, datadogDashboardKind, eventType)
 }
 

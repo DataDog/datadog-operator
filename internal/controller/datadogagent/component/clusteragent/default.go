@@ -87,6 +87,7 @@ func NewDefaultClusterAgentPodTemplateSpec(ddaMeta metav1.Object, ddaSpec *v2alp
 		// not have permissions to write on /tmp, that's why we need to mount
 		// it with write perms.
 		common.GetVolumeForTmp(),
+		common.GetVolumeForRunPath(),
 	}
 
 	volumeMounts := []corev1.VolumeMount{
@@ -96,6 +97,7 @@ func NewDefaultClusterAgentPodTemplateSpec(ddaMeta metav1.Object, ddaSpec *v2alp
 		common.GetVolumeMountForCertificates(),
 		common.GetVolumeMountForAuth(false),
 		common.GetVolumeMountForTmp(),
+		common.GetVolumeMountForRunPath(),
 	}
 
 	podTemplate := &corev1.PodTemplateSpec{
@@ -137,7 +139,10 @@ func defaultPodSpec(ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, v
 			},
 		},
 		Affinity: DefaultAffinity(),
-		Volumes:  volumes,
+		NodeSelector: map[string]string{
+			corev1.LabelOSStable: string(corev1.Linux),
+		},
+		Volumes: volumes,
 		// To be uncommented when the cluster-agent Dockerfile will be updated to use a non-root user by default
 		// SecurityContext: &corev1.PodSecurityContext{
 		// 	RunAsNonRoot: ptr.To(true),

@@ -670,6 +670,14 @@
                   "description": "Registry defines an image registry for the admission controller.",
                   "type": "string"
                 },
+                "registryAllowList": {
+                  "description": "RegistryAllowList restricts which registries can be used for APM library injection.\nWhen non-empty, the admission controller only injects libraries from the listed\nregistries, for all injection modes. It is also enforced by the DatadogCSIDriver managed\nby the operator. An empty list allows all registries.\n(Requires Cluster Agent 7.80.0+ and Datadog CSI Driver 1.3.0+)",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "x-kubernetes-list-type": "set"
+                },
                 "serviceName": {
                   "description": "ServiceName corresponds to the webhook service name.",
                   "type": "string"
@@ -752,7 +760,7 @@
                       "x-kubernetes-list-type": "set"
                     },
                     "injectionMode": {
-                      "description": "InjectionMode is the injection mode to use for libraries injection.\nValid values are: \"auto\", \"init_container\", \"csi\" (experimental, requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+), \"image_volume\" (experimental, requires Cluster Agent 7.77.0+).\nEmpty by default so the Cluster Agent can apply its own defaults.",
+                      "description": "InjectionMode is the injection mode to use for libraries injection.\nValid values are: \"auto\", \"init_container\", \"csi\" (requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+), \"image_volume\" (experimental, requires Cluster Agent 7.77.0+).\nEmpty by default so the Cluster Agent can apply its own defaults.",
                       "enum": [
                         "auto",
                         "init_container",
@@ -1484,6 +1492,17 @@
                   },
                   "type": "object"
                 },
+                "databaseBenchmarks": {
+                  "additionalProperties": false,
+                  "description": "DatabaseBenchmarks contains configuration for database benchmarks.",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled enables database benchmarks. Requires `features.cspm.enabled` to be set to `true`.\nDefault: false",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
                 "enabled": {
                   "description": "Enabled enables Cloud Security Posture Management, including Docker and Kubernetes benchmarks.\nDefault: false",
                   "type": "boolean"
@@ -1500,7 +1519,7 @@
                   "type": "object"
                 },
                 "runInSystemProbe": {
-                  "description": "RunInSystemProbe configures CSPM to send payloads directly from the system-probe, without using the security-agent.\nThis is an experimental feature. Contact support before using.\nDefault: false",
+                  "description": "RunInSystemProbe configures CSPM to run the compliance checks in the system-probe and send\npayloads directly, without using the security-agent.\nRequires Agent 7.77.0 or above; on older Agents this defaults to false.\nDefault: true",
                   "type": "boolean"
                 }
               },
@@ -1570,7 +1589,7 @@
                   "type": "object"
                 },
                 "directSendFromSystemProbe": {
-                  "description": "DirectSendFromSystemProbe configures CWS to send payloads directly from the system-probe, without using the security-agent.\nThis is an experimental feature. Contact support before using.\nDefault: false",
+                  "description": "DirectSendFromSystemProbe configures CWS to send payloads directly from the system-probe, without using the security-agent.\nRequires Agent 7.63.0 or above; on older Agents this defaults to false.\nDefault: true",
                   "type": "boolean"
                 },
                 "enabled": {
@@ -1813,6 +1832,14 @@
                   "type": "array",
                   "x-kubernetes-list-type": "atomic"
                 },
+                "collectionMode": {
+                  "description": "CollectionMode sets how the Cluster Agent collects Kubernetes events from the API server.\n`poll` re-opens a watch on every check run. `watch` streams events through a single\npersistent reflector-backed watch, which avoids dropping events in high-churn clusters.\nRequires Cluster Agent 7.81.1+.\nDefault: unset (the Cluster Agent's default is `poll`)",
+                  "enum": [
+                    "poll",
+                    "watch"
+                  ],
+                  "type": "string"
+                },
                 "unbundleEvents": {
                   "description": "UnbundleEvents enables collection of Kubernetes events as individual events.\nDefault: false",
                   "type": "boolean"
@@ -1914,6 +1941,17 @@
               "additionalProperties": false,
               "description": "GPU monitoring",
               "properties": {
+                "driverEvents": {
+                  "additionalProperties": false,
+                  "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on\nGKE Autopilot.\nDefault: false",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
                 "enabled": {
                   "description": "Enabled enables GPU monitoring core check.\nDefault: false",
                   "type": "boolean"
@@ -1923,11 +1961,19 @@
                   "type": "boolean"
                 },
                 "privilegedMode": {
-                  "description": "PrivilegedMode enables GPU Probe module in System Probe. The module's eBPF\nprobes are disabled; privileged mode is retained for cgroup permission patching.\nTo re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the\ncore agent and system-probe containers via spec.override.nodeAgent.containers.\nDefault: false",
+                  "description": "PrivilegedMode enables GPU Probe module in System Probe. The module's eBPF\nprobes are disabled; privileged mode is retained for cgroup permission patching.\nTo re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the\ncore agent and system-probe containers via spec.override.nodeAgent.containers.\nApplies to NVIDIA GPUs only.\nDefault: false",
                   "type": "boolean"
                 },
                 "requiredRuntimeClassName": {
-                  "description": "PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.\nIf the value is an empty string, the runtime class is not set.\nDefault: nvidia",
+                  "description": "PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.\nIf the value is an empty string, the runtime class is not set.\nDefault: nvidia, or unset when vendor is amd",
+                  "type": "string"
+                },
+                "vendor": {
+                  "description": "Vendor selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings,\nsets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.",
+                  "enum": [
+                    "nvidia",
+                    "amd"
+                  ],
                   "type": "string"
                 }
               },
@@ -1950,6 +1996,40 @@
                     "type": "string"
                   },
                   "description": "ValuesAsTags collects Helm values from a release and uses them as tags\n(Requires Agent and Cluster Agent 7.40.0+).\nDefault: {}",
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "hostProfiler": {
+              "additionalProperties": false,
+              "description": "HostProfiler configuration.",
+              "properties": {
+                "enabled": {
+                  "description": "Enabled enables the Host Profiler.\nDefault: false",
+                  "type": "boolean"
+                },
+                "runAsRoot": {
+                  "description": "RunAsRoot runs the Host Profiler container as root. When false, the container runs as the\ndd-agent user.\nDefault: true",
+                  "type": "boolean"
+                },
+                "seLinuxType": {
+                  "description": "SELinuxType sets the SELinux type for the Host Profiler container and its seccomp setup init container.\nDefault: spc_t",
+                  "type": "string"
+                },
+                "seccomp": {
+                  "additionalProperties": false,
+                  "description": "Seccomp configures the seccomp profile applied to the Host Profiler container.",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled applies the Host Profiler localhost seccomp profile and adds the init container that installs it on the node.\nWhen disabled, the Host Profiler container runs with an Unconfined seccomp profile.\nDefault: true",
+                      "type": "boolean"
+                    },
+                    "loggingEnabled": {
+                      "description": "LoggingEnabled uses the logging seccomp profile instead of the default one.\nHas no effect when the seccomp profile is disabled.\nDefault: false",
+                      "type": "boolean"
+                    }
+                  },
                   "type": "object"
                 }
               },
@@ -2247,6 +2327,10 @@
                     "node_kubelet"
                   ],
                   "type": "string"
+                },
+                "shardingEnabled": {
+                  "description": "`ShardingEnabled` splits the `kubernetes_state_core` check into three check instances (pods, nodes, and all other\nresources), each dispatched as a separate cluster check. (Requires Cluster Agent 7.83.0+) Trade-off: label joins\ncannot cross shards, so pod metrics lose these six node-derived tags: `kube_region`, `kube_zone`,\n`container_runtime_version`, `kernel_version`, `kubelet_version`, `os_image`.\n\nDefault behavior is unchanged when this field is unset.",
+                  "type": "boolean"
                 }
               },
               "type": "object"
@@ -2255,8 +2339,37 @@
               "additionalProperties": false,
               "description": "KubernetesActions configuration.",
               "properties": {
+                "communication": {
+                  "additionalProperties": false,
+                  "description": "Communication selects the channels the Cluster Agent uses to receive Kubernetes actions.\nAt least one channel must be enabled; both can be enabled at the same time.",
+                  "properties": {
+                    "privateActionRunner": {
+                      "additionalProperties": false,
+                      "description": "PrivateActionRunner configures delivery of Kubernetes actions through the Cluster Agent Private Action Runner.",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled enables delivery of Kubernetes actions through the Cluster Agent Private Action Runner.\nWhen enabled, the Cluster Agent Private Action Runner is enabled with self-enrollment, unless it is already\nconfigured with spec.features.privateActionRunner or the cluster-agent.datadoghq.com/private-action-runner-* annotations.\nWhen disabled on Cluster Agent 7.86.0 or greater, Kubernetes actions\nare not allowed in the Private Action Runner even if it is enabled for other workflows.\nDefault: true",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "remoteConfiguration": {
+                      "additionalProperties": false,
+                      "description": "RemoteConfiguration configures delivery of Kubernetes actions through Remote Configuration.",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled enables delivery of Kubernetes actions through Remote Configuration.\nDisabling it requires Cluster Agent 7.86.0 or greater (older versions always use Remote Configuration).\nDefault: true",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
                 "enabled": {
-                  "description": "Enabled enables the Kubernetes Actions feature on the Cluster Agent.\nDefault: false",
+                  "description": "Enabled enables the Kubernetes Actions feature on the Cluster Agent.\nRequires Cluster Agent 7.84.0 or greater.\nDefault: false",
                   "type": "boolean"
                 }
               },
@@ -2782,6 +2895,64 @@
               },
               "type": "object"
             },
+            "privateActionRunner": {
+              "additionalProperties": false,
+              "description": "PrivateActionRunner configuration for the Node Agent and Cluster Agent.",
+              "properties": {
+                "actionsAllowlist": {
+                  "description": "ActionsAllowlist contains additional action patterns allowed on both agents.\nPer-component ActionsAllowlist replaces this list when set, including an empty list.\nTyped allowlists take precedence over private_action_runner.actions_allowlist in customConfigurations.\nBuilt-in actions remain controlled by private_action_runner.default_actions_enabled.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "clusterAgent": {
+                  "additionalProperties": false,
+                  "description": "ClusterAgent configures Private Action Runner on the Cluster Agent.\nOmitted settings inherit the shared feature settings.",
+                  "properties": {
+                    "actionsAllowlist": {
+                      "description": "ActionsAllowlist replaces the shared additional action patterns for this component.\nAn explicit empty list clears inherited additional action patterns.\nTakes precedence over private_action_runner.actions_allowlist in customConfigurations.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "enabled": {
+                      "description": "Enabled overrides the shared Private Action Runner enablement for this component.\nTakes precedence over private_action_runner.enabled in customConfigurations.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
+                "enabled": {
+                  "description": "Enabled enables Private Action Runner on both the Node Agent and Cluster Agent,\nwith self-enrollment by default. Per-component Enabled takes precedence.\nDefault: false",
+                  "type": "boolean"
+                },
+                "kubernetesRemediationsEnabled": {
+                  "description": "KubernetesRemediationsEnabled enables the built-in Kubernetes remediation actions\nand their RBAC permissions on the Cluster Agent Private Action Runner.\nAlso enables Kubernetes Actions unless features.kubernetesActions.enabled is explicitly false.\nDefault: false",
+                  "type": "boolean"
+                },
+                "nodeAgent": {
+                  "additionalProperties": false,
+                  "description": "NodeAgent configures Private Action Runner on the Node Agent.\nOmitted settings inherit the shared feature settings.",
+                  "properties": {
+                    "actionsAllowlist": {
+                      "description": "ActionsAllowlist replaces the shared additional action patterns for this component.\nAn explicit empty list clears inherited additional action patterns.\nTakes precedence over private_action_runner.actions_allowlist in customConfigurations.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "enabled": {
+                      "description": "Enabled overrides the shared Private Action Runner enablement for this component.\nTakes precedence over private_action_runner.enabled in customConfigurations.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
             "processDiscovery": {
               "additionalProperties": false,
               "description": "ProcessDiscovery configuration.",
@@ -2848,11 +3019,11 @@
                       "type": "boolean"
                     },
                     "overlayFSDirectScan": {
-                      "description": "Enable this option to enable experimental overlayFS direct scan.\nDefault: false",
+                      "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nFor Agent 7.87 and later, SBOMs of containerd images scanned without\n`SYS_ADMIN` can include packages from directories that a later image\nlayer replaced.\nDefault: false",
                       "type": "boolean"
                     },
                     "uncompressedLayersSupport": {
-                      "description": "Enable this option to enable support for uncompressed layers.\nDefault: false",
+                      "description": "Enable this option to mount the container runtime storage in the Agent\ncontainer and grant it the `SYS_ADMIN` capability. Agent versions earlier\nthan 7.87 need both to scan containerd images when the runtime discards\ntheir compressed layers. For Agent 7.87 and later, the Operator mounts the\nstorage by default for in-place scans. Agent 7.87 and later use\n`SYS_ADMIN` to find directories that a later image layer replaced in\ncontainerd images.\nDefault: false",
                       "type": "boolean"
                     }
                   },
@@ -3048,7 +3219,7 @@
                   "description": "APM configures APM/Single Step Instrumentation settings for the managed CSI driver.",
                   "properties": {
                     "pullSecrets": {
-                      "description": "PullSecrets are kubernetes.io/dockerconfigjson Secrets used to download APM\nlibraries from private registries. Propagated to the managed DatadogCSIDriver as\nspec.apm.pullSecrets. Restart the CSI DaemonSet after rotating these Secrets.\nNot supported on GKE Autopilot.",
+                      "description": "PullSecrets are kubernetes.io/dockerconfigjson Secrets used to download APM\nlibraries from private registries. Propagated to the managed DatadogCSIDriver as\nspec.apm.pullSecrets. Restart the CSI DaemonSet after rotating these Secrets.",
                       "items": {
                         "additionalProperties": false,
                         "description": "LocalObjectReference contains enough information to let you locate the\nreferenced object inside the same namespace.",
@@ -5233,7 +5404,7 @@
                       "x-kubernetes-list-type": "map"
                     },
                     "healthPort": {
-                      "description": "HealthPort of the container for the internal liveness probe.\nMust be the same as the Liveness/Readiness probes.",
+                      "description": "HealthPort of the container for the internal liveness probe.\nThe liveness, readiness and startup probes that use the default health port, or that set\nno handler, are moved to this port. A probe that sets its own handler keeps its port.",
                       "format": "int32",
                       "type": "integer"
                     },
@@ -9711,6 +9882,14 @@
                       "description": "Registry defines an image registry for the admission controller.",
                       "type": "string"
                     },
+                    "registryAllowList": {
+                      "description": "RegistryAllowList restricts which registries can be used for APM library injection.\nWhen non-empty, the admission controller only injects libraries from the listed\nregistries, for all injection modes. It is also enforced by the DatadogCSIDriver managed\nby the operator. An empty list allows all registries.\n(Requires Cluster Agent 7.80.0+ and Datadog CSI Driver 1.3.0+)",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array",
+                      "x-kubernetes-list-type": "set"
+                    },
                     "serviceName": {
                       "description": "ServiceName corresponds to the webhook service name.",
                       "type": "string"
@@ -9793,7 +9972,7 @@
                           "x-kubernetes-list-type": "set"
                         },
                         "injectionMode": {
-                          "description": "InjectionMode is the injection mode to use for libraries injection.\nValid values are: \"auto\", \"init_container\", \"csi\" (experimental, requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+), \"image_volume\" (experimental, requires Cluster Agent 7.77.0+).\nEmpty by default so the Cluster Agent can apply its own defaults.",
+                          "description": "InjectionMode is the injection mode to use for libraries injection.\nValid values are: \"auto\", \"init_container\", \"csi\" (requires Cluster Agent 7.76.0+ and Datadog CSI Driver 1.2.0+), \"image_volume\" (experimental, requires Cluster Agent 7.77.0+).\nEmpty by default so the Cluster Agent can apply its own defaults.",
                           "enum": [
                             "auto",
                             "init_container",
@@ -10525,6 +10704,17 @@
                       },
                       "type": "object"
                     },
+                    "databaseBenchmarks": {
+                      "additionalProperties": false,
+                      "description": "DatabaseBenchmarks contains configuration for database benchmarks.",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled enables database benchmarks. Requires `features.cspm.enabled` to be set to `true`.\nDefault: false",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "enabled": {
                       "description": "Enabled enables Cloud Security Posture Management, including Docker and Kubernetes benchmarks.\nDefault: false",
                       "type": "boolean"
@@ -10541,7 +10731,7 @@
                       "type": "object"
                     },
                     "runInSystemProbe": {
-                      "description": "RunInSystemProbe configures CSPM to send payloads directly from the system-probe, without using the security-agent.\nThis is an experimental feature. Contact support before using.\nDefault: false",
+                      "description": "RunInSystemProbe configures CSPM to run the compliance checks in the system-probe and send\npayloads directly, without using the security-agent.\nRequires Agent 7.77.0 or above; on older Agents this defaults to false.\nDefault: true",
                       "type": "boolean"
                     }
                   },
@@ -10611,7 +10801,7 @@
                       "type": "object"
                     },
                     "directSendFromSystemProbe": {
-                      "description": "DirectSendFromSystemProbe configures CWS to send payloads directly from the system-probe, without using the security-agent.\nThis is an experimental feature. Contact support before using.\nDefault: false",
+                      "description": "DirectSendFromSystemProbe configures CWS to send payloads directly from the system-probe, without using the security-agent.\nRequires Agent 7.63.0 or above; on older Agents this defaults to false.\nDefault: true",
                       "type": "boolean"
                     },
                     "enabled": {
@@ -10854,6 +11044,14 @@
                       "type": "array",
                       "x-kubernetes-list-type": "atomic"
                     },
+                    "collectionMode": {
+                      "description": "CollectionMode sets how the Cluster Agent collects Kubernetes events from the API server.\n`poll` re-opens a watch on every check run. `watch` streams events through a single\npersistent reflector-backed watch, which avoids dropping events in high-churn clusters.\nRequires Cluster Agent 7.81.1+.\nDefault: unset (the Cluster Agent's default is `poll`)",
+                      "enum": [
+                        "poll",
+                        "watch"
+                      ],
+                      "type": "string"
+                    },
                     "unbundleEvents": {
                       "description": "UnbundleEvents enables collection of Kubernetes events as individual events.\nDefault: false",
                       "type": "boolean"
@@ -10955,6 +11153,17 @@
                   "additionalProperties": false,
                   "description": "GPU monitoring",
                   "properties": {
+                    "driverEvents": {
+                      "additionalProperties": false,
+                      "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on\nGKE Autopilot.\nDefault: false",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "enabled": {
                       "description": "Enabled enables GPU monitoring core check.\nDefault: false",
                       "type": "boolean"
@@ -10964,11 +11173,19 @@
                       "type": "boolean"
                     },
                     "privilegedMode": {
-                      "description": "PrivilegedMode enables GPU Probe module in System Probe. The module's eBPF\nprobes are disabled; privileged mode is retained for cgroup permission patching.\nTo re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the\ncore agent and system-probe containers via spec.override.nodeAgent.containers.\nDefault: false",
+                      "description": "PrivilegedMode enables GPU Probe module in System Probe. The module's eBPF\nprobes are disabled; privileged mode is retained for cgroup permission patching.\nTo re-enable the eBPF probes, set DD_GPU_MONITORING_ENABLE_EBPF_PROBES=true on the\ncore agent and system-probe containers via spec.override.nodeAgent.containers.\nApplies to NVIDIA GPUs only.\nDefault: false",
                       "type": "boolean"
                     },
                     "requiredRuntimeClassName": {
-                      "description": "PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.\nIf the value is an empty string, the runtime class is not set.\nDefault: nvidia",
+                      "description": "PodRuntimeClassName specifies the runtime class name required for the GPU monitoring feature.\nIf the value is an empty string, the runtime class is not set.\nDefault: nvidia, or unset when vendor is amd",
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "description": "Vendor selects the GPU vendor on the nodes: `nvidia` (default) or `amd`. With `amd`, the Operator skips NVIDIA-specific settings,\nsets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.",
+                      "enum": [
+                        "nvidia",
+                        "amd"
+                      ],
                       "type": "string"
                     }
                   },
@@ -10991,6 +11208,40 @@
                         "type": "string"
                       },
                       "description": "ValuesAsTags collects Helm values from a release and uses them as tags\n(Requires Agent and Cluster Agent 7.40.0+).\nDefault: {}",
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "hostProfiler": {
+                  "additionalProperties": false,
+                  "description": "HostProfiler configuration.",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled enables the Host Profiler.\nDefault: false",
+                      "type": "boolean"
+                    },
+                    "runAsRoot": {
+                      "description": "RunAsRoot runs the Host Profiler container as root. When false, the container runs as the\ndd-agent user.\nDefault: true",
+                      "type": "boolean"
+                    },
+                    "seLinuxType": {
+                      "description": "SELinuxType sets the SELinux type for the Host Profiler container and its seccomp setup init container.\nDefault: spc_t",
+                      "type": "string"
+                    },
+                    "seccomp": {
+                      "additionalProperties": false,
+                      "description": "Seccomp configures the seccomp profile applied to the Host Profiler container.",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled applies the Host Profiler localhost seccomp profile and adds the init container that installs it on the node.\nWhen disabled, the Host Profiler container runs with an Unconfined seccomp profile.\nDefault: true",
+                          "type": "boolean"
+                        },
+                        "loggingEnabled": {
+                          "description": "LoggingEnabled uses the logging seccomp profile instead of the default one.\nHas no effect when the seccomp profile is disabled.\nDefault: false",
+                          "type": "boolean"
+                        }
+                      },
                       "type": "object"
                     }
                   },
@@ -11288,6 +11539,10 @@
                         "node_kubelet"
                       ],
                       "type": "string"
+                    },
+                    "shardingEnabled": {
+                      "description": "`ShardingEnabled` splits the `kubernetes_state_core` check into three check instances (pods, nodes, and all other\nresources), each dispatched as a separate cluster check. (Requires Cluster Agent 7.83.0+) Trade-off: label joins\ncannot cross shards, so pod metrics lose these six node-derived tags: `kube_region`, `kube_zone`,\n`container_runtime_version`, `kernel_version`, `kubelet_version`, `os_image`.\n\nDefault behavior is unchanged when this field is unset.",
+                      "type": "boolean"
                     }
                   },
                   "type": "object"
@@ -11296,8 +11551,37 @@
                   "additionalProperties": false,
                   "description": "KubernetesActions configuration.",
                   "properties": {
+                    "communication": {
+                      "additionalProperties": false,
+                      "description": "Communication selects the channels the Cluster Agent uses to receive Kubernetes actions.\nAt least one channel must be enabled; both can be enabled at the same time.",
+                      "properties": {
+                        "privateActionRunner": {
+                          "additionalProperties": false,
+                          "description": "PrivateActionRunner configures delivery of Kubernetes actions through the Cluster Agent Private Action Runner.",
+                          "properties": {
+                            "enabled": {
+                              "description": "Enabled enables delivery of Kubernetes actions through the Cluster Agent Private Action Runner.\nWhen enabled, the Cluster Agent Private Action Runner is enabled with self-enrollment, unless it is already\nconfigured with spec.features.privateActionRunner or the cluster-agent.datadoghq.com/private-action-runner-* annotations.\nWhen disabled on Cluster Agent 7.86.0 or greater, Kubernetes actions\nare not allowed in the Private Action Runner even if it is enabled for other workflows.\nDefault: true",
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "remoteConfiguration": {
+                          "additionalProperties": false,
+                          "description": "RemoteConfiguration configures delivery of Kubernetes actions through Remote Configuration.",
+                          "properties": {
+                            "enabled": {
+                              "description": "Enabled enables delivery of Kubernetes actions through Remote Configuration.\nDisabling it requires Cluster Agent 7.86.0 or greater (older versions always use Remote Configuration).\nDefault: true",
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "enabled": {
-                      "description": "Enabled enables the Kubernetes Actions feature on the Cluster Agent.\nDefault: false",
+                      "description": "Enabled enables the Kubernetes Actions feature on the Cluster Agent.\nRequires Cluster Agent 7.84.0 or greater.\nDefault: false",
                       "type": "boolean"
                     }
                   },
@@ -11823,6 +12107,64 @@
                   },
                   "type": "object"
                 },
+                "privateActionRunner": {
+                  "additionalProperties": false,
+                  "description": "PrivateActionRunner configuration for the Node Agent and Cluster Agent.",
+                  "properties": {
+                    "actionsAllowlist": {
+                      "description": "ActionsAllowlist contains additional action patterns allowed on both agents.\nPer-component ActionsAllowlist replaces this list when set, including an empty list.\nTyped allowlists take precedence over private_action_runner.actions_allowlist in customConfigurations.\nBuilt-in actions remain controlled by private_action_runner.default_actions_enabled.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "clusterAgent": {
+                      "additionalProperties": false,
+                      "description": "ClusterAgent configures Private Action Runner on the Cluster Agent.\nOmitted settings inherit the shared feature settings.",
+                      "properties": {
+                        "actionsAllowlist": {
+                          "description": "ActionsAllowlist replaces the shared additional action patterns for this component.\nAn explicit empty list clears inherited additional action patterns.\nTakes precedence over private_action_runner.actions_allowlist in customConfigurations.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "enabled": {
+                          "description": "Enabled overrides the shared Private Action Runner enablement for this component.\nTakes precedence over private_action_runner.enabled in customConfigurations.",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "enabled": {
+                      "description": "Enabled enables Private Action Runner on both the Node Agent and Cluster Agent,\nwith self-enrollment by default. Per-component Enabled takes precedence.\nDefault: false",
+                      "type": "boolean"
+                    },
+                    "kubernetesRemediationsEnabled": {
+                      "description": "KubernetesRemediationsEnabled enables the built-in Kubernetes remediation actions\nand their RBAC permissions on the Cluster Agent Private Action Runner.\nAlso enables Kubernetes Actions unless features.kubernetesActions.enabled is explicitly false.\nDefault: false",
+                      "type": "boolean"
+                    },
+                    "nodeAgent": {
+                      "additionalProperties": false,
+                      "description": "NodeAgent configures Private Action Runner on the Node Agent.\nOmitted settings inherit the shared feature settings.",
+                      "properties": {
+                        "actionsAllowlist": {
+                          "description": "ActionsAllowlist replaces the shared additional action patterns for this component.\nAn explicit empty list clears inherited additional action patterns.\nTakes precedence over private_action_runner.actions_allowlist in customConfigurations.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "enabled": {
+                          "description": "Enabled overrides the shared Private Action Runner enablement for this component.\nTakes precedence over private_action_runner.enabled in customConfigurations.",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
                 "processDiscovery": {
                   "additionalProperties": false,
                   "description": "ProcessDiscovery configuration.",
@@ -11889,11 +12231,11 @@
                           "type": "boolean"
                         },
                         "overlayFSDirectScan": {
-                          "description": "Enable this option to enable experimental overlayFS direct scan.\nDefault: false",
+                          "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nFor Agent 7.87 and later, SBOMs of containerd images scanned without\n`SYS_ADMIN` can include packages from directories that a later image\nlayer replaced.\nDefault: false",
                           "type": "boolean"
                         },
                         "uncompressedLayersSupport": {
-                          "description": "Enable this option to enable support for uncompressed layers.\nDefault: false",
+                          "description": "Enable this option to mount the container runtime storage in the Agent\ncontainer and grant it the `SYS_ADMIN` capability. Agent versions earlier\nthan 7.87 need both to scan containerd images when the runtime discards\ntheir compressed layers. For Agent 7.87 and later, the Operator mounts the\nstorage by default for in-place scans. Agent 7.87 and later use\n`SYS_ADMIN` to find directories that a later image layer replaced in\ncontainerd images.\nDefault: false",
                           "type": "boolean"
                         }
                       },

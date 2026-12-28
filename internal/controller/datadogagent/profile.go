@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -32,6 +33,7 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	"github.com/DataDog/datadog-operator/pkg/trace"
 )
 
 func sendProfileEnabledMetric(enabled bool) {
@@ -54,7 +56,10 @@ func setProfileCondition(profile *v1alpha1.DatadogAgentProfile, conditionType st
 // - returns a list of profiles that should be applied (including the default profile)
 // - configures node labels based on the profiles that are applied
 // - applies profile status updates in k8s
-func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.NamespacedName, ddaMaxUnavailable intstr.IntOrString, defaultDDAI *v1alpha1.DatadogAgentInternal) ([]*v1alpha1.DatadogAgentProfile, error) {
+func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.NamespacedName, ddaMaxUnavailable intstr.IntOrString, defaultDDAI *v1alpha1.DatadogAgentInternal) (_ []*v1alpha1.DatadogAgentProfile, err error) {
+	span, ctx := trace.StartSpan(ctx)
+	defer trace.FinishSpan(span, &err)
+
 	logger := ctrl.LoggerFrom(ctx)
 	now := metav1.Now()
 	// start with the default profile so that on error, at minimum the default profile is applied
@@ -65,9 +70,8 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 	baseDefaultSpec := defaultDDAI.Spec.DeepCopy()
 	accumulatedDefaultSpec := defaultDDAI.Spec.DeepCopy()
 
-	// list and sort profiles
 	profilesList := v1alpha1.DatadogAgentProfileList{}
-	if err := r.client.List(ctx, &profilesList); err != nil {
+	if err = r.client.List(ctx, &profilesList, client.InNamespace(dsNSName.Namespace)); err != nil {
 		return appliedProfiles, fmt.Errorf("unable to list DatadogAgentProfiles: %w", err)
 	}
 	sortedProfiles := agentprofile.SortProfiles(profilesList.Items)
@@ -86,6 +90,13 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 
 	// csInfo holds create strategy data per profile
 	csInfo := make(map[types.NamespacedName]*agentprofile.CreateStrategyInfo)
+
+	// During the migration to namespace-scoped node labels, nodes keep the
+	// legacy shared label until no DaemonSet selects with it.
+	legacyLabelInUse, err := agentprofile.LegacyProfileLabelInUse(ctx, r.client)
+	if err != nil {
+		return appliedProfiles, fmt.Errorf("unable to check legacy profile label usage: %w", err)
+	}
 
 	for _, profile := range sortedProfiles {
 		originalStatus := profile.Status.DeepCopy()
@@ -141,7 +152,9 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 		return appliedProfiles, err
 	}
 
-	if err := r.labelNodesWithProfiles(ctx, profilesByNode); err != nil {
+	r.markCrossNamespaceProfiles(ctx, dsNSName.Namespace, now)
+
+	if err := r.labelNodesWithProfiles(ctx, profilesByNode, dsNSName.Namespace, legacyLabelInUse); err != nil {
 		return appliedProfiles, fmt.Errorf("unable to label nodes with profiles: %w", err)
 	}
 
@@ -150,6 +163,31 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 	}
 
 	return appliedProfiles, nil
+}
+
+// markCrossNamespaceProfiles marks profiles outside the DatadogAgent namespace
+// as not applied. Profiles only apply to the DatadogAgent in their own
+// namespace, so without this, a profile that used to apply across namespaces
+// would keep reporting Applied=True after it stopped being used.
+func (r *Reconciler) markCrossNamespaceProfiles(ctx context.Context, ddaNamespace string, now metav1.Time) {
+	logger := ctrl.LoggerFrom(ctx)
+
+	profilesList := v1alpha1.DatadogAgentProfileList{}
+	if err := r.client.List(ctx, &profilesList); err != nil {
+		logger.Error(err, "unable to list DatadogAgentProfiles")
+		return
+	}
+	for i := range profilesList.Items {
+		profile := &profilesList.Items[i]
+		if profile.Namespace == ddaNamespace {
+			continue
+		}
+		originalStatus := profile.Status.DeepCopy()
+		setProfileCondition(profile, agentprofile.AppliedConditionType, metav1.ConditionFalse, now, agentprofile.NoDatadogAgentConditionReason,
+			"No DatadogAgent in this namespace. DatadogAgentProfiles only apply to DatadogAgents in the same namespace.")
+		profile.Status.CreateStrategy = nil
+		r.syncProfileStatus(ctx, profile, originalStatus, now)
+	}
 }
 
 // enforceCreateStrategy updates create-strategy status for applied profiles and
@@ -208,7 +246,7 @@ func (r *Reconciler) getProfileDaemonSet(ctx context.Context, profile *v1alpha1.
 	return nil, fmt.Errorf("no valid daemonset found")
 }
 
-func (r *Reconciler) applyProfilesToDDAISpec(baseDDAI, defaultDDAI *v1alpha1.DatadogAgentInternal, profiles []*v1alpha1.DatadogAgentProfile) ([]*v1alpha1.DatadogAgentInternal, error) {
+func (r *Reconciler) applyProfilesToDDAISpec(ctx context.Context, baseDDAI, defaultDDAI *v1alpha1.DatadogAgentInternal, profiles []*v1alpha1.DatadogAgentProfile) ([]*v1alpha1.DatadogAgentInternal, error) {
 	ddais := []*v1alpha1.DatadogAgentInternal{}
 
 	// For all profiles, create DDAI objects
@@ -221,7 +259,7 @@ func (r *Reconciler) applyProfilesToDDAISpec(baseDDAI, defaultDDAI *v1alpha1.Dat
 		if agentprofile.IsDefaultProfile(profile.Namespace, profile.Name) {
 			sourceDDAI = defaultDDAI
 		}
-		mergedDDAI, err := r.computeProfileMerge(sourceDDAI, profile)
+		mergedDDAI, err := r.computeProfileMerge(ctx, sourceDDAI, profile)
 		if err != nil {
 			return nil, err
 		}
@@ -231,7 +269,7 @@ func (r *Reconciler) applyProfilesToDDAISpec(baseDDAI, defaultDDAI *v1alpha1.Dat
 	return ddais, nil
 }
 
-func (r *Reconciler) computeProfileMerge(ddai *v1alpha1.DatadogAgentInternal, profile *v1alpha1.DatadogAgentProfile) (*v1alpha1.DatadogAgentInternal, error) {
+func (r *Reconciler) computeProfileMerge(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, profile *v1alpha1.DatadogAgentProfile) (*v1alpha1.DatadogAgentInternal, error) {
 	// Copy the original DDAI and apply profile spec to create a fake "DDAI" to merge
 	profileDDAI := ddai.DeepCopy()
 	baseDDAI := ddai.DeepCopy()
@@ -246,7 +284,7 @@ func (r *Reconciler) computeProfileMerge(ddai *v1alpha1.DatadogAgentInternal, pr
 	baseDDAI.GetObjectKind().SetGroupVersionKind(getDDAIGVK())
 	profileDDAI.GetObjectKind().SetGroupVersionKind(getDDAIGVK())
 	// Server side apply to merge DDAIs
-	obj, err := r.ssaMergeCRD(baseDDAI, profileDDAI)
+	obj, err := r.ssaMergeCRD(ctx, baseDDAI, profileDDAI)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +372,7 @@ func setProfileDDAIAffinity(ddai *v1alpha1.DatadogAgentInternal, profile *v1alph
 	if !ok || override == nil {
 		override = &v2alpha1.DatadogAgentComponentOverride{}
 	}
-	return common.MergeAffinities(override.Affinity, agentprofile.AffinityOverride(profile))
+	return common.MergeAffinities(override.Affinity, agentprofile.AffinityOverride(profile, ddai.Namespace))
 }
 
 func setProfileDDAIMeta(ddai *v1alpha1.DatadogAgentInternal, profile *v1alpha1.DatadogAgentProfile) error {
@@ -361,7 +399,7 @@ func setProfileDDAIMeta(ddai *v1alpha1.DatadogAgentInternal, profile *v1alpha1.D
 		}
 		ddai.Annotations[kubernetes.ProviderAnnotationKey] = v
 	}
-	// todo (mackjmr): Remove this once Host Profiler is moved to CRD/ annotation support is removed.
+	// todo (mackjmr): Remove this once Host Profiler annotation support is removed (superseded by spec.features.hostProfiler).
 	// Propagate the host-profiler experimental annotations from the profile onto the DDAI
 	// so a DAP can enable/configure host profiler only on the nodes it targets, independent
 	// of the DDA-level annotation.
@@ -387,7 +425,7 @@ func (r *Reconciler) addDDAIStatusToProfileStatus(ctx context.Context, profile *
 	ddai := &v1alpha1.DatadogAgentInternal{}
 	if err := r.client.Get(ctx, types.NamespacedName{Name: ddaiName, Namespace: ddaiNamespace}, ddai); err != nil {
 		if !apierrors.IsNotFound(err) {
-			r.log.Error(err, "unexpected error during DDAI get", "datadogagentprofile", profile.Name, "datadogagentprofile_namespace", profile.Namespace)
+			ctrl.LoggerFrom(ctx).Error(err, "unexpected error during DDAI get", "datadogagentprofile", profile.Name, "datadogagentprofile_namespace", profile.Namespace)
 			return
 		}
 		// Leave a new profile untouched until its DDAI is created, but clear

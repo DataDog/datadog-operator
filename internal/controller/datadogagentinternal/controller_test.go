@@ -11,17 +11,15 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 	"github.com/stretchr/testify/assert"
-
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 )
 
 func TestDefaultDataPlaneEnabled(t *testing.T) {
@@ -177,27 +175,4 @@ func hasAllNodeLevelRbacResources(policyRules []rbacv1.PolicyRule) bool {
 		}
 	}
 	return len(nodeLevelResources) == 0
-}
-
-// dummyManager mocks the metric forwarder by implementing the metricForwardersManager interface
-// the metricForwardersManager logic is tested in the util/datadog package
-type dummyManager struct{}
-
-func (dummyManager) Register(client.Object) {
-}
-
-func (dummyManager) Unregister(client.Object) {
-}
-
-func (dummyManager) ProcessError(client.Object, error) {
-}
-
-func (dummyManager) ProcessEvent(client.Object, datadog.Event) {
-}
-
-func (dummyManager) MetricsForwarderStatusForObj(obj client.Object) *datadog.ConditionCommon {
-	return nil
-}
-
-func (dummyManager) SetEnabledFeatures(obj client.Object, features []string) {
 }

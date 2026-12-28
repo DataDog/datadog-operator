@@ -1235,6 +1235,7 @@ func TestPromoteDatadogAgentExperiment_ConfigVersionUpdatedAfterSuccess(t *testi
 // mockRCClient is a minimal RCClient used to test package state updates.
 type mockRCClient struct {
 	state           []*pbgo.PackageState
+	stateHistory    [][]*pbgo.PackageState
 	taskHistory     []*pbgo.PackageStateTask
 	refreshCalls    int
 	refreshErr      error
@@ -1303,6 +1304,7 @@ func clonePackageStates(packages []*pbgo.PackageState) []*pbgo.PackageState {
 
 func (m *mockRCClient) SetInstallerPackages(packages []*pbgo.PackageState) {
 	m.state = packages
+	m.stateHistory = append(m.stateHistory, clonePackageStates(packages))
 	for _, pkg := range packages {
 		if pkg.GetTask() == nil {
 			continue
@@ -1324,19 +1326,41 @@ func testDaemonWithRC(initialState []*pbgo.PackageState) (*Daemon, *mockRCClient
 // --- setTaskState tests ---
 
 func TestSetTaskState_Running(t *testing.T) {
-	d, rc := testDaemonWithRC([]*pbgo.PackageState{
-		{Package: "datadog-operator", StableVersion: "1.0.0"},
-	})
+	original := &pbgo.PackageState{
+		Package:                 "datadog-operator",
+		StableVersion:           "1.0.0",
+		ExperimentVersion:       "1.1.0",
+		StableConfigVersion:     "stable-config",
+		ExperimentConfigVersion: "experiment-config",
+		RunningVersion:          "0.9.0",
+		RunningConfigVersion:    "running-config",
+		HeartbeatTimestamp:      1234,
+		Completion:              0.5,
+		ProcessStates:           map[string]string{"agent": "running"},
+	}
+	d, rc := testDaemonWithRC([]*pbgo.PackageState{original})
 	d.setTaskState("datadog-operator", "task-1", pbgo.TaskState_RUNNING, nil)
 
 	require.Len(t, rc.state, 1)
 	pkg := rc.state[0]
+	assert.NotSame(t, original, pkg)
 	assert.Equal(t, "datadog-operator", pkg.Package)
 	assert.Equal(t, "1.0.0", pkg.StableVersion)
+	assert.Equal(t, "1.1.0", pkg.ExperimentVersion)
+	assert.Equal(t, "stable-config", pkg.StableConfigVersion)
+	assert.Equal(t, "experiment-config", pkg.ExperimentConfigVersion)
+	assert.Equal(t, "0.9.0", pkg.RunningVersion)
+	assert.Equal(t, "running-config", pkg.RunningConfigVersion)
+	assert.Equal(t, uint64(1234), pkg.HeartbeatTimestamp)
+	assert.Equal(t, float32(0.5), pkg.Completion)
+	assert.Equal(t, map[string]string{"agent": "running"}, pkg.ProcessStates)
 	require.NotNil(t, pkg.Task)
 	assert.Equal(t, "task-1", pkg.Task.Id)
 	assert.Equal(t, pbgo.TaskState_RUNNING, pkg.Task.State)
 	assert.Nil(t, pkg.Task.Error)
+	assert.Nil(t, original.Task, "the previously published package snapshot must remain immutable")
+	pkg.ProcessStates["agent"] = "stopped"
+	assert.Equal(t, "running", original.ProcessStates["agent"], "the previous snapshot's process states must remain immutable")
 }
 
 func TestSetTaskState_Done(t *testing.T) {
@@ -1547,12 +1571,149 @@ func TestDaemonStartReturnsManagedInstallationForwarderErrors(t *testing.T) {
 	}
 }
 
+func TestDaemonStartPublishesManagedInstallationStateAtomically(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		operationID  string
+		desiredState managedAgentInstallationDesiredState
+		taskState    pbgo.TaskState
+		ddaConfigID  string
+		withoutDDA   bool
+		wantStable   string
+	}{
+		{
+			name:         "completed install",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_DONE,
+			ddaConfigID:  testAddonInstallOperationID,
+			wantStable:   testAddonInstallOperationID,
+		},
+		{
+			name:         "completed install after promotion",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_DONE,
+			ddaConfigID:  "promoted-config",
+			wantStable:   "promoted-config",
+		},
+		{
+			name:         "completed install with authoritative empty config",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_DONE,
+			withoutDDA:   true,
+		},
+		{
+			name:         "completed uninstall",
+			operationID:  testAddonUninstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateAbsent,
+			taskState:    pbgo.TaskState_DONE,
+			ddaConfigID:  testAddonInstallOperationID,
+		},
+		{
+			name:         "terminal error",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_ERROR,
+			ddaConfigID:  testAddonInstallOperationID,
+			wantStable:   testAddonInstallOperationID,
+		},
+		{
+			name:         "terminal invalid state",
+			operationID:  testAddonInstallOperationID,
+			desiredState: managedAgentInstallationDesiredStateInstalled,
+			taskState:    pbgo.TaskState_INVALID_STATE,
+			ddaConfigID:  testAddonInstallOperationID,
+			wantStable:   testAddonInstallOperationID,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var objects []client.Object
+			if !test.withoutDDA {
+				objects = append(objects, testFleetManagedDatadogAgent(t, "", test.ddaConfigID))
+			}
+			initial := &pbgo.PackageState{
+				Package:             packageDatadogOperator,
+				StableConfigVersion: remoteconfig.InstallerStateUnknownConfigVersion,
+				ProcessStates:       map[string]string{"agent": "running"},
+			}
+			daemon, kubeClient, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{initial}, objects...)
+			raw := testManagedAgentInstallationIntent(t, test.operationID, test.desiredState)
+			putManagedAgentInstallationIntentConfigMap(t, kubeClient, raw)
+			command := testManagedAgentInstallationCommand(t, test.operationID, test.desiredState)
+			var taskErr error
+			if test.taskState == pbgo.TaskState_ERROR || test.taskState == pbgo.TaskState_INVALID_STATE {
+				taskErr = errors.New("persisted terminal failure")
+			}
+			require.NoError(t, daemon.writeManagedAgentInstallationState(context.Background(), managedAgentInstallationStateFromCommand(command, test.taskState, taskErr)))
+			daemon.cache = &recordingCache{informer: &recordingInformer{}}
+			daemon.managedAgentInstallationIntentsEnabled = true
+			rcClient.stateHistory = nil
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			require.NoError(t, daemon.Start(ctx))
+
+			require.Len(t, rcClient.stateHistory, 1, "startup must not publish config before its persisted task")
+			require.Len(t, rcClient.stateHistory[0], 1)
+			published := rcClient.stateHistory[0][0]
+			assert.Equal(t, test.wantStable, published.GetStableConfigVersion())
+			assert.Empty(t, published.GetExperimentConfigVersion())
+			require.NotNil(t, published.GetTask())
+			assert.Equal(t, test.operationID, published.GetTask().GetId())
+			assert.Equal(t, test.taskState, published.GetTask().GetState())
+			assert.Equal(t, map[string]string{"agent": "running"}, published.GetProcessStates())
+			assert.Equal(t, remoteconfig.InstallerStateUnknownConfigVersion, initial.GetStableConfigVersion())
+			assert.Nil(t, initial.GetTask(), "the previous snapshot must remain immutable")
+		})
+	}
+}
+
+func TestDaemonStartPreservesDisabledAndUnmanagedRehydration(t *testing.T) {
+	t.Run("managed intents disabled", func(t *testing.T) {
+		dda := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+		daemon, _, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{{
+			Package:             packageDatadogOperator,
+			StableConfigVersion: remoteconfig.InstallerStateUnknownConfigVersion,
+		}}, dda)
+		daemon.cache = &recordingCache{informer: &recordingInformer{}}
+		daemon.managedAgentInstallationIntentsEnabled = false
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		require.NoError(t, daemon.Start(ctx))
+
+		require.Len(t, rcClient.stateHistory, 1)
+		assert.Equal(t, testAddonInstallOperationID, rcClient.stateHistory[0][0].GetStableConfigVersion())
+		assert.Nil(t, rcClient.stateHistory[0][0].GetTask())
+	})
+
+	t.Run("unmanaged target", func(t *testing.T) {
+		dda := testDDAObject("")
+		daemon, _, rcClient := testManagedAgentInstallationDaemon([]*pbgo.PackageState{{
+			Package:             packageDatadogOperator,
+			StableConfigVersion: remoteconfig.InstallerStateUnknownConfigVersion,
+		}}, dda)
+		daemon.cache = &recordingCache{informer: &recordingInformer{}}
+		daemon.managedAgentInstallationIntentsEnabled = true
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		require.NoError(t, daemon.Start(ctx))
+
+		require.Len(t, rcClient.stateHistory, 1)
+		assert.Equal(t, fleetUnmanagedConfigVersion, rcClient.stateHistory[0][0].GetStableConfigVersion())
+		assert.Nil(t, rcClient.stateHistory[0][0].GetTask())
+	})
+}
+
 func TestDaemonStartContinuesAfterManagedInstallationRehydrationFailure(t *testing.T) {
 	stateConfigMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Namespace: managedAgentInstallationStateKey.Namespace,
 		Name:      managedAgentInstallationStateKey.Name,
 	}}
-	daemon, _, _ := testManagedAgentInstallationDaemon(
+	daemon, _, rcClient := testManagedAgentInstallationDaemon(
 		[]*pbgo.PackageState{{Package: packageDatadogOperator}},
 		stateConfigMap,
 	)
@@ -1563,6 +1724,7 @@ func TestDaemonStartContinuesAfterManagedInstallationRehydrationFailure(t *testi
 	cancel()
 
 	require.NoError(t, daemon.Start(ctx))
+	assert.Empty(t, rcClient.stateHistory, "an unreadable persisted state must not publish DDA config without its task")
 }
 
 func TestDispatchRemoteAPIRequestRequiresRevisionsForExperiments(t *testing.T) {

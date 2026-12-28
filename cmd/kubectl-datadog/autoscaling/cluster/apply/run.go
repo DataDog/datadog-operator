@@ -19,7 +19,7 @@ import (
 	"github.com/davecgh/go-spew/spew"
 	"github.com/fatih/color"
 	"github.com/pkg/browser"
-	"helm.sh/helm/v3/pkg/registry"
+	"helm.sh/helm/v4/pkg/registry"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
@@ -242,9 +242,9 @@ func createCloudFormationStacks(ctx context.Context, cli *clients.Clients, opts 
 		if err != nil {
 			return "", fmt.Errorf("failed to get cluster OIDC issuer URL: %w", err)
 		}
-		oidcArn, err := commoneks.EnsureOIDCProvider(ctx, cli.IAM, issuerURL)
+		oidcArn, createOIDCProvider, err := resolveOIDCProvider(ctx, cli.IAM, ddStack, issuerURL)
 		if err != nil {
-			return "", fmt.Errorf("failed to ensure OIDC provider: %w", err)
+			return "", err
 		}
 
 		subnets := opts.FargateSubnets
@@ -266,6 +266,7 @@ func createCloudFormationStacks(ctx context.Context, cli *clients.Clients, opts 
 		if err = aws.CreateOrUpdateStackWithExisting(ctx, cli.CloudFormation, ddStackName, DdKarpenterFargateCfn, map[string]string{
 			"ClusterName":           opts.ClusterName,
 			"KarpenterNamespace":    opts.KarpenterNamespace,
+			"CreateOIDCProvider":    strconv.FormatBool(createOIDCProvider),
 			"OIDCProviderArn":       oidcArn,
 			"OIDCProviderURL":       strings.TrimPrefix(issuerURL, "https://"),
 			"FargateSubnets":        strings.Join(subnets, ","),
@@ -291,6 +292,24 @@ func createCloudFormationStacks(ctx context.Context, cli *clients.Clients, opts 
 	default:
 		return "", fmt.Errorf("unsupported install mode %q", opts.InstallMode)
 	}
+}
+
+// resolveOIDCProvider tells whether the fargate stack must create the IAM OIDC
+// provider of the cluster or, if not, the ARN of the pre-existing provider it
+// must use.
+//
+// A provider created by a previous run of the stack is found by the lookup
+// too, so CreateOIDCProvider must stay true once set: switching it to false
+// would make CloudFormation delete the provider.
+func resolveOIDCProvider(ctx context.Context, iamClient commoneks.OIDCProviderAPI, ddStack *aws.Stack, issuerURL string) (arn string, create bool, err error) {
+	if ddStack.ParameterMap()["CreateOIDCProvider"] == "true" {
+		return "", true, nil
+	}
+	arn, err = commoneks.ReuseOIDCProvider(ctx, iamClient, issuerURL)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to look up the OIDC provider: %w", err)
+	}
+	return arn, arn == "", nil
 }
 
 // checkInstallModeTag verifies that an existing CFN stack's install-mode tag
@@ -424,6 +443,20 @@ func karpenterHelmValues(clusterName string, mode InstallMode, irsaRoleArn strin
 			"resources": map[string]any{
 				"requests": map[string]any{"cpu": "1", "memory": "2Gi"},
 				"limits":   map[string]any{"cpu": "1", "memory": "2Gi"},
+			},
+		},
+		// The spread of the replicas over the zones ignores the zones that only
+		// have nodes the controller cannot tolerate (`nodeTaintsPolicy: Honor`):
+		// the scheduler counts them by default, such as a Fargate zone, so the
+		// chart's default cannot be met when the usable nodes are all in one zone.
+		// TODO: remove once the chart's default spread honors taints,
+		// see https://github.com/aws/karpenter-provider-aws/issues/10075
+		"topologySpreadConstraints": []any{
+			map[string]any{
+				"maxSkew":           1,
+				"topologyKey":       "topology.kubernetes.io/zone",
+				"whenUnsatisfiable": "DoNotSchedule",
+				"nodeTaintsPolicy":  "Honor",
 			},
 		},
 	}

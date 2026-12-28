@@ -27,10 +27,6 @@ type DatadogObservabilityPipelinesWorkerSpec struct {
 	// When ServiceAccountName is omitted, the controller creates and owns a dedicated worker ServiceAccount.
 	// +optional
 	Identity *DatadogBYOCClusterIdentitySpec `json:"identity,omitempty"`
-
-	// Service configures the Service exposing the worker ports.
-	// +optional
-	Service *DatadogObservabilityPipelinesWorkerServiceSpec `json:"service,omitempty"`
 }
 
 // DatadogObservabilityPipelinesWorkerPort defines a network port exposed by the worker.
@@ -52,16 +48,6 @@ type DatadogObservabilityPipelinesWorkerPort struct {
 	// +kubebuilder:validation:Enum=TCP;UDP;SCTP
 	// +optional
 	Protocol corev1.Protocol `json:"protocol,omitempty"`
-}
-
-// DatadogObservabilityPipelinesWorkerServiceSpec configures the Service exposing the worker.
-// +k8s:openapi-gen=true
-type DatadogObservabilityPipelinesWorkerServiceSpec struct {
-	// Type determines how the Service is exposed.
-	// +kubebuilder:default=ClusterIP
-	// +kubebuilder:validation:Enum=ClusterIP;NodePort;LoadBalancer
-	// +optional
-	Type corev1.ServiceType `json:"type,omitempty"`
 }
 
 // DatadogObservabilityPipelinesWorkerDatadogSpec defines the Datadog connection settings.

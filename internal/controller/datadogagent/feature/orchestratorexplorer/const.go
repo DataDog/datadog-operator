@@ -14,6 +14,8 @@ import (
 const (
 	orchestratorExplorerRBACPrefix   = "orch-exp"
 	orchestratorExplorerConfFileName = "orchestrator.yaml"
+	autoscalingConfFileName          = "autoscaling.yaml"
+	autoscalingRBACSuffix            = "dca-autoscaling"
 	orchestratorExplorerFolderName   = "orchestrator.d"
 
 	orchestratorExplorerVolumeName = "orchestrator-explorer-config"
