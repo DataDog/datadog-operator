@@ -251,7 +251,7 @@ func TestCertConfig(t *testing.T) {
 
 func assertClean(t *testing.T, contents, cleanContents string) {
 	cleaned, err := credentialsCleanerBytes([]byte(contents))
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	cleanedString := string(cleaned)
 
 	assert.Equal(t, strings.TrimSpace(cleanContents), strings.TrimSpace(cleanedString))

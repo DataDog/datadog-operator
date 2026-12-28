@@ -99,16 +99,16 @@ func newDependencyTestStore(dda *v2alpha1.DatadogAgent) *store.Store {
 }
 
 func enableAPMForDependencyTest(spec *v2alpha1.DatadogAgentSpec, hostPort *int32) {
-	spec.Features.APM.Enabled = ptr.To(true)
+	spec.Features.APM.Enabled = new(true)
 	spec.Features.APM.HostPortConfig = &v2alpha1.HostPortConfig{
-		Enabled: ptr.To(hostPort != nil),
+		Enabled: new(hostPort != nil),
 		Port:    ptr.To[int32](constants.DefaultApmPort),
 	}
 	if hostPort != nil {
 		spec.Features.APM.HostPortConfig.Port = hostPort
 	}
 	spec.Features.APM.UnixDomainSocketConfig = &v2alpha1.UnixDomainSocketConfig{
-		Enabled: ptr.To(false),
+		Enabled: new(false),
 		Path:    ptr.To(common.DogstatsdAPMSocketHostPath + "/" + common.APMSocketName),
 	}
 }

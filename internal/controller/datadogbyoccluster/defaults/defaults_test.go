@@ -45,9 +45,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -65,9 +65,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -85,9 +85,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -118,9 +118,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -167,9 +167,9 @@ func TestApply(t *testing.T) {
 				ControlPlane: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas: ptr.To[int32](1),
 					Resources: &corev1.ResourceRequirements{
@@ -186,9 +186,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas:                      ptr.To[int32](1),
 						TerminationGracePeriodSeconds: ptr.To[int64](300),
@@ -197,9 +197,9 @@ func TestApply(t *testing.T) {
 				Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas: ptr.To[int32](1),
 					Resources: &corev1.ResourceRequirements{
@@ -227,7 +227,7 @@ func TestApply(t *testing.T) {
 							PodSecurityContext: &corev1.PodSecurityContext{
 								SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 							},
-							SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false)},
+							SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
 						},
 						Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodSecurityContext: &corev1.PodSecurityContext{},
@@ -241,9 +241,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -261,9 +261,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -294,9 +294,9 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
+							RunAsNonRoot:           new(true),
 							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						Replicas: ptr.To[int32](2),
 						Resources: &corev1.ResourceRequirements{
@@ -344,7 +344,7 @@ func TestApply(t *testing.T) {
 					PodSecurityContext: &corev1.PodSecurityContext{
 						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 					},
-					SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false)},
+					SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
 					Replicas:        ptr.To[int32](1),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
@@ -400,7 +400,7 @@ func TestApplyPipelineDefaults(t *testing.T) {
 			},
 			Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 		},
-		PipelineID: ptr.To("existing-pipeline"),
+		PipelineID: new("existing-pipeline"),
 	}
 	tests := []struct {
 		name     string
@@ -460,9 +460,9 @@ func TestApplyIndexerDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas: ptr.To[int32](2),
 					Resources: &corev1.ResourceRequirements{
@@ -517,9 +517,9 @@ func TestApplyIndexerDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas:                      ptr.To[int32](4),
 					Resources:                     &corev1.ResourceRequirements{},
@@ -550,9 +550,9 @@ func TestApplyIndexerDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas: ptr.To[int32](2),
 					Resources: &corev1.ResourceRequirements{
@@ -596,9 +596,9 @@ func TestApplySearcherDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas: ptr.To[int32](2),
 					Resources: &corev1.ResourceRequirements{
@@ -628,9 +628,9 @@ func TestApplySearcherDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas: ptr.To[int32](2),
 					Resources: &corev1.ResourceRequirements{
@@ -726,9 +726,9 @@ func TestApplyCompactorDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas:                      ptr.To[int32](1),
 					TerminationGracePeriodSeconds: ptr.To[int64](300),
@@ -747,9 +747,9 @@ func TestApplyCompactorDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas:                      ptr.To[int32](3),
 					TerminationGracePeriodSeconds: ptr.To[int64](120),
@@ -765,9 +765,9 @@ func TestApplyCompactorDefaults(t *testing.T) {
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 					Replicas:                      ptr.To[int32](1),
 					TerminationGracePeriodSeconds: ptr.To[int64](300),

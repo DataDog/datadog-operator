@@ -8,10 +8,9 @@ package controllerrevisions
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-
-	"github.com/stretchr/testify/assert"
 )
 
 func TestHashControllerRevision_Deterministic(t *testing.T) {
@@ -41,6 +40,6 @@ func TestControllerRevisionName_TruncatesLongPrefix(t *testing.T) {
 	longPrefix := string(make([]byte, 230))
 	name := ControllerRevisionName(longPrefix, "hash")
 	// 223 truncated prefix + "-" + 4-char hash
-	assert.Equal(t, 223+1+4, len(name))
+	assert.Len(t, name, 223+1+4)
 	assert.LessOrEqual(t, len(name), 253)
 }

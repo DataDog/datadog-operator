@@ -34,24 +34,24 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "profile SSI overlays disabled base SSI and ignores synthetic base defaults",
 			dst:  testProfileOverlayBaseSpec(false),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
+				Enabled:           new(true),
 				EnabledNamespaces: []string{"ml", "training", "ml"},
 				LibVersions: map[string]string{
 					"java":   "1.43.0",
 					"python": "2.14.0",
 				},
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(false)},
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(false)},
 				Injector:          &v2alpha1.InjectorConfig{ImageTag: "7.66.0"},
 				InjectionMode:     v2alpha1.InjectionModeInitContainer,
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
+				Enabled:           new(true),
 				EnabledNamespaces: []string{"ml", "training"},
 				LibVersions: map[string]string{
 					"java":   "1.43.0",
 					"python": "2.14.0",
 				},
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(false)},
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(false)},
 				Injector:          &v2alpha1.InjectorConfig{ImageTag: "7.66.0"},
 				InjectionMode:     v2alpha1.InjectionModeInitContainer,
 			},
@@ -64,7 +64,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:     ptr.To(true),
+				Enabled:     new(true),
 				LibVersions: map[string]string{"java": "1.44.0"},
 			}),
 			wantErr: `features.apm.instrumentation.libVersions["java"] has conflicting values "1.43.0" and "1.44.0"`,
@@ -77,7 +77,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:            ptr.To(true),
+				Enabled:            new(true),
 				DisabledNamespaces: []string{"kube-system"},
 			}),
 			wantErr: "features.apm.instrumentation.enabledNamespaces and features.apm.instrumentation.disabledNamespaces cannot both be set",
@@ -86,12 +86,12 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "language detection conflict rejects profile",
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(true)
-				spec.Features.APM.SingleStepInstrumentation.LanguageDetection = &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)}
+				spec.Features.APM.SingleStepInstrumentation.LanguageDetection = &v2alpha1.LanguageDetectionConfig{Enabled: new(true)}
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(false)},
+				Enabled:           new(true),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(false)},
 			}),
 			wantErr: "features.apm.instrumentation.languageDetection.enabled has conflicting values",
 		},
@@ -103,7 +103,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:  ptr.To(true),
+				Enabled:  new(true),
 				Injector: &v2alpha1.InjectorConfig{ImageTag: "7.67.0"},
 			}),
 			wantErr: `features.apm.instrumentation.injector.imageTag has conflicting values "7.66.0" and "7.67.0"`,
@@ -116,7 +116,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:       ptr.To(true),
+				Enabled:       new(true),
 				InjectionMode: v2alpha1.InjectionModeCSI,
 			}),
 			wantErr: `features.apm.instrumentation.injectionMode has conflicting values "init_container" and "csi"`,
@@ -125,12 +125,12 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "on-demand conflict rejects profile",
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(true)
-				spec.Features.APM.SingleStepInstrumentation.OnDemand = ptr.To(true)
+				spec.Features.APM.SingleStepInstrumentation.OnDemand = new(true)
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:  ptr.To(true),
-				OnDemand: ptr.To(false),
+				Enabled:  new(true),
+				OnDemand: new(false),
 			}),
 			wantErr: "features.apm.instrumentation.onDemand has conflicting values",
 		},
@@ -138,28 +138,28 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "disabled base keeps on-demand opt-out",
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(false)
-				spec.Features.APM.SingleStepInstrumentation.OnDemand = ptr.To(false)
+				spec.Features.APM.SingleStepInstrumentation.OnDemand = new(false)
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				OnDemand:          ptr.To(false),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				Enabled:           new(true),
+				OnDemand:          new(false),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 			},
 		},
 		{
 			name: "disabled base on-demand conflict rejects profile",
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(false)
-				spec.Features.APM.SingleStepInstrumentation.OnDemand = ptr.To(true)
+				spec.Features.APM.SingleStepInstrumentation.OnDemand = new(true)
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:  ptr.To(true),
-				OnDemand: ptr.To(false),
+				Enabled:  new(true),
+				OnDemand: new(false),
 			}),
 			wantErr: "features.apm.instrumentation.onDemand has conflicting values",
 		},
@@ -179,7 +179,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Targets: []v2alpha1.SSITarget{
 					{
 						Name: "api",
@@ -200,8 +200,8 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				},
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				Enabled:           new(true),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 				Injector:          &v2alpha1.InjectorConfig{},
 				Targets: []v2alpha1.SSITarget{
 					{
@@ -245,7 +245,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Targets: []v2alpha1.SSITarget{
 					{
 						Name: "api",
@@ -256,8 +256,8 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				},
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				Enabled:           new(true),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 				Injector:          &v2alpha1.InjectorConfig{},
 				Targets: []v2alpha1.SSITarget{
 					{
@@ -293,7 +293,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Targets: []v2alpha1.SSITarget{
 					{
 						Name: "api",
@@ -307,8 +307,8 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				},
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				Enabled:           new(true),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 				Injector:          &v2alpha1.InjectorConfig{},
 				Targets: []v2alpha1.SSITarget{
 					{
@@ -350,7 +350,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Targets: []v2alpha1.SSITarget{
 					{
 						Name: "api",
@@ -364,8 +364,8 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				},
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				Enabled:           new(true),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 				Injector:          &v2alpha1.InjectorConfig{},
 				Targets: []v2alpha1.SSITarget{
 					{
@@ -393,14 +393,14 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "unnamed target-only overlay is preserved",
 			dst:  testProfileOverlayBaseSpec(false),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Targets: []v2alpha1.SSITarget{
 					{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api"}}},
 				},
 			}),
 			want: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				Enabled:           new(true),
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 				Targets: []v2alpha1.SSITarget{
 					{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api"}}},
 				},
@@ -416,7 +416,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Targets: []v2alpha1.SSITarget{{Name: "api"}},
 			}),
 			wantErr: "features.apm.instrumentation.targets requires Cluster Agent version >= 7.64.0-0",
@@ -425,7 +425,7 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "enabled false with namespace config is ignored",
 			dst:  testProfileOverlayBaseSpec(false),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(false),
+				Enabled:           new(false),
 				EnabledNamespaces: []string{"payments"},
 			}),
 			wantNoApply: true,
@@ -434,11 +434,11 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "base admission controller disabled with profile SSI enabled rejects profile",
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(false)
-				spec.Features.AdmissionController.Enabled = ptr.To(false)
+				spec.Features.AdmissionController.Enabled = new(false)
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 			}),
 			wantErr: "features.admissionController.enabled must be true on the base DatadogAgent when APM instrumentation is configured",
 		},
@@ -446,12 +446,12 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			name: "base admission controller disabled with profile APM enabled only is ignored",
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(false)
-				spec.Features.AdmissionController.Enabled = ptr.To(false)
+				spec.Features.AdmissionController.Enabled = new(false)
 				return spec
 			}(),
 			profile: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayProfileSpec(nil)
-				spec.Features.APM.Enabled = ptr.To(true)
+				spec.Features.APM.Enabled = new(true)
 				return spec
 			}(),
 			wantNoApply: true,
@@ -461,12 +461,12 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(false)
 				spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-					v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+					v2alpha1.ClusterAgentComponentName: {Disabled: new(true)},
 				}
 				return spec
 			}(),
 			profile: testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 			}),
 			wantErr: "clusterAgent cannot be disabled on the base DatadogAgent when APM instrumentation is configured",
 		},
@@ -475,13 +475,13 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			dst: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayBaseSpec(false)
 				spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-					v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+					v2alpha1.ClusterAgentComponentName: {Disabled: new(true)},
 				}
 				return spec
 			}(),
 			profile: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayProfileSpec(nil)
-				spec.Features.APM.Enabled = ptr.To(true)
+				spec.Features.APM.Enabled = new(true)
 				return spec
 			}(),
 			wantNoApply: true,
@@ -491,9 +491,9 @@ func TestAPMProfileSharedConfigOverlay(t *testing.T) {
 			dst:  testProfileOverlayBaseSpec(false),
 			profile: func() *v2alpha1.DatadogAgentSpec {
 				spec := testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				})
-				spec.Features.APM.Enabled = ptr.To(false)
+				spec.Features.APM.Enabled = new(false)
 				return spec
 			}(),
 			wantErr: "features.apm.enabled must be true or unset when features.apm.instrumentation.enabled is true",
@@ -525,7 +525,7 @@ func TestAPMProfileSharedConfigOverlayDefaultedBaseOnDemand(t *testing.T) {
 			base := &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					APM: &v2alpha1.APMFeatureConfig{
-						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{Enabled: ptr.To(baseSSIEnabled)},
+						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{Enabled: new(baseSSIEnabled)},
 					},
 				},
 			}
@@ -533,11 +533,11 @@ func TestAPMProfileSharedConfigOverlayDefaultedBaseOnDemand(t *testing.T) {
 
 			dst := base.DeepCopy()
 			profile := testProfileOverlayProfileSpec(&v2alpha1.SingleStepInstrumentation{
-				Enabled:  ptr.To(true),
-				OnDemand: ptr.To(false),
+				Enabled:  new(true),
+				OnDemand: new(false),
 			})
 			require.NoError(t, applyAPMProfileSharedConfigOverlay(dst, base, profile))
-			assert.Equal(t, ptr.To(false), dst.Features.APM.SingleStepInstrumentation.OnDemand)
+			assert.Equal(t, new(false), dst.Features.APM.SingleStepInstrumentation.OnDemand)
 		})
 	}
 }
@@ -545,10 +545,10 @@ func TestAPMProfileSharedConfigOverlayDefaultedBaseOnDemand(t *testing.T) {
 func TestAPMProfileSharedConfigOverlayLocalAgentServicePortConflict(t *testing.T) {
 	t.Run("defaulted base port already covers profile default port without enabling base host port", func(t *testing.T) {
 		base := testProfileOverlayBaseSpec(false)
-		base.Features.APM.Enabled = ptr.To(true)
+		base.Features.APM.Enabled = new(true)
 		base.Features.APM.HostPortConfig = &v2alpha1.HostPortConfig{
-			Enabled: ptr.To(false),
-			Port:    ptr.To(int32(8126)),
+			Enabled: new(false),
+			Port:    new(int32(8126)),
 		}
 		dst := base.DeepCopy()
 
@@ -574,10 +574,10 @@ func TestAPMProfileSharedConfigOverlayLocalAgentServicePortConflict(t *testing.T
 
 	t.Run("base DDA has host port, profile tries different port", func(t *testing.T) {
 		base := testProfileOverlayBaseSpec(false)
-		base.Features.APM.Enabled = ptr.To(true)
+		base.Features.APM.Enabled = new(true)
 		base.Features.APM.HostPortConfig = &v2alpha1.HostPortConfig{
-			Enabled: ptr.To(true),
-			Port:    ptr.To(int32(8126)),
+			Enabled: new(true),
+			Port:    new(int32(8126)),
 		}
 		dst := base.DeepCopy()
 
@@ -599,10 +599,10 @@ func TestAPMProfileSharedConfigOverlayMatchesDirectDDAClusterAgentConfig(t *test
 		{
 			name: "enabled namespaces",
 			ssi: &v2alpha1.SingleStepInstrumentation{
-				Enabled:           ptr.To(true),
+				Enabled:           new(true),
 				EnabledNamespaces: []string{"payments", "checkout"},
 				LibVersions:       map[string]string{"java": "1.43.0", "python": "2.14.0"},
-				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+				LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 				Injector:          &v2alpha1.InjectorConfig{ImageTag: "7.66.0"},
 				InjectionMode:     v2alpha1.InjectionModeInitContainer,
 				Targets: []v2alpha1.SSITarget{
@@ -622,9 +622,9 @@ func TestAPMProfileSharedConfigOverlayMatchesDirectDDAClusterAgentConfig(t *test
 		{
 			name: "disabled namespaces",
 			ssi: &v2alpha1.SingleStepInstrumentation{
-				Enabled:            ptr.To(true),
+				Enabled:            new(true),
 				DisabledNamespaces: []string{"kube-system", "datadog"},
-				LanguageDetection:  &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(false)},
+				LanguageDetection:  &v2alpha1.LanguageDetectionConfig{Enabled: new(false)},
 			},
 		},
 	}
@@ -670,12 +670,12 @@ func renderAPMClusterAgentEnvVars(t testing.TB, spec *v2alpha1.DatadogAgentSpec)
 func testProfileOverlayBaseSpec(ssiEnabled bool) *v2alpha1.DatadogAgentSpec {
 	return &v2alpha1.DatadogAgentSpec{
 		Features: &v2alpha1.DatadogFeatures{
-			AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: ptr.To(true)},
+			AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: new(true)},
 			APM: &v2alpha1.APMFeatureConfig{
-				Enabled: ptr.To(false),
+				Enabled: new(false),
 				SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-					Enabled:           ptr.To(ssiEnabled),
-					LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+					Enabled:           new(ssiEnabled),
+					LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 					Injector:          &v2alpha1.InjectorConfig{},
 				},
 			},
@@ -696,10 +696,10 @@ func testProfileOverlayProfileSpec(ssi *v2alpha1.SingleStepInstrumentation) *v2a
 
 func testProfileOverlayProfileAPMSpec(port int32) *v2alpha1.DatadogAgentSpec {
 	spec := testProfileOverlayProfileSpec(nil)
-	spec.Features.APM.Enabled = ptr.To(true)
+	spec.Features.APM.Enabled = new(true)
 	spec.Features.APM.HostPortConfig = &v2alpha1.HostPortConfig{
-		Enabled: ptr.To(true),
-		Port:    ptr.To(port),
+		Enabled: new(true),
+		Port:    new(port),
 	}
 	return spec
 }

@@ -126,7 +126,7 @@ func TestDecodeGenericManagedAgentInstallationIntentAbsent(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, managedAgentInstallationDesiredStateAbsent, intent.DesiredState)
-	assert.Equal(t, json.RawMessage(`{}`), config)
+	assert.JSONEq(t, `{}`, string(config))
 }
 
 func TestDecodeGenericManagedAgentInstallationIntentErrors(t *testing.T) {

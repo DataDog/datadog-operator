@@ -8,8 +8,6 @@ package utils
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 )
 
@@ -168,7 +166,7 @@ func TestIsAboveMinVersion(t *testing.T) {
 			name:         "foobar unparseable with false default",
 			version:      "foobar",
 			minVersion:   "7.28.0",
-			defaultValue: ptr.To(false),
+			defaultValue: new(false),
 			expected:     false,
 			description:  "unparseable versions return false when defaultValue is false",
 		},
@@ -176,7 +174,7 @@ func TestIsAboveMinVersion(t *testing.T) {
 			name:         "main unparseable with false default",
 			version:      "main",
 			minVersion:   "7.99.0",
-			defaultValue: ptr.To(false),
+			defaultValue: new(false),
 			expected:     false,
 		},
 		// Test cases with explicit true default
@@ -184,14 +182,14 @@ func TestIsAboveMinVersion(t *testing.T) {
 			name:         "foobar with explicit true default",
 			version:      "foobar",
 			minVersion:   "7.28.0",
-			defaultValue: ptr.To(true),
+			defaultValue: new(true),
 			expected:     true,
 		},
 		{
 			name:         "valid version with explicit true default",
 			version:      "7.30.0",
 			minVersion:   "7.27.0",
-			defaultValue: ptr.To(true),
+			defaultValue: new(true),
 			expected:     true,
 		},
 	}

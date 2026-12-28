@@ -264,7 +264,7 @@ func TestApply(t *testing.T) {
 							},
 							TerminationGracePeriodSeconds: ptr.To[int64](90),
 							PodSecurityContext:            &corev1.PodSecurityContext{RunAsUser: ptr.To[int64](2000)},
-							SecurityContext:               &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false)},
+							SecurityContext:               &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
 						},
 						Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 							MinReplicas: ptr.To[int32](3),
@@ -288,7 +288,7 @@ func TestApply(t *testing.T) {
 						},
 						TerminationGracePeriodSeconds: ptr.To[int64](90),
 						PodSecurityContext:            &corev1.PodSecurityContext{RunAsUser: ptr.To[int64](2000)},
-						SecurityContext:               &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false)},
+						SecurityContext:               &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
 					},
 					Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 						MinReplicas: ptr.To[int32](3),
@@ -321,7 +321,7 @@ func workerPodSecurityContext() *corev1.PodSecurityContext {
 
 func workerSecurityContext() *corev1.SecurityContext {
 	return &corev1.SecurityContext{
-		RunAsNonRoot: ptr.To(true),
+		RunAsNonRoot: new(true),
 		RunAsUser:    ptr.To[int64](1000),
 		RunAsGroup:   ptr.To[int64](1000),
 	}

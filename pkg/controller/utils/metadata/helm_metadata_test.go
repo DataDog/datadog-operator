@@ -11,9 +11,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+
+	"github.com/DataDog/datadog-operator/pkg/config"
 )
 
 // createTestForwarder creates a minimal test forwarder

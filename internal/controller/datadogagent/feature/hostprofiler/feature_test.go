@@ -4,6 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-logr/logr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
@@ -18,14 +25,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 	pkgutils "github.com/DataDog/datadog-operator/pkg/utils"
-
-	"github.com/go-logr/logr"
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 )
 
 func withNodeAgentVersion(dda *v2alpha1.DatadogAgent, tag string) *v2alpha1.DatadogAgent {
@@ -185,7 +184,7 @@ func Test_hostProfilerFeature_SpecAndAnnotationPrecedence(t *testing.T) {
 	}{
 		{
 			name:            "spec only, defaults",
-			config:          &v2alpha1.HostProfilerFeatureConfig{Enabled: ptr.To(true)},
+			config:          &v2alpha1.HostProfilerFeatureConfig{Enabled: new(true)},
 			wantSeccomp:     true,
 			wantRoot:        true,
 			wantSELinuxType: defaultSELinuxType,
@@ -193,12 +192,12 @@ func Test_hostProfilerFeature_SpecAndAnnotationPrecedence(t *testing.T) {
 		{
 			name: "spec only, all settings",
 			config: &v2alpha1.HostProfilerFeatureConfig{
-				Enabled:     ptr.To(true),
-				RunAsRoot:   ptr.To(false),
-				SELinuxType: ptr.To("spec_t"),
+				Enabled:     new(true),
+				RunAsRoot:   new(false),
+				SELinuxType: new("spec_t"),
 				Seccomp: &v2alpha1.HostProfilerSeccompConfig{
-					Enabled:        ptr.To(false),
-					LoggingEnabled: ptr.To(true),
+					Enabled:        new(false),
+					LoggingEnabled: new(true),
 				},
 			},
 			wantLogging:     true,
@@ -214,7 +213,7 @@ func Test_hostProfilerFeature_SpecAndAnnotationPrecedence(t *testing.T) {
 			name:        "spec enabled, unset settings fall back to annotations",
 			annotations: allAnnotations,
 			config: &v2alpha1.HostProfilerFeatureConfig{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Seccomp: &v2alpha1.HostProfilerSeccompConfig{},
 			},
 			wantLogging:     true,
@@ -224,11 +223,11 @@ func Test_hostProfilerFeature_SpecAndAnnotationPrecedence(t *testing.T) {
 			name:        "spec settings take precedence over annotations",
 			annotations: allAnnotations,
 			config: &v2alpha1.HostProfilerFeatureConfig{
-				RunAsRoot:   ptr.To(true),
-				SELinuxType: ptr.To("spec_t"),
+				RunAsRoot:   new(true),
+				SELinuxType: new("spec_t"),
 				Seccomp: &v2alpha1.HostProfilerSeccompConfig{
-					Enabled:        ptr.To(true),
-					LoggingEnabled: ptr.To(false),
+					Enabled:        new(true),
+					LoggingEnabled: new(false),
 				},
 			},
 			wantSeccomp:     true,
@@ -239,7 +238,7 @@ func Test_hostProfilerFeature_SpecAndAnnotationPrecedence(t *testing.T) {
 			name:        "empty spec selinux type falls back to annotation",
 			annotations: allAnnotations,
 			config: &v2alpha1.HostProfilerFeatureConfig{
-				SELinuxType: ptr.To(""),
+				SELinuxType: new(""),
 			},
 			wantLogging:     true,
 			wantSELinuxType: "annotation_t",
@@ -325,7 +324,7 @@ func Test_hostProfilerFeature_SeccompDisabled(t *testing.T) {
 				{
 					Name:            string(apicommon.HostProfiler),
 					Image:           hostProfilerImage,
-					SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(true)},
+					SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true)},
 				},
 			},
 		},
@@ -388,7 +387,7 @@ func Test_hostProfilerFeature_SELinuxTypeAnnotation(t *testing.T) {
 				{
 					Name:            string(apicommon.HostProfiler),
 					Image:           hostProfilerImage,
-					SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(true)},
+					SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true)},
 				},
 			},
 		},
@@ -445,7 +444,7 @@ func testExpectedAgentWithSeccompImage(agentContainerName apicommon.AgentContain
 					Name:  string(apicommon.HostProfiler),
 					Image: hostProfilerImage,
 					SecurityContext: &corev1.SecurityContext{
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 				},
 			},
@@ -462,7 +461,7 @@ func testExpectedAgentWithSeccompImage(agentContainerName apicommon.AgentContain
 				agentMounts := mgr.VolumeMountMgr.VolumeMountsByC[agentContainerName]
 				assert.True(t, apiutils.IsEqualStruct(agentMounts, expectedVolumeMount), "%s volume mounts \ndiff = %s", agentContainerName, cmp.Diff(agentMounts, expectedVolumeMount))
 
-				assert.Equal(t, true, mgr.Tpl.Spec.HostPID)
+				assert.True(t, mgr.Tpl.Spec.HostPID)
 				assert.Equal(t, map[string]string{corev1.LabelOSStable: string(corev1.Linux)}, mgr.Tpl.Spec.NodeSelector)
 
 				// IPC env vars
@@ -562,7 +561,7 @@ func TestHostProfilerLoggingSeccompAnnotation(t *testing.T) {
 						{
 							Name:            string(apicommon.HostProfiler),
 							Image:           "gcr.io/datadoghq/ddot-ebpf:7.99.0",
-							SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(true)},
+							SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true)},
 						},
 					},
 				},
@@ -790,7 +789,7 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 		{
 			name:           "tag with seccomp disabled",
 			imageOverride:  &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always},
-			seccompEnabled: ptr.To(false),
+			seccompEnabled: new(false),
 			wantImage:      "gcr.io/datadoghq/ddot-ebpf:7.87.0",
 		},
 		{
@@ -857,7 +856,7 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 				Build()
 			dda.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{
 				Enabled:        tt.seccompEnabled,
-				LoggingEnabled: ptr.To(tt.loggingSeccomp),
+				LoggingEnabled: new(tt.loggingSeccomp),
 			}
 			var componentOverride *v2alpha1.DatadogAgentComponentOverride
 			if tt.imageOverride != nil {
@@ -876,7 +875,7 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 							Image:           base,
 							ImagePullPolicy: corev1.PullIfNotPresent,
 							SecurityContext: &corev1.SecurityContext{
-								ReadOnlyRootFilesystem: ptr.To(true),
+								ReadOnlyRootFilesystem: new(true),
 							},
 						},
 					},
@@ -932,7 +931,7 @@ func TestHostProfilerSeccompImageStaysAlignedThroughOverrides(t *testing.T) {
 			require.NotNil(t, hostProfilerContainer.SecurityContext.SeccompProfile.LocalhostProfile)
 			assert.Equal(t, wantProfile, *hostProfilerContainer.SecurityContext.SeccompProfile.LocalhostProfile)
 			if tt.wantImage != base {
-				assert.NotEqual(t, seccompProfileName(base, tt.loggingSeccomp), wantProfile, "profile name must change with the final image")
+				assert.NotEqual(t, wantProfile, seccompProfileName(base, tt.loggingSeccomp), "profile name must change with the final image")
 			}
 
 			require.NotNil(t, setupContainer)

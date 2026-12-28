@@ -8,14 +8,6 @@ package k8ssuite
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-
-	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-	"github.com/DataDog/datadog-agent/test/fakeintake/aggregator"
-	"github.com/DataDog/datadog-agent/test/fakeintake/client"
-	"github.com/DataDog/datadog-operator/test/e2e/common"
-	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
-
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -23,10 +15,15 @@ import (
 	"time"
 
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
+	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
+	"github.com/DataDog/datadog-agent/test/fakeintake/aggregator"
+	"github.com/DataDog/datadog-agent/test/fakeintake/client"
+	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/DataDog/datadog-operator/test/e2e/common"
+	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
 )
 
 var (
@@ -548,7 +545,7 @@ func (s *k8sSuite) verifyAPILogs(t assert.TestingT) {
 func (s *k8sSuite) verifyAPITraces(c *assert.CollectT) {
 	traces, err := s.Env().FakeIntake.Client().GetTraces()
 	assert.NoError(c, err)
-	assert.NotEmptyf(c, traces, fmt.Sprintf("Expected fake intake-ingested traces to not be empty: %s", err))
+	assert.NotEmptyf(c, traces, "Expected fake intake-ingested traces to not be empty: %s", err)
 }
 
 func (s *k8sSuite) verifyKSMCheck(c *assert.CollectT, expectedMetrics ...string) {
@@ -561,7 +558,7 @@ func (s *k8sSuite) verifyKSMCheck(c *assert.CollectT, expectedMetrics ...string)
 
 	metrics, err := s.Env().FakeIntake.Client().FilterMetrics("kubernetes_state.container.running", matchOpts...)
 	assert.NoError(c, err)
-	assert.NotEmptyf(c, metrics, fmt.Sprintf("expected metric series to not be empty: %s", err))
+	assert.NotEmptyf(c, metrics, "expected metric series to not be empty: %s", err)
 }
 
 func (s *k8sSuite) verifyHTTPCheck(c *assert.CollectT) {
@@ -570,7 +567,7 @@ func (s *k8sSuite) verifyHTTPCheck(c *assert.CollectT) {
 	assert.Contains(c, metricNames, "network.http.can_connect")
 	metrics, err := s.Env().FakeIntake.Client().FilterMetrics("network.http.can_connect")
 	assert.NoError(c, err)
-	assert.Greater(c, len(metrics), 0)
+	assert.NotEmpty(c, metrics)
 	for _, metric := range metrics {
 		for _, points := range metric.Points {
 			assert.Greater(c, points.Value, float64(0))
@@ -656,10 +653,10 @@ func assertContainerHasVolumeMount(c *assert.CollectT, pod corev1.Pod, container
 func assertPodHasHostPathVolume(c *assert.CollectT, pod corev1.Pod, volumeName, hostPath string) {
 	for _, vol := range pod.Spec.Volumes {
 		if vol.Name == volumeName {
-			if !assert.NotNilf(c, vol.VolumeSource.HostPath, "volume %q in pod %s is not a HostPath volume", volumeName, pod.Name) {
+			if !assert.NotNilf(c, vol.HostPath, "volume %q in pod %s is not a HostPath volume", volumeName, pod.Name) {
 				return
 			}
-			assert.Equalf(c, hostPath, vol.VolumeSource.HostPath.Path, "volume %q hostPath in pod %s", volumeName, pod.Name)
+			assert.Equalf(c, hostPath, vol.HostPath.Path, "volume %q hostPath in pod %s", volumeName, pod.Name)
 			return
 		}
 	}

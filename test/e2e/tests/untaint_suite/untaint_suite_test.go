@@ -14,8 +14,8 @@ package untaintsuite
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,12 +24,6 @@ import (
 	frameworkkube "github.com/DataDog/datadog-agent/test/e2e-framework/components/kubernetes"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-
-	"github.com/DataDog/datadog-operator/pkg/untaint"
-	"github.com/DataDog/datadog-operator/test/e2e/common"
-	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
-	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
-
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -39,6 +33,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	k8sclient "k8s.io/client-go/kubernetes"
+
+	"github.com/DataDog/datadog-operator/pkg/untaint"
+	"github.com/DataDog/datadog-operator/test/e2e/common"
+	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
+	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
+
+	_ "embed"
 )
 
 const (
@@ -257,12 +258,7 @@ func (s *untaintSuite) nodeHasAgentNotReadyTaint(nodeName string) bool {
 		s.T().Logf("warning: failed to get node %s: %v", nodeName, err)
 		return false
 	}
-	for _, t := range node.Spec.Taints {
-		if untaint.IsAgentNotReadyTaint(t) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(node.Spec.Taints, untaint.IsAgentNotReadyTaint)
 }
 
 // deployPendingWorkload creates a single-replica Deployment pinned (via
@@ -275,7 +271,7 @@ func (s *untaintSuite) deployPendingWorkload(ctx context.Context) {
 			Namespace: workloadNamespace,
 		},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: ptrInt32(1),
+			Replicas: new(int32(1)),
 			Selector: &metav1.LabelSelector{MatchLabels: workloadSelector},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: workloadSelector},
@@ -347,7 +343,8 @@ func podScheduledMessage(pod *corev1.Pod) string {
 	return "no PodScheduled condition"
 }
 
-func ptrInt32(i int32) *int32 { return &i }
+//go:fix inline
+func ptrInt32(i int32) *int32 { return new(i) }
 
 // workloadRunning reports whether at least one workload pod is Running.
 func (s *untaintSuite) workloadRunning(ctx context.Context) bool {
@@ -415,14 +412,14 @@ func (s *untaintSuite) applyCSIDriver(ctx context.Context) {
 	dynClient, err := dynamic.NewForConfig(s.Env().KubernetesCluster.KubernetesClient.K8sConfig)
 	s.Require().NoError(err, "failed to create dynamic client")
 
-	obj := &unstructured.Unstructured{Object: map[string]interface{}{
+	obj := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "datadoghq.com/v1alpha1",
 		"kind":       "DatadogCSIDriver",
-		"metadata": map[string]interface{}{
+		"metadata": map[string]any{
 			"name":      csiDriverName,
 			"namespace": common.NamespaceName,
 		},
-		"spec": map[string]interface{}{},
+		"spec": map[string]any{},
 	}}
 
 	_, err = dynClient.Resource(datadogCSIDriverGVR).Namespace(common.NamespaceName).Create(ctx, obj, metav1.CreateOptions{})

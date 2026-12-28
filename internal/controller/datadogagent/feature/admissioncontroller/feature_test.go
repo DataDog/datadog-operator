@@ -8,6 +8,11 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
@@ -19,12 +24,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
-	"k8s.io/utils/ptr"
 )
 
 func Test_admissionControllerFeature_Configure(t *testing.T) {
@@ -246,7 +245,7 @@ func Test_admissionControllerFeature_Configure(t *testing.T) {
 				Build(),
 			WantConfigure: true,
 			ClusterAgent: test.NewDefaultComponentTest().WithWantFunc(
-				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, ptr.To(true), ptr.To(true))),
+				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, new(true), new(true))),
 		},
 		{
 			Name: "Admission Controller enabled with sidecar TLS verification explicitly disabled",
@@ -257,7 +256,7 @@ func Test_admissionControllerFeature_Configure(t *testing.T) {
 				Build(),
 			WantConfigure: true,
 			ClusterAgent: test.NewDefaultComponentTest().WithWantFunc(
-				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, ptr.To(false), ptr.To(false))),
+				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, new(false), new(false))),
 		},
 		{
 			Name: "Admission Controller enabled with probe explicitly disabled",

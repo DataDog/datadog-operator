@@ -464,7 +464,7 @@ func newAgentSingleContainer(set Settings) *v2alpha1.DatadogAgent {
 
 func withForcedLocalService(dda *v2alpha1.DatadogAgent) *v2alpha1.DatadogAgent {
 	dda.Spec.Global.LocalService = &v2alpha1.LocalService{
-		ForceEnableLocalService: ptr.To(true),
+		ForceEnableLocalService: new(true),
 	}
 	return dda
 }

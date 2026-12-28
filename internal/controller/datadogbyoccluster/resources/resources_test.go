@@ -73,7 +73,7 @@ func TestResources_Objects(t *testing.T) {
 		},
 		{
 			name:         "existing service account and disabled budgets",
-			identity:     &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("existing")},
+			identity:     &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("existing")},
 			globalBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{},
 			want: []string{
 				"*v1.ConfigMap/byoc", "*v1.Service/byoc-headless",
@@ -197,13 +197,13 @@ func TestResources_ObsoleteObjects(t *testing.T) {
 		{
 			name:                "retain component budget overrides",
 			globalBudget:        &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{},
-			indexerBudget:       &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: ptr.To(intstr.FromInt32(1))},
+			indexerBudget:       &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: new(intstr.FromInt32(1))},
 			indexerAutoscaling:  &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			searcherAutoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			readOnlyMetastore:   &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{},
 			compactor: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: ptr.To(intstr.FromInt32(1))},
+					PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: new(intstr.FromInt32(1))},
 				},
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			},
@@ -217,7 +217,7 @@ func TestResources_ObsoleteObjects(t *testing.T) {
 		},
 		{
 			name:                "existing ServiceAccount replaces the managed one",
-			identity:            &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("existing")},
+			identity:            &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("existing")},
 			indexerAutoscaling:  &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			searcherAutoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			readOnlyMetastore:   &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{},
@@ -228,7 +228,7 @@ func TestResources_ObsoleteObjects(t *testing.T) {
 		},
 		{
 			name:                "existing ServiceAccount named after the cluster",
-			identity:            &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("byoc")},
+			identity:            &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("byoc")},
 			indexerAutoscaling:  &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			searcherAutoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			readOnlyMetastore:   &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{},
@@ -699,14 +699,14 @@ func TestBuildResources_ServiceAccount(t *testing.T) {
 					},
 					Annotations: map[string]string{"example.com/owner": "operator"},
 				},
-				AutomountServiceAccountToken: ptr.To(false),
+				AutomountServiceAccountToken: new(false),
 			},
 		},
 		{
 			name:     "custom identity and IRSA",
-			identity: &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("custom")},
+			identity: &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("custom")},
 			provider: &datadoghqv1alpha1.DatadogBYOCClusterProviderSpec{AWS: &datadoghqv1alpha1.DatadogBYOCClusterAWSSpec{
-				IRSARoleARN: ptr.To("arn:aws:iam::123456789012:role/byoc"),
+				IRSARoleARN: new("arn:aws:iam::123456789012:role/byoc"),
 			}},
 			want: nil,
 		},
@@ -747,7 +747,7 @@ func TestBuildResources_Environment(t *testing.T) {
 			name: "AWS provider with region",
 			input: func(cluster *datadoghqv1alpha1.DatadogBYOCCluster) {
 				cluster.Spec.Provider = &datadoghqv1alpha1.DatadogBYOCClusterProviderSpec{AWS: &datadoghqv1alpha1.DatadogBYOCClusterAWSSpec{
-					Region: ptr.To("eu-west-1"),
+					Region: new("eu-west-1"),
 				}}
 			},
 			wantEnv: []corev1.EnvVar{{Name: "AWS_REGION", Value: "eu-west-1"}},
@@ -756,7 +756,7 @@ func TestBuildResources_Environment(t *testing.T) {
 			name: "global environment overrides AWS provider region",
 			input: func(cluster *datadoghqv1alpha1.DatadogBYOCCluster) {
 				cluster.Spec.Provider = &datadoghqv1alpha1.DatadogBYOCClusterProviderSpec{AWS: &datadoghqv1alpha1.DatadogBYOCClusterAWSSpec{
-					Region: ptr.To("eu-west-1"),
+					Region: new("eu-west-1"),
 				}}
 				cluster.Spec.Global.Env = []corev1.EnvVar{{Name: "AWS_REGION", Value: "us-east-1"}}
 			},
@@ -766,7 +766,7 @@ func TestBuildResources_Environment(t *testing.T) {
 			name: "component environment overrides AWS provider region",
 			input: func(cluster *datadoghqv1alpha1.DatadogBYOCCluster) {
 				cluster.Spec.Provider = &datadoghqv1alpha1.DatadogBYOCClusterProviderSpec{AWS: &datadoghqv1alpha1.DatadogBYOCClusterAWSSpec{
-					Region: ptr.To("eu-west-1"),
+					Region: new("eu-west-1"),
 				}}
 				cluster.Spec.Global.Env = []corev1.EnvVar{{Name: "AWS_REGION", Value: "us-east-1"}}
 				cluster.Spec.Components.Metastore.Env = []corev1.EnvVar{{Name: "AWS_REGION", Value: "ap-northeast-1"}}
@@ -890,7 +890,7 @@ func TestBuildResources_Indexer(t *testing.T) {
 						},
 						Spec: corev1.PersistentVolumeClaimSpec{
 							AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-							StorageClassName: ptr.To("gp3"),
+							StorageClassName: new("gp3"),
 							Resources: corev1.VolumeResourceRequirements{
 								Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("100Gi")},
 							},
@@ -909,7 +909,7 @@ func TestBuildResources_Indexer(t *testing.T) {
 					},
 					Spec: corev1.PersistentVolumeClaimSpec{
 						AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-						StorageClassName: ptr.To("gp3"),
+						StorageClassName: new("gp3"),
 						Resources: corev1.VolumeResourceRequirements{
 							Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("100Gi")},
 						},
@@ -1130,7 +1130,7 @@ func TestBuildResources_Searcher(t *testing.T) {
 					VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
 						Spec: corev1.PersistentVolumeClaimSpec{
 							AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-							StorageClassName: ptr.To("gp3"),
+							StorageClassName: new("gp3"),
 							Resources: corev1.VolumeResourceRequirements{
 								Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("100Gi")},
 							},
@@ -1145,7 +1145,7 @@ func TestBuildResources_Searcher(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{Name: "data"},
 					Spec: corev1.PersistentVolumeClaimSpec{
 						AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-						StorageClassName: ptr.To("gp3"),
+						StorageClassName: new("gp3"),
 						Resources: corev1.VolumeResourceRequirements{
 							Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("100Gi")},
 						},
@@ -1385,7 +1385,7 @@ func TestBuildResources_Compactor(t *testing.T) {
 			service:                       "compactor",
 			replicas:                      1,
 			resources:                     corev1.ResourceRequirements{},
-			terminationGracePeriodSeconds: ptr.To(terminationGracePeriodSeconds),
+			terminationGracePeriodSeconds: new(terminationGracePeriodSeconds),
 			additionalEnv: []corev1.EnvVar{
 				{Name: "QW_ENABLE_STANDALONE_COMPACTORS", Value: "true"},
 				{Name: "QW_COMPACTOR_DECOMMISSION_TIMEOUT", Value: decommissionTimeout},
@@ -1468,8 +1468,8 @@ func testCluster() *datadoghqv1alpha1.DatadogBYOCCluster {
 				Annotations: map[string]string{"example.com/owner": "operator"},
 			},
 			Datadog: &datadoghqv1alpha1.DatadogBYOCClusterDatadogSpec{
-				Site:          ptr.To("datadoghq.com"),
-				BYOCTelemetry: ptr.To(true),
+				Site:          new("datadoghq.com"),
+				BYOCTelemetry: new(true),
 				DogstatsdServer: &datadoghqv1alpha1.DatadogBYOCClusterDogstatsdServerSpec{
 					Port: ptr.To[int32](8125),
 				},
@@ -1710,7 +1710,7 @@ func wantDefaultWorkload(options wantWorkloadOptions) wantWorkload {
 			Labels:      labels,
 			Annotations: map[string]string{"example.com/owner": "operator"},
 		},
-		replicas: ptr.To(options.replicas),
+		replicas: new(options.replicas),
 		selector: &metav1.LabelSelector{MatchLabels: selector},
 		template: corev1.PodTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{
@@ -1720,7 +1720,7 @@ func wantDefaultWorkload(options wantWorkloadOptions) wantWorkload {
 			Spec: corev1.PodSpec{
 				ServiceAccountName: "byoc",
 				SecurityContext:    &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
-				DNSConfig:          &corev1.PodDNSConfig{Options: []corev1.PodDNSConfigOption{{Name: "ndots", Value: ptr.To("1")}}},
+				DNSConfig:          &corev1.PodDNSConfig{Options: []corev1.PodDNSConfigOption{{Name: "ndots", Value: new("1")}}},
 				Containers: []corev1.Container{{
 					Name:            "cloudprem",
 					Image:           "registry.example.com/cloudprem:v1.2.3",
@@ -1749,9 +1749,9 @@ func wantDefaultWorkload(options wantWorkloadOptions) wantWorkload {
 						TimeoutSeconds: 5,
 					},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
+						RunAsNonRoot:           new(true),
 						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 				}},
 				Volumes: []corev1.Volume{
@@ -1786,7 +1786,7 @@ func wantDefaultPodDisruptionBudget(workload wantWorkload) *policyv1.PodDisrupti
 	return &policyv1.PodDisruptionBudget{
 		ObjectMeta: *metadata,
 		Spec: policyv1.PodDisruptionBudgetSpec{
-			MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+			MaxUnavailable: new(intstr.FromInt32(1)),
 			Selector:       workload.selector.DeepCopy(),
 		},
 	}
@@ -1818,18 +1818,18 @@ func wantAutoscaling(options wantAutoscalingOptions) *autoscalingv2.HorizontalPo
 		},
 		Spec: autoscalingv2.HorizontalPodAutoscalerSpec{
 			ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{APIVersion: "apps/v1", Kind: options.kind, Name: resourceName},
-			MinReplicas:    ptr.To(options.minReplicas),
+			MinReplicas:    new(options.minReplicas),
 			MaxReplicas:    10,
 			Metrics: []autoscalingv2.MetricSpec{{
 				Type: autoscalingv2.ResourceMetricSourceType,
 				Resource: &autoscalingv2.ResourceMetricSource{
 					Name:   corev1.ResourceCPU,
-					Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: ptr.To(options.averageUtilization)},
+					Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: new(options.averageUtilization)},
 				},
 			}},
 			Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-				ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To(options.scaleUpWindow)},
-				ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To(options.scaleDownWindow)},
+				ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(options.scaleUpWindow)},
+				ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(options.scaleDownWindow)},
 			},
 		},
 	}

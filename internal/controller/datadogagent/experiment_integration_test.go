@@ -41,7 +41,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -148,7 +147,7 @@ func newExperimentIntegrationReconciler(t *testing.T, timeout time.Duration) *Re
 func reconcileN(t *testing.T, r *Reconciler, ns, name string, n int) {
 	t.Helper()
 	nsName := types.NamespacedName{Namespace: ns, Name: name}
-	for i := 0; i < n; i++ {
+	for range n {
 		var dda v2alpha1.DatadogAgent
 		assert.NoError(t, r.client.Get(context.TODO(), nsName, &dda))
 		_, err := r.Reconcile(context.TODO(), &dda)
@@ -195,7 +194,7 @@ func Test_Experiment_StoppedRollback(t *testing.T) {
 
 	// Rev2: daemon applies experiment spec and writes start annotations.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	// Reconcile processes start signal → status.experiment = {running, exp-1}.
@@ -244,7 +243,7 @@ func Test_Rollback_ReplacesDatadogAnnotationSetToBaseline(t *testing.T) {
 	// annotation. Both land before the start signal, so the hash Fleet pins
 	// covers them and the later rollback is not misread as a manual change.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	dda.Annotations["preview.datadoghq.com/B"] = "2"
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
@@ -291,7 +290,7 @@ func Test_Experiment_TimeoutRollback(t *testing.T) {
 
 	// Rev2: daemon applies experiment spec and writes start annotations.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	// Reconcile processes start signal → status.experiment = {running, exp-1}.
@@ -330,7 +329,7 @@ func Test_Experiment_AbortOnManualChange(t *testing.T) {
 
 	// Rev2: daemon applies experiment spec and writes start annotations.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -346,7 +345,7 @@ func Test_Experiment_AbortOnManualChange(t *testing.T) {
 	// User manually changes the spec — the new spec won't match any known revision,
 	// so abortExperiment detects it as a manual change.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("manual-change.example.com")
+	dda.Spec.Global.Site = new("manual-change.example.com")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	reconcileN(t, r, ns, name, 1)
@@ -372,7 +371,7 @@ func Test_Experiment_TimeoutPhase_IsStable(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -406,7 +405,7 @@ func Test_Experiment_TerminatedPhase_IsStable(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -445,7 +444,7 @@ func Test_Experiment_RunningAfterTimeout(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -481,7 +480,7 @@ func Test_Experiment_StopAfterRollback(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -519,7 +518,7 @@ func Test_Experiment_AbortDoesNotRollback(t *testing.T) {
 
 	// Apply experiment spec.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	reconcileN(t, r, ns, name, 1)
 
@@ -563,7 +562,7 @@ func Test_Experiment_PromoteThenNewExperiment_NoImmediateTimeout(t *testing.T) {
 
 	// Rev2: first experiment spec.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -581,7 +580,7 @@ func Test_Experiment_PromoteThenNewExperiment_NoImmediateTimeout(t *testing.T) {
 
 	// New experiment: daemon patches the spec and writes start annotations.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.jp")
+	dda.Spec.Global.Site = new("datadoghq.jp")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-2")
 	// Reconcile processes start signal → status.experiment = {running, exp-2}.
@@ -688,7 +687,7 @@ func Test_Experiment_StateTransitions(t *testing.T) {
 				}
 				// Manual spec change — doesn't match any revision → abort.
 				assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-				dda.Spec.Global.Site = ptr.To("manual-change.example.com")
+				dda.Spec.Global.Site = new("manual-change.example.com")
 				assert.NoError(t, r.client.Update(context.TODO(), dda))
 				reconcileN(t, r, ns, name, 1)
 			},
@@ -771,7 +770,7 @@ func Test_Experiment_StateTransitions(t *testing.T) {
 
 					// First experiment spec (rev2).
 					assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-					dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+					dda.Spec.Global.Site = new("datadoghq.eu")
 					assert.NoError(t, r.client.Update(context.TODO(), dda))
 					reconcileN(t, r, ns, name, 1)
 
@@ -793,7 +792,7 @@ func Test_Experiment_StateTransitions(t *testing.T) {
 					// Daemon patches spec and writes start annotations atomically.
 					r.options.ExperimentTimeout = 5 * time.Second
 					assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-					dda.Spec.Global.Site = ptr.To("datadoghq.jp")
+					dda.Spec.Global.Site = new("datadoghq.jp")
 					assert.NoError(t, r.client.Update(context.TODO(), dda))
 					simulateDaemonStart(t, r.client, nsName, "exp-2")
 					// Reconcile processes start signal → status = {running, exp-2},
@@ -855,7 +854,7 @@ func Test_Experiment_ReapplySameSpec_NoImmediateTimeout(t *testing.T) {
 
 	// Step 2: Apply experiment spec (rev2) and start via annotations.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -883,7 +882,7 @@ func Test_Experiment_ReapplySameSpec_NoImmediateTimeout(t *testing.T) {
 	assert.NoError(t, r.client.Status().Update(context.TODO(), dda))
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	reconcileN(t, r, ns, name, 1)
 
@@ -914,7 +913,7 @@ func Test_Experiment_StartWritesCheckpoint(t *testing.T) {
 	baselineRevision := dda.Status.CurrentRevision
 	assert.NotEmpty(t, baselineRevision)
 
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 
@@ -949,7 +948,7 @@ func Test_Experiment_StartWithoutExpectedHashAborts(t *testing.T) {
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
 	baselineRevision := dda.Status.CurrentRevision
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	patch, err := fleet.BuildSignalPatchWithAnnotations(v2alpha1.ExperimentSignalStart, "exp-1", map[string]string{
@@ -993,7 +992,7 @@ func Test_Experiment_StartWithMismatchedExpectedHash_ManualSpecChange(t *testing
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
@@ -1005,7 +1004,7 @@ func Test_Experiment_StartWithMismatchedExpectedHash_ManualSpecChange(t *testing
 
 	// The user edits the spec between Fleet's write and the reconciler's read.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("user-edit.example.com")
+	dda.Spec.Global.Site = new("user-edit.example.com")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	reconcileN(t, r, ns, name, 1)
@@ -1036,7 +1035,7 @@ func Test_Experiment_StartWithoutRollbackTargetAborts(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	// Simulate a daemon start signal missing the rollback-target-revision
@@ -1098,7 +1097,7 @@ func Test_Experiment_StartAbortsWhenRollbackTargetRevisionMissing(t *testing.T) 
 	baselineRevision := dda.Status.CurrentRevision
 	assert.NotEmpty(t, baselineRevision)
 
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStartWithTaskID(t, r.client, nsName, "exp-1", "task-1")
 
@@ -1162,7 +1161,7 @@ func Test_Experiment_StartAbortsWhenRollbackTargetRevisionForeign(t *testing.T) 
 			assert.NoError(t, r.client.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: baselineRevision}, &baseline))
 			assert.Len(t, baseline.OwnerReferences, 1)
 
-			dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+			dda.Spec.Global.Site = new("datadoghq.eu")
 			assert.NoError(t, r.client.Update(context.TODO(), dda))
 			simulateDaemonStartWithTaskID(t, r.client, nsName, "exp-1", "task-1")
 
@@ -1249,7 +1248,7 @@ func Test_Experiment_StartSignalOnTerminalSameIDAbortsAsStranded(t *testing.T) {
 			// pinned hash therefore matches the drifted spec, which rules out
 			// the manual_spec_change path — the only thing wrong here is the
 			// terminal status underneath.
-			dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+			dda.Spec.Global.Site = new("datadoghq.eu")
 			assert.NoError(t, r.client.Update(context.TODO(), dda))
 			simulateDaemonStartWithTaskID(t, r.client, nsName, "exp-1", "task-resend")
 
@@ -1321,7 +1320,7 @@ func Test_Experiment_StartSignalLeftoverOnTerminalSameIDIsCleared(t *testing.T) 
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 
@@ -1336,7 +1335,7 @@ func Test_Experiment_StartSignalLeftoverOnTerminalSameIDIsCleared(t *testing.T) 
 	// the exact shape the stranded abort looks for — and that none of them
 	// aborts.
 	sawTerminalWithStartSignal := false
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		reconcileN(t, r, ns, name, 1)
 		assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
 		if dda.Status.Experiment.Phase == v2alpha1.ExperimentPhaseTerminated &&
@@ -1374,7 +1373,7 @@ func Test_Experiment_StartRollbackTargetReadErrorRequeuesWithoutAbort(t *testing
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
 	assert.NotEmpty(t, dda.Status.CurrentRevision)
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStartWithTaskID(t, r.client, nsName, "exp-1", "task-1")
 
@@ -1412,7 +1411,7 @@ func Test_Experiment_StartClearsAllAnnotationsAfterProcess(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 
@@ -1444,7 +1443,7 @@ func Test_Experiment_ExpectedSpecHashDoesNotRefreshOnLaterReconciles(t *testing.
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1477,7 +1476,7 @@ func Test_Experiment_StrandedConditionOnBaselineMissing(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	patch, err := fleet.BuildSignalPatchWithAnnotations(v2alpha1.ExperimentSignalStart, "exp-1", nil)
@@ -1511,7 +1510,7 @@ func Test_Experiment_NoStrandedConditionOnManualChangeAbort(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1523,7 +1522,7 @@ func Test_Experiment_NoStrandedConditionOnManualChangeAbort(t *testing.T) {
 	}
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("manual-change.example.com")
+	dda.Spec.Global.Site = new("manual-change.example.com")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	reconcileN(t, r, ns, name, 1)
 
@@ -1552,7 +1551,7 @@ func Test_Experiment_StrandedConditionSurvivesAcrossReconciles(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	patch, err := fleet.BuildSignalPatchWithAnnotations(v2alpha1.ExperimentSignalStart, "exp-1", nil)
@@ -1598,7 +1597,7 @@ func Test_Experiment_StrandedConditionOnBaselineNotFound(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1653,7 +1652,7 @@ func Test_Experiment_RollbackSignalIdempotentAfterSpecRestore(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1694,7 +1693,7 @@ func Test_Experiment_TimeoutIdempotentAfterSpecRestore(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1737,7 +1736,7 @@ func Test_Experiment_TimeoutWithUserEditAborts(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1745,7 +1744,7 @@ func Test_Experiment_TimeoutWithUserEditAborts(t *testing.T) {
 
 	// User edit matching neither the experiment spec nor the baseline.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("totally-different.example.com")
+	dda.Spec.Global.Site = new("totally-different.example.com")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	staleTime := metav1.NewTime(time.Now().Add(-time.Minute))
@@ -1777,7 +1776,7 @@ func Test_Experiment_PromoteAfterUserRevertToBaselineAborts(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -1821,7 +1820,7 @@ func Test_Experiment_StopSignalAtNilPhaseWithAnnotationRecovers(t *testing.T) {
 	// annotation set, but the reconciler has not processed it yet (no
 	// reconcile in between).
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 
@@ -1865,14 +1864,14 @@ func Test_Experiment_StopSignalAtNilPhaseWithMismatchedExpectedHashAborts_Manual
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 
 	// User apply lands before the reconciler ever sees the start signal,
 	// invalidating the pinned hash.
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.LogLevel = ptr.To("debug")
+	dda.Spec.Global.LogLevel = new("debug")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	simulateDaemonRollback(t, r.client, nsName, "exp-1")
@@ -1914,7 +1913,7 @@ func Test_Experiment_StopSignalAtNilPhaseWithForeignRevisionAborts(t *testing.T)
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 
 	// Pin a hash matching the live experiment spec, so the only thing wrong
@@ -1989,7 +1988,7 @@ func Test_Rollback_RejectsForeignControllerRevisionByOwnerUID(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -2013,7 +2012,7 @@ func Test_Rollback_RejectsForeignControllerRevisionByOwnerUID(t *testing.T) {
 					Kind:       "DatadogAgent",
 					Name:       "attacker-dda",
 					UID:        types.UID("attacker-uid"),
-					Controller: ptr.To(true),
+					Controller: new(true),
 				},
 			},
 		},
@@ -2047,7 +2046,7 @@ func Test_Rollback_RejectsControllerRevisionInWrongNamespace(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)
@@ -2071,7 +2070,7 @@ func Test_Rollback_RejectsControllerRevisionInWrongNamespace(t *testing.T) {
 					Kind:       "DatadogAgent",
 					Name:       name,
 					UID:        uid,
-					Controller: ptr.To(true),
+					Controller: new(true),
 				},
 			},
 		},
@@ -2104,7 +2103,7 @@ func Test_Rollback_UsesAPIReaderForNotFound(t *testing.T) {
 	createAndReconcile(t, r, dda)
 
 	assert.NoError(t, r.client.Get(context.TODO(), nsName, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, r.client.Update(context.TODO(), dda))
 	simulateDaemonStart(t, r.client, nsName, "exp-1")
 	reconcileN(t, r, ns, name, 1)

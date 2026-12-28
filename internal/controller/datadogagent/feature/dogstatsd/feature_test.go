@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -20,10 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
 )
 
 const (
@@ -58,7 +56,7 @@ func Test_DogstatsdFeature_Configure(t *testing.T) {
 			DDA: testutils.NewDefaultDatadogAgentBuilder().
 				WithDogstatsdHostPortEnabled(true).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -96,7 +94,7 @@ func Test_DogstatsdFeature_Configure(t *testing.T) {
 				WithDogstatsdHostPortEnabled(true).
 				WithDogstatsdHostPortConfig(1234).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,

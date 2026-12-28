@@ -37,7 +37,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -128,7 +127,7 @@ func baseDDA(ns, name string, uid types.UID) *v2alpha1.DatadogAgent {
 // preserving the required credentials so the reconciler does not reject it.
 func baseDDAWithSite(ns, name string, uid types.UID, site string) *v2alpha1.DatadogAgent {
 	dda := baseDDA(ns, name, uid)
-	dda.Spec.Global.Site = ptr.To(site)
+	dda.Spec.Global.Site = new(site)
 	return dda
 }
 
@@ -222,7 +221,7 @@ func Test_ControllerRevisions_SpecChange(t *testing.T) {
 
 	// Re-fetch to get current resourceVersion, then change a spec field.
 	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, c.Update(context.TODO(), dda))
 	_, err := r.Reconcile(context.TODO(), dda)
 	assert.NoError(t, err)
@@ -252,7 +251,7 @@ func Test_ControllerRevisions_Revert(t *testing.T) {
 
 	// Change spec.
 	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	assert.NoError(t, c.Update(context.TODO(), dda))
 	_, err := r.Reconcile(context.TODO(), dda)
 	assert.NoError(t, err)
@@ -294,7 +293,7 @@ func Test_ControllerRevisions_GC(t *testing.T) {
 
 	for i, site := range sites[1:] {
 		assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, dda))
-		dda.Spec.Global.Site = ptr.To(site)
+		dda.Spec.Global.Site = new(site)
 		assert.NoError(t, c.Update(context.TODO(), dda))
 		_, err := r.Reconcile(context.TODO(), dda)
 		assert.NoError(t, err)
@@ -454,7 +453,7 @@ func Test_Barrier_RepublishesOnSpecChange(t *testing.T) {
 	assert.NotEmpty(t, firstRevision)
 
 	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
+	dda.Spec.Global.Site = new("datadoghq.eu")
 	dda.Generation++
 	assert.NoError(t, c.Update(context.TODO(), dda))
 	_, err := r.Reconcile(context.TODO(), dda)
@@ -550,8 +549,8 @@ func Test_Barrier_ErrorPathPreservesPointer(t *testing.T) {
 	// breaking credentials in a way that only surfaces as an error later, in
 	// dependency management -- well after the barrier has already run.
 	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: ns, Name: name}, dda))
-	dda.Spec.Global.Site = ptr.To("datadoghq.eu")
-	dda.Spec.Global.Credentials.APIKey = ptr.To("")
+	dda.Spec.Global.Site = new("datadoghq.eu")
+	dda.Spec.Global.Credentials.APIKey = new("")
 	assert.NoError(t, c.Update(context.TODO(), dda))
 	_, err := r.Reconcile(context.TODO(), dda)
 	assert.Error(t, err, "expected a downstream failure from the missing API key")
@@ -676,7 +675,7 @@ func Test_GCOldRevisions_KeepsCurrentPointerPin(t *testing.T) {
 	var revs []*appsv1.ControllerRevision
 	for i := int64(1); i <= 5; i++ {
 		spec := *dda.Spec.DeepCopy()
-		spec.Global.Site = ptr.To(fmt.Sprintf("site-%d.example.com", i))
+		spec.Global.Site = new(fmt.Sprintf("site-%d.example.com", i))
 		revs = append(revs, createRevisionWithSpec(t, r, dda, spec, i))
 	}
 
@@ -706,15 +705,15 @@ func Test_GCOldRevisions_KeepsActiveExperimentBaselinePin(t *testing.T) {
 	assert.NoError(t, c.Create(context.TODO(), dda))
 
 	baselineSpec := *dda.Spec.DeepCopy()
-	baselineSpec.Global.Site = ptr.To("baseline.example.com")
+	baselineSpec.Global.Site = new("baseline.example.com")
 	baseline := createRevisionWithSpec(t, r, dda, baselineSpec, 1)
 
 	middleSpec := *dda.Spec.DeepCopy()
-	middleSpec.Global.Site = ptr.To("middle.example.com")
+	middleSpec.Global.Site = new("middle.example.com")
 	createRevisionWithSpec(t, r, dda, middleSpec, 2)
 
 	currentSpec := *dda.Spec.DeepCopy()
-	currentSpec.Global.Site = ptr.To("current.example.com")
+	currentSpec.Global.Site = new("current.example.com")
 	createRevisionWithSpec(t, r, dda, currentSpec, 3)
 
 	dda.Spec = currentSpec
@@ -751,15 +750,15 @@ func Test_GCOldRevisions_ReleasesBaselinePinOnTerminalPhase(t *testing.T) {
 	assert.NoError(t, c.Create(context.TODO(), dda))
 
 	baselineSpec := *dda.Spec.DeepCopy()
-	baselineSpec.Global.Site = ptr.To("baseline.example.com")
+	baselineSpec.Global.Site = new("baseline.example.com")
 	baseline := createRevisionWithSpec(t, r, dda, baselineSpec, 1)
 
 	middleSpec := *dda.Spec.DeepCopy()
-	middleSpec.Global.Site = ptr.To("middle.example.com")
+	middleSpec.Global.Site = new("middle.example.com")
 	createRevisionWithSpec(t, r, dda, middleSpec, 2)
 
 	currentSpec := *dda.Spec.DeepCopy()
-	currentSpec.Global.Site = ptr.To("current.example.com")
+	currentSpec.Global.Site = new("current.example.com")
 	createRevisionWithSpec(t, r, dda, currentSpec, 3)
 
 	dda.Spec = currentSpec
@@ -796,15 +795,15 @@ func Test_GCOldRevisions_KeepsPendingSignalAnnotationPin(t *testing.T) {
 	assert.NoError(t, c.Create(context.TODO(), dda))
 
 	baselineSpec := *dda.Spec.DeepCopy()
-	baselineSpec.Global.Site = ptr.To("baseline.example.com")
+	baselineSpec.Global.Site = new("baseline.example.com")
 	baseline := createRevisionWithSpec(t, r, dda, baselineSpec, 1)
 
 	middleSpec := *dda.Spec.DeepCopy()
-	middleSpec.Global.Site = ptr.To("middle.example.com")
+	middleSpec.Global.Site = new("middle.example.com")
 	createRevisionWithSpec(t, r, dda, middleSpec, 2)
 
 	currentSpec := *dda.Spec.DeepCopy()
-	currentSpec.Global.Site = ptr.To("current.example.com")
+	currentSpec.Global.Site = new("current.example.com")
 	createRevisionWithSpec(t, r, dda, currentSpec, 3)
 
 	dda.Spec = currentSpec
@@ -839,7 +838,7 @@ func Test_GCOldRevisions_UnpinnedRetentionUnchanged(t *testing.T) {
 	var revs []*appsv1.ControllerRevision
 	for i := int64(1); i <= 4; i++ {
 		spec := *dda.Spec.DeepCopy()
-		spec.Global.Site = ptr.To(fmt.Sprintf("site-%d.example.com", i))
+		spec.Global.Site = new(fmt.Sprintf("site-%d.example.com", i))
 		revs = append(revs, createRevisionWithSpec(t, r, dda, spec, i))
 	}
 

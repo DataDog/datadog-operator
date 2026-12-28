@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,12 +30,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
-	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/config"
-
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
 
 const (
@@ -288,12 +287,12 @@ func defaultDatadogSLOResponse() datadogV1.SLOListResponse {
 			{
 				CreatedAt: &unix,
 				Creator: &datadogV1.Creator{
-					Name:  *datadogapi.NewNullableString(ptrString("test user")),
-					Email: ptrString("email@example.com"),
+					Name:  *datadogapi.NewNullableString(new("test user")),
+					Email: new("email@example.com"),
 				},
 				Description: datadogapi.NullableString{},
 				Groups:      []string{},
-				Id:          ptrString("SLO123"),
+				Id:          new("SLO123"),
 				ModifiedAt:  &unix,
 				MonitorIds:  []int64{},
 				MonitorTags: []string{},
@@ -317,8 +316,9 @@ func defaultDatadogSLOResponse() datadogV1.SLOListResponse {
 	}
 }
 
+//go:fix inline
 func ptrString(s string) *string {
-	return &s
+	return new(s)
 }
 
 func setupTestAuth(apiURL string) context.Context {

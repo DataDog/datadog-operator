@@ -3,15 +3,13 @@ package v1alpha2
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
-
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
@@ -63,7 +61,7 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -131,7 +129,7 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -204,7 +202,7 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -272,7 +270,7 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),

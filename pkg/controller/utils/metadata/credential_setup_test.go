@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -119,9 +117,9 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 						},
 						Spec: v2alpha1.DatadogAgentSpec{
 							Global: &v2alpha1.GlobalConfig{
-								ClusterName: ptr.To("dda-cluster-name"),
+								ClusterName: new("dda-cluster-name"),
 								Credentials: &v2alpha1.DatadogCredentials{
-									APIKey: ptr.To("dda-api-key"),
+									APIKey: new("dda-api-key"),
 								},
 							},
 						},
@@ -147,11 +145,11 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 						},
 						Spec: v2alpha1.DatadogAgentSpec{
 							Global: &v2alpha1.GlobalConfig{
-								ClusterName: ptr.To("dda-eu-cluster"),
+								ClusterName: new("dda-eu-cluster"),
 								Credentials: &v2alpha1.DatadogCredentials{
-									APIKey: ptr.To("dda-api-key"),
+									APIKey: new("dda-api-key"),
 								},
-								Site: ptr.To("datadoghq.eu"),
+								Site: new("datadoghq.eu"),
 							},
 						},
 					},
@@ -176,7 +174,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 						},
 						Spec: v2alpha1.DatadogAgentSpec{
 							Global: &v2alpha1.GlobalConfig{
-								ClusterName: ptr.To("dda-secret-cluster"),
+								ClusterName: new("dda-secret-cluster"),
 								Credentials: &v2alpha1.DatadogCredentials{
 									APISecret: &v2alpha1.SecretConfig{
 										SecretName: "datadog-secret",
@@ -220,9 +218,9 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 						},
 						Spec: v2alpha1.DatadogAgentSpec{
 							Global: &v2alpha1.GlobalConfig{
-								ClusterName: ptr.To("dda-encrypted-cluster"),
+								ClusterName: new("dda-encrypted-cluster"),
 								Credentials: &v2alpha1.DatadogCredentials{
-									APIKey: ptr.To("ENC[encrypted-api-key]"),
+									APIKey: new("ENC[encrypted-api-key]"),
 								},
 							},
 						},
@@ -251,9 +249,9 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 						},
 						Spec: v2alpha1.DatadogAgentSpec{
 							Global: &v2alpha1.GlobalConfig{
-								ClusterName: ptr.To("dda-cluster-name"),
+								ClusterName: new("dda-cluster-name"),
 								Credentials: &v2alpha1.DatadogCredentials{
-									APIKey: ptr.To("dda-fallback-key"),
+									APIKey: new("dda-fallback-key"),
 								},
 							},
 						},

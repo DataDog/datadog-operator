@@ -115,8 +115,8 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 	volumes := managers.VolumeMgr.Volumes
 	assert.Len(t, volumes, 4)
 	assert.Equal(t, "test-dda-privateactionrunner-config", volumes[0].Name, "Volume name should match")
-	assert.NotNil(t, volumes[0].VolumeSource.ConfigMap, "Volume should be a ConfigMap volume")
-	assert.Equal(t, "test-dda-privateactionrunner", volumes[0].VolumeSource.ConfigMap.Name, "ConfigMap name should match")
+	assert.NotNil(t, volumes[0].ConfigMap, "Volume should be a ConfigMap volume")
+	assert.Equal(t, "test-dda-privateactionrunner", volumes[0].ConfigMap.Name, "ConfigMap name should match")
 
 	volumeNames := make(map[string]bool)
 	for _, v := range volumes {
@@ -563,7 +563,7 @@ func Test_privateActionRunnerFeature_ConfigMapContent(t *testing.T) {
 			yamlContent := configMap.Data["privateactionrunner.yaml"]
 
 			// Verify content matches expected
-			assert.Equal(t, tt.expectedYAML, yamlContent, "ConfigMap content should match expected output")
+			assert.YAMLEq(t, tt.expectedYAML, yamlContent, "ConfigMap content should match expected output")
 
 			assert.Empty(t, configMap.Annotations)
 		})
@@ -1010,7 +1010,7 @@ func Test_privateActionRunnerFeature_ManageClusterAgent_ConfigMap(t *testing.T) 
 
 			// Verify the ConfigMap contains the expected config data
 			yamlContent := configMap.Data["privateactionrunner.yaml"]
-			assert.Equal(t, tt.expectedClusterConfigData, yamlContent, "ConfigMap content should match expected")
+			assert.YAMLEq(t, tt.expectedClusterConfigData, yamlContent, "ConfigMap content should match expected")
 
 			role, roleFound := resourceManagers.Store().Get(kubernetes.RolesKind, "default", "test-dda-private-action-runner")
 			binding, bindingFound := resourceManagers.Store().Get(kubernetes.RoleBindingKind, "default", "test-dda-private-action-runner")

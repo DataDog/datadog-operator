@@ -36,9 +36,9 @@ func Test_defaultGlobal(t *testing.T) {
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Site:     ptr.To(defaultSite),
+					Site:     new(defaultSite),
 					Registry: ptr.To(images.DefaultImageRegistry),
-					LogLevel: ptr.To(defaultLogLevel),
+					LogLevel: new(defaultLogLevel),
 				},
 			},
 		},
@@ -46,14 +46,14 @@ func Test_defaultGlobal(t *testing.T) {
 			name: "test registry defaulting based on site - EU",
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Site: ptr.To(defaultEuropeSite),
+					Site: new(defaultEuropeSite),
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Site:     ptr.To(defaultEuropeSite),
+					Site:     new(defaultEuropeSite),
 					Registry: ptr.To(images.DatadogContainerRegistry),
-					LogLevel: ptr.To(defaultLogLevel),
+					LogLevel: new(defaultLogLevel),
 				},
 			},
 		},
@@ -61,14 +61,14 @@ func Test_defaultGlobal(t *testing.T) {
 			name: "test registry defaulting based on site - Gov",
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Site: ptr.To(defaultGovSite),
+					Site: new(defaultGovSite),
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Site:     ptr.To(defaultGovSite),
+					Site:     new(defaultGovSite),
 					Registry: ptr.To(images.DefaultGovImageRegistry),
-					LogLevel: ptr.To(defaultLogLevel),
+					LogLevel: new(defaultLogLevel),
 				},
 			},
 		},
@@ -79,10 +79,10 @@ func Test_defaultGlobal(t *testing.T) {
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					UseFIPSAgent: ptr.To(defaultUseFIPSAgent),
-					Site:         ptr.To(defaultSite),
+					UseFIPSAgent: new(defaultUseFIPSAgent),
+					Site:         new(defaultSite),
 					Registry:     ptr.To(images.DefaultImageRegistry),
-					LogLevel:     ptr.To(defaultLogLevel),
+					LogLevel:     new(defaultLogLevel),
 				},
 			},
 		},
@@ -94,11 +94,11 @@ func Test_defaultGlobal(t *testing.T) {
 			want: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
 					FIPS: &v2alpha1.FIPSConfig{
-						Enabled: ptr.To(defaultFIPSProxyEnabled),
+						Enabled: new(defaultFIPSProxyEnabled),
 					},
-					Site:     ptr.To(defaultSite),
+					Site:     new(defaultSite),
 					Registry: ptr.To(images.DefaultImageRegistry),
-					LogLevel: ptr.To(defaultLogLevel),
+					LogLevel: new(defaultLogLevel),
 				},
 			},
 		},
@@ -107,26 +107,26 @@ func Test_defaultGlobal(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
 					FIPS: &v2alpha1.FIPSConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
 					FIPS: &v2alpha1.FIPSConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Image: &v2alpha1.AgentImageConfig{
 							Name: defaultFIPSImageName,
 							Tag:  defaultFIPSImageTag,
 						},
-						LocalAddress: ptr.To(defaultFIPSLocalAddress),
-						Port:         ptr.To(defaultFIPSPort),
-						PortRange:    ptr.To(defaultFIPSPortRange),
-						UseHTTPS:     ptr.To(defaultFIPSUseHTTPS),
+						LocalAddress: new(defaultFIPSLocalAddress),
+						Port:         new(defaultFIPSPort),
+						PortRange:    new(defaultFIPSPortRange),
+						UseHTTPS:     new(defaultFIPSUseHTTPS),
 					},
-					Site:     ptr.To(defaultSite),
+					Site:     new(defaultSite),
 					Registry: ptr.To(images.DefaultImageRegistry),
-					LogLevel: ptr.To(defaultLogLevel),
+					LogLevel: new(defaultLogLevel),
 				},
 			},
 		},
@@ -162,147 +162,147 @@ func Test_defaultFeatures(t *testing.T) {
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -312,224 +312,224 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
-						GRPC: &v2alpha1.OTLPGRPCConfig{Enabled: ptr.To(valueFalse)},
-						HTTP: &v2alpha1.OTLPHTTPConfig{Enabled: ptr.To(valueFalse)},
+						GRPC: &v2alpha1.OTLPGRPCConfig{Enabled: new(valueFalse)},
+						HTTP: &v2alpha1.OTLPHTTPConfig{Enabled: new(valueFalse)},
 					}}},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(valueFalse),
+						CollectKubernetesEvents: new(valueFalse),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled:    ptr.To(valueFalse),
-						Validation: &v2alpha1.AdmissionControllerValidationConfig{Enabled: ptr.To(valueFalse)},
-						Mutation:   &v2alpha1.AdmissionControllerMutationConfig{Enabled: ptr.To(valueFalse)},
+						Enabled:    new(valueFalse),
+						Validation: &v2alpha1.AdmissionControllerValidationConfig{Enabled: new(valueFalse)},
+						Mutation:   &v2alpha1.AdmissionControllerMutationConfig{Enabled: new(valueFalse)},
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(valueFalse),
+						CollectKubernetesEvents: new(valueFalse),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(valueFalse),
+							Enabled: new(valueFalse),
 						},
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(valueFalse),
+						Enabled: new(valueFalse),
 					},
 				},
 			},
@@ -539,154 +539,154 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -696,159 +696,159 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled:                    ptr.To(valueTrue),
-						ContainerCollectUsingFiles: ptr.To(defaultLogContainerCollectUsingFiles),
-						ContainerLogsPath:          ptr.To(defaultLogContainerLogsPath),
-						PodLogsPath:                ptr.To(defaultLogPodLogsPath),
-						ContainerSymlinksPath:      ptr.To(defaultLogContainerSymlinksPath),
+						Enabled:                    new(valueTrue),
+						ContainerCollectUsingFiles: new(defaultLogContainerCollectUsingFiles),
+						ContainerLogsPath:          new(defaultLogContainerLogsPath),
+						PodLogsPath:                new(defaultLogPodLogsPath),
+						ContainerSymlinksPath:      new(defaultLogContainerSymlinksPath),
 						TempStoragePath:            ptr.To(common.DefaultLogTempStoragePath),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -858,154 +858,154 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1015,156 +1015,156 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled:         ptr.To(valueTrue),
-						EnableConntrack: ptr.To(defaultNPMEnableConntrack),
-						CollectDNSStats: ptr.To(defaultNPMCollectDNSStats),
+						Enabled:         new(valueTrue),
+						EnableConntrack: new(defaultNPMEnableConntrack),
+						CollectDNSStats: new(defaultNPMCollectDNSStats),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1174,154 +1174,154 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1332,12 +1332,12 @@ func Test_defaultFeatures(t *testing.T) {
 				Features: &v2alpha1.DatadogFeatures{
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:  ptr.To(true),
-							Endpoint: ptr.To(defaultOTLPGRPCEndpoint),
+							Enabled:  new(true),
+							Endpoint: new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:  ptr.To(true),
-							Endpoint: ptr.To(defaultOTLPHTTPEndpoint),
+							Enabled:  new(true),
+							Endpoint: new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 				},
@@ -1345,147 +1345,147 @@ func Test_defaultFeatures(t *testing.T) {
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(valueTrue),
-							HostPortConfig: &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultOTLPGRPCHostPortEnabled)},
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Enabled:        new(valueTrue),
+							HostPortConfig: &v2alpha1.HostPortConfig{Enabled: new(defaultOTLPGRPCHostPortEnabled)},
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(valueTrue),
-							HostPortConfig: &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultOTLPGRPCHostPortEnabled)},
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Enabled:        new(valueTrue),
+							HostPortConfig: &v2alpha1.HostPortConfig{Enabled: new(defaultOTLPGRPCHostPortEnabled)},
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1495,157 +1495,157 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled:            ptr.To(valueTrue),
-						RegisterAPIService: ptr.To(defaultRegisterAPIService),
-						UseDatadogMetrics:  ptr.To(defaultDatadogMetricsEnabled),
-						Port:               ptr.To(defaultMetricsProviderPort),
+						Enabled:            new(valueTrue),
+						RegisterAPIService: new(defaultRegisterAPIService),
+						UseDatadogMetrics:  new(defaultDatadogMetricsEnabled),
+						Port:               new(defaultMetricsProviderPort),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1655,154 +1655,154 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(valueFalse),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(valueFalse),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1813,18 +1813,18 @@ func Test_defaultFeatures(t *testing.T) {
 				Features: &v2alpha1.DatadogFeatures{
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
-						MutateUnlabelled:       ptr.To(true),
-						AgentCommunicationMode: ptr.To("socket"),
+						MutateUnlabelled:       new(true),
+						AgentCommunicationMode: new("socket"),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 				},
@@ -1832,149 +1832,149 @@ func Test_defaultFeatures(t *testing.T) {
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled:       ptr.To(valueTrue),
-						ServiceName:            ptr.To(defaultAdmissionServiceName),
-						AgentCommunicationMode: ptr.To("socket"),
+						MutateUnlabelled:       new(valueTrue),
+						ServiceName:            new(defaultAdmissionServiceName),
+						AgentCommunicationMode: new("socket"),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(valueTrue),
-							Mode:    ptr.To(DefaultAdmissionControllerCWSInstrumentationMode),
+							Enabled: new(valueTrue),
+							Mode:    new(DefaultAdmissionControllerCWSInstrumentationMode),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -1991,148 +1991,148 @@ func Test_defaultFeatures(t *testing.T) {
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 						CustomResources: []string{"datadoghq.com/v1alpha1/datadogmetrics"},
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -2142,154 +2142,154 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -2330,147 +2330,147 @@ func Test_defaultFeatures(t *testing.T) {
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -2480,172 +2480,172 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 						HostBenchmarks: &v2alpha1.CSPMHostBenchmarksConfig{
-							Enabled: ptr.To(defaultCSPMHostBenchmarksEnabled),
+							Enabled: new(defaultCSPMHostBenchmarksEnabled),
 						},
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled:               ptr.To(valueTrue),
-						SyscallMonitorEnabled: ptr.To(defaultCWSSyscallMonitorEnabled),
+						Enabled:               new(valueTrue),
+						SyscallMonitorEnabled: new(defaultCWSSyscallMonitorEnabled),
 						Network: &v2alpha1.CWSNetworkConfig{
-							Enabled: ptr.To(defaultCWSNetworkEnabled),
+							Enabled: new(defaultCWSNetworkEnabled),
 						},
 						SecurityProfiles: &v2alpha1.CWSSecurityProfilesConfig{
-							Enabled: ptr.To(defaultCWSSecurityProfilesEnabled),
+							Enabled: new(defaultCWSSecurityProfilesEnabled),
 						},
 						Enforcement: &v2alpha1.CWSEnforcementConfig{
-							Enabled: ptr.To(defaultCWSEnforcementEnabled),
+							Enabled: new(defaultCWSEnforcementEnabled),
 						},
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					},
 					},
 					},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -2655,156 +2655,156 @@ func Test_defaultFeatures(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 				},
 			},
 			want: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					LogCollection: &v2alpha1.LogCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLogCollectionEnabled),
+						Enabled: new(defaultLogCollectionEnabled),
 					},
 					LiveProcessCollection: &v2alpha1.LiveProcessCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveProcessCollectionEnabled),
+						Enabled: new(defaultLiveProcessCollectionEnabled),
 					},
 					LiveContainerCollection: &v2alpha1.LiveContainerCollectionFeatureConfig{
-						Enabled: ptr.To(defaultLiveContainerCollectionEnabled),
+						Enabled: new(defaultLiveContainerCollectionEnabled),
 					},
 					ProcessDiscovery: &v2alpha1.ProcessDiscoveryFeatureConfig{
-						Enabled: ptr.To(defaultProcessDiscoveryEnabled),
+						Enabled: new(defaultProcessDiscoveryEnabled),
 					},
 					OOMKill: &v2alpha1.OOMKillFeatureConfig{
-						Enabled: ptr.To(defaultOOMKillEnabled),
+						Enabled: new(defaultOOMKillEnabled),
 					},
 					TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-						Enabled: ptr.To(defaultTCPQueueLengthEnabled),
+						Enabled: new(defaultTCPQueueLengthEnabled),
 					},
 					EBPFCheck: &v2alpha1.EBPFCheckFeatureConfig{
-						Enabled: ptr.To(defaultEBPFCheckEnabled),
+						Enabled: new(defaultEBPFCheckEnabled),
 					},
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-						Enabled: ptr.To(valueTrue),
+						Enabled: new(valueTrue),
 					},
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(defaultGPUMonitoringEnabled),
+						Enabled: new(defaultGPUMonitoringEnabled),
 					},
 					DataPlane: &v2alpha1.DataPlaneFeatureConfig{
-						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(defaultDataPlaneDogstatsdEnabled)},
+						Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(defaultDataPlaneDogstatsdEnabled)},
 					},
 					APM: &v2alpha1.APMFeatureConfig{
-						Enabled: ptr.To(defaultAPMEnabled),
+						Enabled: new(defaultAPMEnabled),
 						HostPortConfig: &v2alpha1.HostPortConfig{
-							Port:    ptr.To(defaultAPMHostPort),
-							Enabled: ptr.To(defaultAPMHostPortEnabled),
+							Port:    new(defaultAPMHostPort),
+							Enabled: new(defaultAPMHostPortEnabled),
 						},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultAPMSocketEnabled),
-							Path:    ptr.To(defaultAPMSocketHostPath),
+							Enabled: new(defaultAPMSocketEnabled),
+							Path:    new(defaultAPMSocketHostPath),
 						},
 						SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-							Enabled:           ptr.To(defaultAPMSingleStepInstrEnabled),
-							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(defaultLanguageDetectionEnabled)},
+							Enabled:           new(defaultAPMSingleStepInstrEnabled),
+							LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(defaultLanguageDetectionEnabled)},
 							Injector:          &v2alpha1.InjectorConfig{},
 						},
 						ErrorTrackingStandalone: &v2alpha1.ErrorTrackingStandalone{
-							Enabled: ptr.To(defaultAPMErrorTrackingStandalone),
+							Enabled: new(defaultAPMErrorTrackingStandalone),
 						},
 					},
 					OtelCollector: &v2alpha1.OtelCollectorFeatureConfig{
-						Enabled: ptr.To(defaultOtelCollectorEnabled),
+						Enabled: new(defaultOtelCollectorEnabled),
 					},
 					ASM: &v2alpha1.ASMFeatureConfig{
 						Threats: &v2alpha1.ASMThreatsConfig{
-							Enabled: ptr.To(defaultAdmissionASMThreatsEnabled),
+							Enabled: new(defaultAdmissionASMThreatsEnabled),
 						},
 						SCA: &v2alpha1.ASMSCAConfig{
-							Enabled: ptr.To(defaultAdmissionASMSCAEnabled),
+							Enabled: new(defaultAdmissionASMSCAEnabled),
 						},
 						IAST: &v2alpha1.ASMIASTConfig{
-							Enabled: ptr.To(defaultAdmissionASMIASTEnabled),
+							Enabled: new(defaultAdmissionASMIASTEnabled),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled: ptr.To(defaultCSPMEnabled),
+						Enabled: new(defaultCSPMEnabled),
 					},
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(defaultCWSEnabled),
+						Enabled: new(defaultCWSEnabled),
 					},
 					NPM: &v2alpha1.NPMFeatureConfig{
-						Enabled: ptr.To(defaultNPMEnabled),
+						Enabled: new(defaultNPMEnabled),
 					},
 					USM: &v2alpha1.USMFeatureConfig{
-						Enabled: ptr.To(defaultUSMEnabled),
+						Enabled: new(defaultUSMEnabled),
 					},
 					DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-						Enabled: ptr.To(defaultDynamicInstrumentationEnabled),
+						Enabled: new(defaultDynamicInstrumentationEnabled),
 					},
 					Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-						OriginDetectionEnabled: ptr.To(defaultDogstatsdOriginDetectionEnabled),
-						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: ptr.To(defaultDogstatsdHostPortEnabled)},
+						OriginDetectionEnabled: new(defaultDogstatsdOriginDetectionEnabled),
+						HostPortConfig:         &v2alpha1.HostPortConfig{Enabled: new(defaultDogstatsdHostPortEnabled)},
 						UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{
-							Enabled: ptr.To(defaultDogstatsdSocketEnabled),
-							Path:    ptr.To(defaultDogstatsdHostSocketPath),
+							Enabled: new(defaultDogstatsdSocketEnabled),
+							Path:    new(defaultDogstatsdHostSocketPath),
 						},
-						NonLocalTraffic: ptr.To(defaultDogstatsdNonLocalTraffic),
+						NonLocalTraffic: new(defaultDogstatsdNonLocalTraffic),
 					},
 					OTLP: &v2alpha1.OTLPFeatureConfig{Receiver: v2alpha1.OTLPReceiverConfig{Protocols: v2alpha1.OTLPProtocolsConfig{
 						GRPC: &v2alpha1.OTLPGRPCConfig{
-							Enabled:        ptr.To(defaultOTLPGRPCEnabled),
+							Enabled:        new(defaultOTLPGRPCEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPGRPCEndpoint),
+							Endpoint:       new(defaultOTLPGRPCEndpoint),
 						},
 						HTTP: &v2alpha1.OTLPHTTPConfig{
-							Enabled:        ptr.To(defaultOTLPHTTPEnabled),
+							Enabled:        new(defaultOTLPHTTPEnabled),
 							HostPortConfig: nil,
-							Endpoint:       ptr.To(defaultOTLPHTTPEndpoint),
+							Endpoint:       new(defaultOTLPHTTPEndpoint),
 						},
 					}}},
 					RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-						Enabled: ptr.To(defaultRemoteConfigurationEnabled),
+						Enabled: new(defaultRemoteConfigurationEnabled),
 					},
 					EventCollection: &v2alpha1.EventCollectionFeatureConfig{
-						CollectKubernetesEvents: ptr.To(defaultCollectKubernetesEvents),
+						CollectKubernetesEvents: new(defaultCollectKubernetesEvents),
 					},
 					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{
-						Enabled:         ptr.To(defaultOrchestratorExplorerEnabled),
-						ScrubContainers: ptr.To(defaultOrchestratorExplorerScrubContainers),
+						Enabled:         new(defaultOrchestratorExplorerEnabled),
+						ScrubContainers: new(defaultOrchestratorExplorerScrubContainers),
 					},
 					ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-						Enabled: ptr.To(defaultExternalMetricsServerEnabled),
+						Enabled: new(defaultExternalMetricsServerEnabled),
 					},
 					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{
-						Enabled: ptr.To(defaultKubeStateMetricsCoreEnabled),
+						Enabled: new(defaultKubeStateMetricsCoreEnabled),
 					},
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(defaultClusterChecksEnabled),
-						UseClusterChecksRunners: ptr.To(defaultUseClusterChecksRunners),
+						Enabled:                 new(defaultClusterChecksEnabled),
+						UseClusterChecksRunners: new(defaultUseClusterChecksRunners),
 					},
 					AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-						Enabled: ptr.To(defaultAdmissionControllerEnabled),
+						Enabled: new(defaultAdmissionControllerEnabled),
 						Validation: &v2alpha1.AdmissionControllerValidationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerValidationEnabled),
+							Enabled: new(defaultAdmissionControllerValidationEnabled),
 						},
 						Mutation: &v2alpha1.AdmissionControllerMutationConfig{
-							Enabled: ptr.To(defaultAdmissionControllerMutationEnabled),
+							Enabled: new(defaultAdmissionControllerMutationEnabled),
 						},
-						MutateUnlabelled: ptr.To(defaultAdmissionControllerMutateUnlabelled),
-						ServiceName:      ptr.To(defaultAdmissionServiceName),
+						MutateUnlabelled: new(defaultAdmissionControllerMutateUnlabelled),
+						ServiceName:      new(defaultAdmissionServiceName),
 						CWSInstrumentation: &v2alpha1.CWSInstrumentationConfig{
-							Enabled: ptr.To(DefaultAdmissionControllerCWSInstrumentationEnabled),
+							Enabled: new(DefaultAdmissionControllerCWSInstrumentationEnabled),
 						},
 						KubernetesAdmissionEvents: &v2alpha1.KubernetesAdmissionEventsConfig{
-							Enabled: ptr.To(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
+							Enabled: new(defaultAdmissionControllerKubernetesAdmissionEventsEnabled),
 						},
 					},
 					PrometheusScrape: &v2alpha1.PrometheusScrapeFeatureConfig{
-						Enabled: ptr.To(defaultPrometheusScrapeEnabled),
+						Enabled: new(defaultPrometheusScrapeEnabled),
 					},
 					HelmCheck: &v2alpha1.HelmCheckFeatureConfig{
-						Enabled: ptr.To(defaultHelmCheckEnabled),
+						Enabled: new(defaultHelmCheckEnabled),
 					},
 					ControlPlaneMonitoring: &v2alpha1.ControlPlaneMonitoringFeatureConfig{
-						Enabled: ptr.To(defaultControlPlaneMonitoringEnabled),
+						Enabled: new(defaultControlPlaneMonitoringEnabled),
 					},
 				},
 			},
@@ -2838,7 +2838,7 @@ func Test_defaultFeatures_ServiceDiscoveryEnabledRemainsUnsetWhenOmitted(t *test
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-						Enabled: ptr.To(false),
+						Enabled: new(false),
 					},
 				},
 			},
@@ -2849,7 +2849,7 @@ func Test_defaultFeatures_ServiceDiscoveryEnabledRemainsUnsetWhenOmitted(t *test
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 			},
@@ -2883,49 +2883,49 @@ func Test_DefaultProviderSpecificConfig_KubeletTLSVerify(t *testing.T) {
 			// The value detection produces on a production OpenShift cluster.
 			name:     "openshift-rhcos, unset: defaults to false",
 			provider: "openshift-rhcos",
-			want:     ptr.To(false),
+			want:     new(false),
 		},
 		{
 			// The value CRC reports.
 			name:     "openshift-rhel, unset: defaults to false",
 			provider: "openshift-rhel",
-			want:     ptr.To(false),
+			want:     new(false),
 		},
 		{
 			// Documented provider annotation value; must behave like the detected form.
 			name:     "bare openshift, unset: defaults to false",
 			provider: "openshift",
-			want:     ptr.To(false),
+			want:     new(false),
 		},
 		{
 			// The operator fills gaps, it does not overrule intent.
 			name:          "openshift, user set true: preserved",
 			provider:      "openshift-rhcos",
-			userTLSVerify: ptr.To(true),
-			want:          ptr.To(true),
+			userTLSVerify: new(true),
+			want:          new(true),
 		},
 		{
 			name:          "openshift, user set false: preserved",
 			provider:      "openshift-rhcos",
-			userTLSVerify: ptr.To(false),
-			want:          ptr.To(false),
+			userTLSVerify: new(false),
+			want:          new(false),
 		},
 		{
 			name:     "nebius, unset: defaults to false",
 			provider: "nebius",
-			want:     ptr.To(false),
+			want:     new(false),
 		},
 		{
 			name:          "nebius, user set true: preserved",
 			provider:      "nebius",
-			userTLSVerify: ptr.To(true),
-			want:          ptr.To(true),
+			userTLSVerify: new(true),
+			want:          new(true),
 		},
 		{
 			name:          "nebius, user set false: preserved",
 			provider:      "nebius",
-			userTLSVerify: ptr.To(false),
-			want:          ptr.To(false),
+			userTLSVerify: new(false),
+			want:          new(false),
 		},
 		{
 			// Elsewhere the field stays nil, which emits no DD_KUBELET_TLS_VERIFY

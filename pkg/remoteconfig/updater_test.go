@@ -221,7 +221,7 @@ func TestRefreshUpdaterTagsPreservesClientAndFullInstallerState(t *testing.T) {
 			return wantTags[len(wantTags)-2:], nil
 		},
 		logger:      logr.Discard(),
-		updaterTags: append([]string(nil), originalState.Tags...),
+		updaterTags: append([]string(nil), originalState.GetTags()...),
 	}
 
 	require.NoError(t, updater.RefreshUpdaterTags(context.Background()))
@@ -274,7 +274,7 @@ func TestRefreshUpdaterTagsSerializesConcurrentPackageUpdates(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		for i := 0; i < iterations; i++ {
+		for i := range iterations {
 			dynamicTagMu.Lock()
 			dynamicTag = fmt.Sprintf("operator_config_updates:%d", i)
 			dynamicTagMu.Unlock()
@@ -284,7 +284,7 @@ func TestRefreshUpdaterTagsSerializesConcurrentPackageUpdates(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		for i := 0; i < iterations; i++ {
+		for i := range iterations {
 			updater.SetInstallerPackages([]*pbgo.PackageState{{
 				Package:             "datadog-operator",
 				StableConfigVersion: fmt.Sprintf("config-%d", i),

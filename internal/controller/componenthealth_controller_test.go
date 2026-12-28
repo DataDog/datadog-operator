@@ -403,7 +403,7 @@ func TestComponentHealth_ResolveHysteresisSuppressesFlapping(t *testing.T) {
 
 	// Six flap cycles: broken, a brief healthy blip, a snapshot landing in the blip,
 	// then broken again — each clear far shorter than the grace window.
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		r.reconcilePod(podKey("pod-a"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-a")})
 		now = now.Add(30 * time.Second)
 		r.reconcilePod(podKey("pod-a"), testComponent, nil) // brief recovery blip
@@ -441,7 +441,7 @@ func TestComponentHealth_FlapDoesNotRecount(t *testing.T) {
 	require.Equal(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), "first appearance counts once")
 
 	// Flap: clear and re-detect within the grace window several times.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		now = now.Add(20 * time.Second)
 		r.reconcilePod(podKey("pod-a"), testComponent, nil)
 		now = now.Add(5 * time.Second)

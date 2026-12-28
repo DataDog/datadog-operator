@@ -9,10 +9,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/stretchr/testify/assert"
-
 	corev1 "k8s.io/api/core/v1"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 )
 
 func TestAddEnvVarToContainer(t *testing.T) {
@@ -256,7 +256,7 @@ func TestAddEnvVarWithMergeFunc(t *testing.T) {
 
 			for _, cont := range manager.podTmpl.Spec.Containers {
 				if cont.Name == string(common.FIPSProxyContainerName) {
-					assert.Len(t, cont.Env, 0)
+					assert.Empty(t, cont.Env)
 				} else {
 					assert.ElementsMatch(t, cont.Env, tt.want)
 				}

@@ -9,9 +9,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 )
 
 func TestAddEnvFromSourceFromToContainer(t *testing.T) {
@@ -189,7 +190,7 @@ func TestAddEnvFromVarWithMergeFunc(t *testing.T) {
 
 			for _, cont := range manager.podTmpl.Spec.Containers {
 				if cont.Name == string(common.InitVolumeContainerName) {
-					assert.Len(t, cont.EnvFrom, 0)
+					assert.Empty(t, cont.EnvFrom)
 				} else {
 					assert.ElementsMatch(t, cont.EnvFrom, tt.want)
 				}

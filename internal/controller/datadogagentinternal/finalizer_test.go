@@ -2,7 +2,6 @@ package datadogagentinternal
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,7 +11,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -50,8 +48,8 @@ func Test_handleFinalizer(t *testing.T) {
 		Spec: datadoghqv2alpha1.DatadogAgentSpec{
 			Global: &datadoghqv2alpha1.GlobalConfig{
 				Credentials: &datadoghqv2alpha1.DatadogCredentials{
-					APIKey: ptr.To("apiKey"),
-					AppKey: ptr.To("appKey"),
+					APIKey: new("apiKey"),
+					AppKey: new("appKey"),
 				},
 			},
 		},
@@ -135,18 +133,18 @@ func Test_handleFinalizer(t *testing.T) {
 	// Check that the cluster roles associated with the Datadog Agent have been deleted
 	for _, clusterRole := range existingClusterRoles {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRole.Name}, &rbacv1.ClusterRole{})
-		assert.Error(t, err, fmt.Sprintf("ClusterRole %s not deleted", clusterRole.Name))
+		assert.Error(t, err, "ClusterRole %s not deleted", clusterRole.Name)
 		if err != nil {
-			assert.True(t, apierrors.IsNotFound(err), fmt.Sprintf("Unexpected error %s", err))
+			assert.True(t, apierrors.IsNotFound(err), "Unexpected error %s", err)
 		}
 	}
 
 	// Check that the cluster role bindings associated with the Datadog Agent have been deleted
 	for _, clusterRoleBinding := range existingClusterRoleBindings {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRoleBinding.Name}, &rbacv1.ClusterRoleBinding{})
-		assert.Error(t, err, fmt.Sprintf("ClusterRoleBinding %s not deleted", clusterRoleBinding.Name))
+		assert.Error(t, err, "ClusterRoleBinding %s not deleted", clusterRoleBinding.Name)
 		if err != nil {
-			assert.True(t, apierrors.IsNotFound(err), fmt.Sprintf("Unexpected error %s", err))
+			assert.True(t, apierrors.IsNotFound(err), "Unexpected error %s", err)
 		}
 	}
 

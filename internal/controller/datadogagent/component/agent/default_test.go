@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
@@ -380,7 +379,7 @@ func TestDefaultSyscallsForSystemProbe(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 			},
@@ -391,9 +390,9 @@ func TestDefaultSyscallsForSystemProbe(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Enforcement: &v2alpha1.CWSEnforcementConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 				},
@@ -405,9 +404,9 @@ func TestDefaultSyscallsForSystemProbe(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled:          ptr.To(true),
-						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: ptr.To(true)},
-						RunInSystemProbe: ptr.To(true),
+						Enabled:          new(true),
+						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: new(true)},
+						RunInSystemProbe: new(true),
 					},
 				},
 			},
@@ -418,9 +417,9 @@ func TestDefaultSyscallsForSystemProbe(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled:          ptr.To(true),
-						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: ptr.To(true)},
-						RunInSystemProbe: ptr.To(false),
+						Enabled:          new(true),
+						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: new(true)},
+						RunInSystemProbe: new(false),
 					},
 				},
 			},
@@ -431,9 +430,9 @@ func TestDefaultSyscallsForSystemProbe(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled:          ptr.To(true),
-						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: ptr.To(false)},
-						RunInSystemProbe: ptr.To(true),
+						Enabled:          new(true),
+						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: new(false)},
+						RunInSystemProbe: new(true),
 					},
 				},
 			},
@@ -444,15 +443,15 @@ func TestDefaultSyscallsForSystemProbe(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Enforcement: &v2alpha1.CWSEnforcementConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					CSPM: &v2alpha1.CSPMFeatureConfig{
-						Enabled:          ptr.To(true),
-						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: ptr.To(true)},
-						RunInSystemProbe: ptr.To(true),
+						Enabled:          new(true),
+						HostBenchmarks:   &v2alpha1.CSPMHostBenchmarksConfig{Enabled: new(true)},
+						RunInSystemProbe: new(true),
 					},
 				},
 			},

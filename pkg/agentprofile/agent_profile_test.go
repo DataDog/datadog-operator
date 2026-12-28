@@ -11,14 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/go-logr/logr"
-
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -29,6 +22,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
 const testNamespace = "default"
@@ -142,7 +140,7 @@ func exampleFeatureOverrideProfile() v1alpha1.DatadogAgentProfile {
 			Config: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -163,8 +161,8 @@ func configWithAllOverrides(cpuRequest string) *v2alpha1.DatadogAgentSpec {
 	return &v2alpha1.DatadogAgentSpec{
 		Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 			v2alpha1.NodeAgentComponentName: {
-				PriorityClassName: ptr.To("foo"),
-				RuntimeClassName:  ptr.To("bar"),
+				PriorityClassName: new("foo"),
+				RuntimeClassName:  new("bar"),
 				UpdateStrategy: &apicommon.UpdateStrategy{
 					Type: "RollingUpdate",
 					RollingUpdate: &apicommon.RollingUpdate{
@@ -785,7 +783,7 @@ func TestCheckAndAssignNodesToProfile(t *testing.T) {
 				"node2": {Namespace: "", Name: "default"},                     // gets default (pre-populated)
 				"node3": {Namespace: "", Name: "default"},                     // gets default (pre-populated)
 			},
-			expectedError: fmt.Errorf("profile profile conflicts with existing profile: default/existing-profile"),
+			expectedError: fmt.Errorf("profile conflicts with existing profile: default/existing-profile"),
 		},
 		{
 			name: "multiple requirements",
@@ -1334,7 +1332,7 @@ func createRequirements(requirements []struct {
 	for i, req := range requirements {
 		labelReq, err := labels.NewRequirement(req.key, req.operator, req.values)
 		if err != nil {
-			return nil, fmt.Errorf("Failed to create requirement for key %s: %v", req.key, err)
+			return nil, fmt.Errorf("Failed to create requirement for key %s: %w", req.key, err)
 		}
 		result[i] = labelReq
 	}

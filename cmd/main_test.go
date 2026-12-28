@@ -15,15 +15,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DataDog/datadog-operator/pkg/fleet"
-	"github.com/DataDog/datadog-operator/pkg/secrets"
-	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/DataDog/datadog-operator/pkg/fleet"
+	"github.com/DataDog/datadog-operator/pkg/secrets"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
 
 func TestOperatorManagedAgentInstallationEnabled(t *testing.T) {

@@ -21,14 +21,12 @@ import (
 	"testing"
 	"time"
 
+	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
+	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-
-	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
-	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	controllerutils "github.com/DataDog/datadog-operator/internal/controller/utils"
@@ -53,25 +51,25 @@ func Test_buildMonitor(t *testing.T) {
 				"kube_cluster:test.staging",
 			},
 			Options: datadoghqv1alpha1.DatadogMonitorOptions{
-				EnableLogsSample:       ptr.To(true),
-				EvaluationDelay:        ptr.To(int64(100)),
-				EscalationMessage:      ptr.To("This is an escalation message"),
-				IncludeTags:            ptr.To(true),
-				GroupRetentionDuration: ptr.To("2d"),
-				GroupbySimpleMonitor:   ptr.To(true),
-				Locked:                 ptr.To(true),
-				NewGroupDelay:          ptr.To(int64(400)),
-				NoDataTimeframe:        ptr.To(int64(15)),
+				EnableLogsSample:       new(true),
+				EvaluationDelay:        new(int64(100)),
+				EscalationMessage:      new("This is an escalation message"),
+				IncludeTags:            new(true),
+				GroupRetentionDuration: new("2d"),
+				GroupbySimpleMonitor:   new(true),
+				Locked:                 new(true),
+				NewGroupDelay:          new(int64(400)),
+				NoDataTimeframe:        new(int64(15)),
 				NotificationPresetName: "show_all",
 				NotifyBy: []string{
 					"env",
 					"kube_namespace",
 					"kube_cluster",
 				},
-				NotifyNoData:        ptr.To(true),
+				NotifyNoData:        new(true),
 				OnMissingData:       "default",
-				RenotifyOccurrences: ptr.To(int64(1)),
-				RenotifyInterval:    ptr.To(int64(1440)),
+				RenotifyOccurrences: new(int64(1)),
+				RenotifyInterval:    new(int64(1440)),
 				RenotifyStatuses: []datadogV1.MonitorRenotifyStatusType{
 					datadogV1.MONITORRENOTIFYSTATUSTYPE_ALERT,
 					datadogV1.MONITORRENOTIFYSTATUSTYPE_WARN,
@@ -79,21 +77,21 @@ func Test_buildMonitor(t *testing.T) {
 				SchedulingOptions: &datadoghqv1alpha1.DatadogMonitorOptionsSchedulingOptions{
 					CustomSchedule: &datadoghqv1alpha1.DatadogMonitorOptionsSchedulingOptionsCustomSchedule{
 						Recurrence: datadoghqv1alpha1.DatadogMonitorOptionsSchedulingOptionsCustomScheduleRecurrence{
-							Rrule:    ptr.To("FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1"),
-							Timezone: ptr.To("Europe/Madrid"),
-							Start:    ptr.To("2025-01-01T00:00:00"),
+							Rrule:    new("FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1"),
+							Timezone: new("Europe/Madrid"),
+							Start:    new("2025-01-01T00:00:00"),
 						},
 					},
 					EvaluationWindow: &datadoghqv1alpha1.DatadogMonitorOptionsSchedulingOptionsEvaluationWindow{
-						DayStarts:   ptr.To("01:00"),
-						HourStarts:  ptr.To(int32(2)),
-						MonthStarts: ptr.To(int32(3)),
+						DayStarts:   new("01:00"),
+						HourStarts:  new(int32(2)),
+						MonthStarts: new(int32(3)),
 					},
 				},
-				TimeoutH: ptr.To(int64(2)),
+				TimeoutH: new(int64(2)),
 				Thresholds: &datadoghqv1alpha1.DatadogMonitorOptionsThresholds{
-					Critical: ptr.To("0.05"),
-					Warning:  ptr.To("0.02"),
+					Critical: new("0.05"),
+					Warning:  new("0.02"),
 				},
 			},
 		},
@@ -308,7 +306,7 @@ func Test_validateMonitor(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	err := validateMonitor(testAuth, testLogger, client, dm)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 }
 
 func Test_createMonitor(t *testing.T) {
@@ -343,7 +341,7 @@ func Test_createMonitor(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	monitor, err := createMonitor(testAuth, testLogger, client, dm)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.Equal(t, dm.Spec.Query, monitor.GetQuery(), "discrepancy found in parameter: Query")
 	assert.Equal(t, string(dm.Spec.Type), string(monitor.GetType()), "discrepancy found in parameter: Type")
@@ -387,7 +385,7 @@ func Test_updateMonitor(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	monitor, err := updateMonitor(testAuth, testLogger, client, dm)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.Equal(t, dm.Spec.Query, monitor.GetQuery(), "discrepancy found in parameter: Query")
 	assert.Equal(t, string(dm.Spec.Type), string(monitor.GetType()), "discrepancy found in parameter: Type")
@@ -412,7 +410,7 @@ func Test_deleteMonitor(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	err := deleteMonitor(testAuth, client, mId)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 }
 
 func genericMonitor(mID int) datadogV1.Monitor {
@@ -538,11 +536,11 @@ func Test_translateClientError(t *testing.T) {
 			result := translateClientError(test.error, test.httpResp, test.message)
 
 			if test.expectedErrorType != nil {
-				assert.True(t, errors.Is(result, test.expectedErrorType))
+				assert.ErrorIs(t, result, test.expectedErrorType)
 			}
 
 			if test.expectedErrorInterface != nil {
-				assert.True(t, errors.As(result, test.expectedErrorInterface))
+				assert.ErrorAs(t, result, test.expectedErrorInterface)
 			}
 
 			if test.expectedErrorString != "" {
@@ -568,7 +566,7 @@ func TestUpdateRequestFieldsMatchBuildMonitor(t *testing.T) {
 			RestrictedRoles: []string{"role"},
 			Tags:            []string{"env:test"},
 			Type:            datadoghqv1alpha1.DatadogMonitorTypeMetric,
-			Options:         datadoghqv1alpha1.DatadogMonitorOptions{IncludeTags: ptr.To(true)},
+			Options:         datadoghqv1alpha1.DatadogMonitorOptions{IncludeTags: new(true)},
 		},
 	}
 	_, u := buildMonitor(logf.Log, dm)

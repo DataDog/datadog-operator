@@ -78,7 +78,7 @@ func TestDelegatedAuthClientsSendBearerToken(t *testing.T) {
 	type authHeaders struct{ authorization, apiKey, appKey string }
 	received := make(chan authHeaders, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received <- authHeaders{r.Header.Get("Authorization"), r.Header.Get("DD-API-KEY"), r.Header.Get("DD-APPLICATION-KEY")}
+		received <- authHeaders{r.Header.Get("Authorization"), r.Header.Get("Dd-Api-Key"), r.Header.Get("Dd-Application-Key")}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[]`))
 	}))

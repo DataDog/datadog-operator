@@ -9,9 +9,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 )
 
 func TestAddVolumeMountToContainer(t *testing.T) {
@@ -254,7 +255,7 @@ func TestAddVolumeMountWithMergeFunc(t *testing.T) {
 
 			for _, cont := range manager.podTmpl.Spec.Containers {
 				if cont.Name == string(common.FIPSProxyContainerName) {
-					assert.Len(t, cont.VolumeMounts, 0)
+					assert.Empty(t, cont.VolumeMounts)
 				} else {
 					assert.Contains(t, cont.VolumeMounts, tt.want)
 				}

@@ -11,7 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -29,10 +28,10 @@ func Test_usmFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				USM: &v2alpha1.USMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 				NPM: &v2alpha1.NPMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
@@ -43,13 +42,13 @@ func Test_usmFeature_Configure(t *testing.T) {
 		},
 	}
 	ddaUSMEnabled := ddaUSMDisabled.DeepCopy()
-	ddaUSMEnabled.Spec.Features.USM.Enabled = ptr.To(true)
-	ddaUSMEnabled.ObjectMeta.Annotations = map[string]string{
+	ddaUSMEnabled.Spec.Features.USM.Enabled = new(true)
+	ddaUSMEnabled.Annotations = map[string]string{
 		"agent.datadoghq.com/cnm-direct-send-enabled": "true",
 	}
 
 	ddaUSMDirectSendDisabled := ddaUSMEnabled.DeepCopy()
-	ddaUSMDirectSendDisabled.ObjectMeta.Annotations = map[string]string{
+	ddaUSMDirectSendDisabled.Annotations = map[string]string{
 		"agent.datadoghq.com/cnm-direct-send-enabled": "false",
 	}
 

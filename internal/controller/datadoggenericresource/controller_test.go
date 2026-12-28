@@ -59,14 +59,14 @@ func (w *conflictOnceStatusWriter) Update(ctx context.Context, obj client.Object
 		w.client.remainingConflicts--
 
 		latest := &datadoghqv1alpha1.DatadogGenericResource{}
-		if err := w.client.Client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
+		if err := w.client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
 			return err
 		}
 		if latest.Annotations == nil {
 			latest.Annotations = map[string]string{}
 		}
 		latest.Annotations["issue-3272-conflict"] = "true"
-		if err := w.client.Client.Update(ctx, latest); err != nil {
+		if err := w.client.Update(ctx, latest); err != nil {
 			return err
 		}
 
@@ -591,7 +591,7 @@ func TestReconcileGenericResource_ForceSyncFailureDoesNotDeferRetry(t *testing.T
 	obj := &datadoghqv1alpha1.DatadogGenericResource{}
 	err = r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, obj)
 	assert.NoError(t, err)
-	obj.Status.LastForceSyncTime = ptr.To(metav1.NewTime(time.Now().Add(-2 * time.Minute)))
+	obj.Status.LastForceSyncTime = new(metav1.NewTime(time.Now().Add(-2 * time.Minute)))
 	err = r.client.Status().Update(context.TODO(), obj)
 	assert.NoError(t, err)
 
@@ -737,7 +737,7 @@ func TestUpdateStatusIfNeeded_StaleIDConflict(t *testing.T) {
 				assert.True(t, assert.ObjectsAreEqual(*latestStatus, instance.Status), "preserve the entire newer status, including conditions and hash")
 				assert.Equal(t, latestVersion, instance.ResourceVersion, "skipping must not perform a status write")
 			} else {
-				assert.Equal(t, "", instance.Status.Id)
+				assert.Empty(t, instance.Status.Id)
 				assert.Equal(t, desired.CurrentHash, instance.Status.CurrentHash)
 			}
 			assert.True(t, assert.ObjectsAreEqual(instance.Status, stale.Status), "refresh the caller's status too")

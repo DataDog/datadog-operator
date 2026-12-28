@@ -470,8 +470,7 @@ func TestManagedAgentInstallationAgentProfileAppliedCondition(t *testing.T) {
 		Message: "conflicts with gpu-legacy on node ip-10-0-0-1",
 	}}
 	err := daemon.validateManagedAgentInstallationAgentProfile(conflicted, dda, wanted)
-	var stateErr *stateDoesntMatchError
-	if !errors.As(err, &stateErr) {
+	if _, ok := errors.AsType[*stateDoesntMatchError](err); !ok {
 		t.Fatalf("expected a stateDoesntMatchError, got %v", err)
 	}
 	if got := err.Error(); !strings.Contains(got, "is not applied") || !strings.Contains(got, agentprofile.ConflictConditionReason) {

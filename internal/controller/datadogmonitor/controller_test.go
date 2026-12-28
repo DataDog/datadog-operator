@@ -72,14 +72,14 @@ type conflictOnceStatusWriter struct {
 func (w *conflictOnceStatusWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
 	if w.client.remainingConflicts.CompareAndSwap(1, 0) {
 		latest := &datadoghqv1alpha1.DatadogMonitor{}
-		if err := w.client.Client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
+		if err := w.client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
 			return err
 		}
 		if latest.Annotations == nil {
 			latest.Annotations = map[string]string{}
 		}
 		latest.Annotations["issue-3272-conflict"] = "true"
-		if err := w.client.Client.Update(ctx, latest); err != nil {
+		if err := w.client.Update(ctx, latest); err != nil {
 			return err
 		}
 
@@ -834,7 +834,7 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 				if err := c.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm); err != nil {
 					return err
 				}
-				assert.Equal(t, dm.Status.Conditions[0].Type, datadoghqv1alpha1.DatadogMonitorConditionTypeError)
+				assert.Equal(t, datadoghqv1alpha1.DatadogMonitorConditionTypeError, dm.Status.Conditions[0].Type)
 				return nil
 			},
 		},
@@ -964,7 +964,7 @@ func TestReconcileDatadogMonitor_CredentialRefresh(t *testing.T) {
 	dm := genericDatadogMonitor(r.client)
 
 	// Reconcile 3 times: add finalizer → add required tags → create monitor
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := r.Reconcile(context.TODO(), dm)
 		assert.NoError(t, err)
 		// Re-fetch to pick up finalizer/tag updates
@@ -1581,7 +1581,7 @@ func TestReconcileDatadogMonitor_RecreatesOnOutOfBandDelete(t *testing.T) {
 	dm := genericDatadogMonitor(r.client)
 
 	// Reconcile a few times: add finalizer → add required tags → create monitor.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := r.Reconcile(context.TODO(), dm)
 		assert.NoError(t, err)
 		r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
@@ -1681,7 +1681,7 @@ func TestReconcileDatadogMonitor_ClearsIDOnUpdate404(t *testing.T) {
 	dm := genericDatadogMonitor(rec.client)
 
 	// Get the CR through create.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := rec.Reconcile(context.TODO(), dm)
 		assert.NoError(t, err)
 		rec.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)

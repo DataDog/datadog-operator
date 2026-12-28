@@ -2,7 +2,6 @@ package datadogagent
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,7 +10,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -42,8 +40,8 @@ func Test_handleFinalizer(t *testing.T) {
 		Spec: datadoghqv2alpha1.DatadogAgentSpec{
 			Global: &datadoghqv2alpha1.GlobalConfig{
 				Credentials: &datadoghqv2alpha1.DatadogCredentials{
-					APIKey: ptr.To("apiKey"),
-					AppKey: ptr.To("appKey"),
+					APIKey: new("apiKey"),
+					AppKey: new("appKey"),
 				},
 			},
 		},
@@ -149,12 +147,12 @@ func Test_handleFinalizer(t *testing.T) {
 	// (the DDAI controller handles cleanup). Verify they still exist.
 	for _, clusterRole := range existingClusterRoles {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRole.Name}, &rbacv1.ClusterRole{})
-		assert.NoError(t, err, fmt.Sprintf("ClusterRole %s should still exist (DDAI handles cleanup)", clusterRole.Name))
+		assert.NoError(t, err, "ClusterRole %s should still exist (DDAI handles cleanup)", clusterRole.Name)
 	}
 
 	for _, clusterRoleBinding := range existingClusterRoleBindings {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRoleBinding.Name}, &rbacv1.ClusterRoleBinding{})
-		assert.NoError(t, err, fmt.Sprintf("ClusterRoleBinding %s should still exist (DDAI handles cleanup)", clusterRoleBinding.Name))
+		assert.NoError(t, err, "ClusterRoleBinding %s should still exist (DDAI handles cleanup)", clusterRoleBinding.Name)
 	}
 
 	// Check that the nodes don't have the profile label anymore

@@ -10,7 +10,12 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -20,12 +25,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 func Test_ApplyFIPSConfig(t *testing.T) {
@@ -56,8 +55,7 @@ func Test_ApplyFIPSConfig(t *testing.T) {
     default-path config
 
 # Some sane defaults
-defaults
-    log     global
+log     global
     option  dontlognull
     retries 3
     option  redispatch
@@ -76,7 +74,7 @@ defaults
 			name: "FIPS proxy enabled",
 			dda: testutils.NewDatadogAgentBuilder().
 				WithFIPS(v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}).
 				BuildWithDefaults(),
 			existingManager: func() *fake.PodTemplateManagers {
@@ -105,7 +103,7 @@ defaults
 			name: "FIPS proxy enabled, custom image",
 			dda: testutils.NewDatadogAgentBuilder().
 				WithFIPS(v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					Image: &v2alpha1.AgentImageConfig{
 						Name: "registry/custom:tag",
 					},
@@ -139,7 +137,7 @@ defaults
 			name: "FIPS proxy enabled, custom port",
 			dda: testutils.NewDatadogAgentBuilder().
 				WithFIPS(v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					Port:    ptr.To[int32](2),
 				}).
 				BuildWithDefaults(),
@@ -169,7 +167,7 @@ defaults
 			name: "FIPS proxy enabled, custom config - config map",
 			dda: testutils.NewDatadogAgentBuilder().
 				WithFIPS(v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					CustomFIPSConfig: &v2alpha1.CustomConfig{
 						ConfigMap: &v2alpha1.ConfigMapConfig{
 							Name: "foo",
@@ -180,7 +178,7 @@ defaults
 								},
 							},
 						},
-						ConfigData: ptr.To("{foo:bar}"),
+						ConfigData: new("{foo:bar}"),
 					},
 				}).
 				BuildWithDefaults(),
@@ -210,9 +208,9 @@ defaults
 			name: "FIPS proxy enabled, custom config - config data",
 			dda: testutils.NewDatadogAgentBuilder().
 				WithFIPS(v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					CustomFIPSConfig: &v2alpha1.CustomConfig{
-						ConfigData: ptr.To(customConfig),
+						ConfigData: new(customConfig),
 					},
 				}).
 				BuildWithDefaults(),
@@ -303,7 +301,7 @@ func getExpectedFIPSVolume(customConfig bool) []*corev1.Volume {
 		},
 	}
 	if customConfig {
-		vol[0].VolumeSource.ConfigMap.LocalObjectReference.Name = "foo"
+		vol[0].ConfigMap.Name = "foo"
 		vol[0].VolumeSource.ConfigMap.Items[0].Key = "foo-key"
 		vol[0].VolumeSource.ConfigMap.Items[0].Path = "foo-path"
 	}

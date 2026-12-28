@@ -9,6 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-logr/logr"
+	"github.com/go-logr/logr/funcr"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -17,14 +24,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 	"github.com/DataDog/datadog-operator/pkg/utils"
-	"github.com/stretchr/testify/assert"
-
-	"github.com/go-logr/logr"
-	"github.com/go-logr/logr/funcr"
-	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
-	"k8s.io/utils/ptr"
 )
 
 type envVar struct {
@@ -68,7 +67,7 @@ func gkeGatewayClassesDDA(gatewayClasses []string) *v2alpha1.DatadogAgent {
 		BuildWithDefaults()
 	dda.Spec.Features.Appsec = &v2alpha1.AppsecFeatureConfig{
 		Injector: &v2alpha1.AppsecInjectorConfig{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 			GKE:     &v2alpha1.AppsecInjectorGKEConfig{GatewayClasses: gatewayClasses},
 		},
 	}
@@ -85,24 +84,24 @@ func gkeGatewayClassesDDA(gatewayClasses []string) *v2alpha1.DatadogAgent {
 // 7.82.0 clears along with the GKE one.
 func crdFullInjector() *v2alpha1.AppsecInjectorConfig {
 	return &v2alpha1.AppsecInjectorConfig{
-		Enabled:    ptr.To(true),
-		AutoDetect: ptr.To(true),
+		Enabled:    new(true),
+		AutoDetect: new(true),
 		Proxies:    []string{"envoy-gateway", "gke-gateway", "ingress-nginx"},
-		Mode:       ptr.To("external"),
+		Mode:       new("external"),
 		Processor: &v2alpha1.AppsecInjectorProcessorConfig{
-			Address: ptr.To("processor.example.com"),
-			Port:    ptr.To(int32(8443)),
+			Address: new("processor.example.com"),
+			Port:    new(int32(8443)),
 			Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{
-				Name:      ptr.To("appsec-processor"),
-				Namespace: ptr.To("datadog"),
+				Name:      new("appsec-processor"),
+				Namespace: new("datadog"),
 			},
 		},
 		Sidecar: &v2alpha1.AppsecInjectorSidecarConfig{
-			Image:                ptr.To("datadog/appsec-proxy"),
-			ImageTag:             ptr.To("v2.8.2"),
-			Port:                 ptr.To(int32(8080)),
-			HealthPort:           ptr.To(int32(8081)),
-			BodyParsingSizeLimit: ptr.To(int64(1048576)),
+			Image:                new("datadog/appsec-proxy"),
+			ImageTag:             new("v2.8.2"),
+			Port:                 new(int32(8080)),
+			HealthPort:           new(int32(8081)),
+			BodyParsingSizeLimit: new(int64(1048576)),
 			Resources: &corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{
 					corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -114,7 +113,7 @@ func crdFullInjector() *v2alpha1.AppsecInjectorConfig {
 				},
 			},
 		},
-		Nginx: &v2alpha1.AppsecInjectorNginxConfig{ModuleMountPath: ptr.To("/modules_mount")},
+		Nginx: &v2alpha1.AppsecInjectorNginxConfig{ModuleMountPath: new("/modules_mount")},
 		GKE:   &v2alpha1.AppsecInjectorGKEConfig{GatewayClasses: []string{"gke-l7-global-external-managed"}},
 	}
 }
@@ -519,7 +518,7 @@ func TestAppsecFeature(t *testing.T) {
 			Name: "Appsec enabled from the CRD alone with no annotations",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithClusterAgentTag("7.76.0").
-				WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{Enabled: ptr.To(true)}).
+				WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{Enabled: new(true)}).
 				Build(),
 			WantConfigure: true,
 			ClusterAgent: assertEnv(
@@ -579,10 +578,10 @@ func TestAppsecFeature(t *testing.T) {
 					AnnotationInjectorProcessorAddress:     "annotation-addr",
 				}).
 				WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{
-					Enabled: ptr.To(true),
-					Mode:    ptr.To("external"),
+					Enabled: new(true),
+					Mode:    new("external"),
 					Processor: &v2alpha1.AppsecInjectorProcessorConfig{
-						Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{Name: ptr.To("crd-svc")},
+						Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{Name: new("crd-svc")},
 					},
 				}).
 				Build(),
@@ -740,7 +739,7 @@ func TestAppsecFeatureConfigure(t *testing.T) {
 			},
 			wantEnabled:       true,
 			wantClusterAgent:  true,
-			wantAutoDetect:    ptr.To(true),
+			wantAutoDetect:    new(true),
 			wantProxies:       []string{"envoy-gateway", "istio"},
 			wantProcessorPort: 443,
 		},
@@ -1104,7 +1103,7 @@ func TestConfigureDoesNotWarnForCRDOnlyConfiguration(t *testing.T) {
 	dda := testutils.NewDatadogAgentBuilder().
 		WithClusterAgentTag("7.76.0").
 		WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 		}).
 		Build()
 
@@ -1187,7 +1186,7 @@ func TestConfigureNilSafety(t *testing.T) {
 			mutate: func(dda *v2alpha1.DatadogAgent) {
 				dda.Spec.Features.Appsec = &v2alpha1.AppsecFeatureConfig{
 					Injector: &v2alpha1.AppsecInjectorConfig{
-						Enabled:   ptr.To(true),
+						Enabled:   new(true),
 						Processor: &v2alpha1.AppsecInjectorProcessorConfig{},
 						Sidecar:   &v2alpha1.AppsecInjectorSidecarConfig{},
 						Nginx:     &v2alpha1.AppsecInjectorNginxConfig{},
@@ -1253,7 +1252,7 @@ func TestConfigureSourceExclusivity(t *testing.T) {
 				AnnotationInjectorProcessorServiceName: "annotation-svc",
 			},
 			injector: &v2alpha1.AppsecInjectorConfig{
-				Enabled: ptr.To(true),
+				Enabled: new(true),
 				Proxies: []string{"envoy-gateway"},
 			},
 			wantCfg: true,
@@ -1281,7 +1280,7 @@ func TestConfigureSourceExclusivity(t *testing.T) {
 				AnnotationInjectorEnabled: "true",
 				AnnotationInjectorProxies: "not-json",
 			},
-			injector: &v2alpha1.AppsecInjectorConfig{Enabled: ptr.To(true)},
+			injector: &v2alpha1.AppsecInjectorConfig{Enabled: new(true)},
 			wantCfg:  true,
 			assertCfg: func(t *testing.T, cfg Config) {
 				assert.Nil(t, cfg.Proxies)
@@ -1292,7 +1291,7 @@ func TestConfigureSourceExclusivity(t *testing.T) {
 			annotations: map[string]string{
 				AnnotationInjectorEnabled: "not-a-bool",
 			},
-			injector: &v2alpha1.AppsecInjectorConfig{Enabled: ptr.To(true)},
+			injector: &v2alpha1.AppsecInjectorConfig{Enabled: new(true)},
 			wantCfg:  true,
 			assertCfg: func(t *testing.T, cfg Config) {
 				assert.True(t, cfg.Enabled)
@@ -1313,8 +1312,8 @@ func TestConfigureSourceExclusivity(t *testing.T) {
 				AnnotationInjectorAutoDetect: "not-a-bool",
 			},
 			injector: &v2alpha1.AppsecInjectorConfig{
-				Enabled:    ptr.To(true),
-				AutoDetect: ptr.To(true),
+				Enabled:    new(true),
+				AutoDetect: new(true),
 			},
 			wantCfg: true,
 			assertCfg: func(t *testing.T, cfg Config) {
@@ -1329,8 +1328,8 @@ func TestConfigureSourceExclusivity(t *testing.T) {
 				AnnotationInjectorProcessorPort: "not-a-number",
 			},
 			injector: &v2alpha1.AppsecInjectorConfig{
-				Enabled:   ptr.To(true),
-				Processor: &v2alpha1.AppsecInjectorProcessorConfig{Port: ptr.To(int32(8443))},
+				Enabled:   new(true),
+				Processor: &v2alpha1.AppsecInjectorProcessorConfig{Port: new(int32(8443))},
 			},
 			wantCfg: true,
 			assertCfg: func(t *testing.T, cfg Config) {
@@ -1348,8 +1347,8 @@ func TestConfigureSourceExclusivity(t *testing.T) {
 				AnnotationInjectorProcessorServiceName: "annotation-svc",
 			},
 			injector: &v2alpha1.AppsecInjectorConfig{
-				Enabled: ptr.To(true),
-				Mode:    ptr.To("external"),
+				Enabled: new(true),
+				Mode:    new("external"),
 			},
 			wantCfg: false,
 		},
@@ -1409,19 +1408,19 @@ func TestConfigureCRDWinsOverAnnotations(t *testing.T) {
 			AnnotationNginxModuleMountPath:              "/annotation/modules",
 		}).
 		WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{
-			Enabled:    ptr.To(true),
-			AutoDetect: ptr.To(true),
+			Enabled:    new(true),
+			AutoDetect: new(true),
 			Proxies:    []string{"envoy-gateway"},
-			Mode:       ptr.To("external"),
+			Mode:       new("external"),
 			Processor: &v2alpha1.AppsecInjectorProcessorConfig{
-				Address: ptr.To("crd.example.com"),
-				Port:    ptr.To(int32(2222)),
+				Address: new("crd.example.com"),
+				Port:    new(int32(2222)),
 				Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{
-					Name:      ptr.To("crd-svc"),
-					Namespace: ptr.To("crd-ns"),
+					Name:      new("crd-svc"),
+					Namespace: new("crd-ns"),
 				},
 			},
-			Nginx: &v2alpha1.AppsecInjectorNginxConfig{ModuleMountPath: ptr.To("/crd/modules")},
+			Nginx: &v2alpha1.AppsecInjectorNginxConfig{ModuleMountPath: new("/crd/modules")},
 		}).
 		Build()
 
@@ -1450,11 +1449,11 @@ func TestConfigureCRDWinsOverAnnotations(t *testing.T) {
 // the wrong reason.
 func gkeExternalInjector() *v2alpha1.AppsecInjectorConfig {
 	return &v2alpha1.AppsecInjectorConfig{
-		Enabled: ptr.To(true),
-		Mode:    ptr.To("external"),
+		Enabled: new(true),
+		Mode:    new("external"),
 		Proxies: []string{"gke-gateway"},
 		Processor: &v2alpha1.AppsecInjectorProcessorConfig{
-			Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{Name: ptr.To("appsec-processor")},
+			Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{Name: new("appsec-processor")},
 		},
 	}
 }
@@ -1463,7 +1462,7 @@ func gkeExternalInjector() *v2alpha1.AppsecInjectorConfig {
 // triggers the GKE version gate without requiring external mode.
 func gkeGatewayClassesOnlyInjector() *v2alpha1.AppsecInjectorConfig {
 	return &v2alpha1.AppsecInjectorConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 		GKE:     &v2alpha1.AppsecInjectorGKEConfig{GatewayClasses: []string{"gke-l7-global-external-managed"}},
 	}
 }
@@ -1626,7 +1625,7 @@ func TestConfigureQAScenarios(t *testing.T) {
 	t.Run("QA happy: CRD injector enabled on 7.82.0 requires the cluster-agent", func(t *testing.T) {
 		dda := testutils.NewDatadogAgentBuilder().
 			WithClusterAgentTag("7.82.0").
-			WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{Enabled: ptr.To(true)}).
+			WithAppsecInjector(&v2alpha1.AppsecInjectorConfig{Enabled: new(true)}).
 			Build()
 
 		f := buildAppsecFeature(nil).(*appsecFeature)
@@ -1703,7 +1702,7 @@ func TestFromAnnotations(t *testing.T) {
 			},
 			wantConfig: Config{
 				Enabled:              true,
-				AutoDetect:           ptr.To(true),
+				AutoDetect:           new(true),
 				ProcessorServiceName: "appsec-svc",
 			},
 			wantErr: false,
@@ -1776,7 +1775,7 @@ func TestFromAnnotations(t *testing.T) {
 			},
 			wantConfig: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 				Mode:       "sidecar",
 			},
 			wantErr: false,
@@ -1835,7 +1834,7 @@ func TestFromAnnotations(t *testing.T) {
 			},
 			wantConfig: Config{
 				Enabled:                   true,
-				AutoDetect:                ptr.To(false),
+				AutoDetect:                new(false),
 				Proxies:                   []string{"envoy-gateway"},
 				ProcessorPort:             8080,
 				ProcessorAddress:          "processor.example.com",
@@ -1853,7 +1852,7 @@ func TestFromAnnotations(t *testing.T) {
 			},
 			wantConfig: Config{
 				Enabled:              true,
-				AutoDetect:           ptr.To(true),
+				AutoDetect:           new(true),
 				NginxModuleMountPath: "/custom/modules",
 			},
 			wantErr: false,
@@ -1866,7 +1865,7 @@ func TestFromAnnotations(t *testing.T) {
 			},
 			wantConfig: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 			},
 			wantErr: false,
 		},
@@ -1879,7 +1878,7 @@ func TestFromAnnotations(t *testing.T) {
 			},
 			wantConfig: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 			},
 			wantErr: false,
 		},
@@ -1921,7 +1920,7 @@ func TestConfigValidate(t *testing.T) {
 			name: "valid config with autoDetect",
 			config: Config{
 				Enabled:              true,
-				AutoDetect:           ptr.To(true),
+				AutoDetect:           new(true),
 				ProcessorServiceName: "appsec-processor",
 			},
 			wantErr: false,
@@ -1949,7 +1948,7 @@ func TestConfigValidate(t *testing.T) {
 			name: "invalid port - negative",
 			config: Config{
 				Enabled:              true,
-				AutoDetect:           ptr.To(true),
+				AutoDetect:           new(true),
 				ProcessorPort:        -1,
 				ProcessorServiceName: "appsec-processor",
 			},
@@ -1959,7 +1958,7 @@ func TestConfigValidate(t *testing.T) {
 			name: "invalid port - too high",
 			config: Config{
 				Enabled:              true,
-				AutoDetect:           ptr.To(true),
+				AutoDetect:           new(true),
 				ProcessorPort:        70000,
 				ProcessorServiceName: "appsec-processor",
 			},
@@ -1978,7 +1977,7 @@ func TestConfigValidate(t *testing.T) {
 			name: "missing service name in external mode",
 			config: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 				Mode:       "external",
 			},
 			wantErr: true,
@@ -1987,7 +1986,7 @@ func TestConfigValidate(t *testing.T) {
 			name: "missing service name in sidecar mode is allowed",
 			config: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 				Mode:       "sidecar",
 			},
 			wantErr: false,
@@ -1996,7 +1995,7 @@ func TestConfigValidate(t *testing.T) {
 			name: "missing service name with no mode is allowed (defaults to sidecar)",
 			config: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 			},
 			wantErr: false,
 		},
@@ -2132,7 +2131,7 @@ func TestConfigIsEnabled(t *testing.T) {
 			name: "enabled with autoDetect true",
 			config: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(true),
+				AutoDetect: new(true),
 			},
 			wantEnabled: true,
 		},
@@ -2140,7 +2139,7 @@ func TestConfigIsEnabled(t *testing.T) {
 			name: "enabled with autoDetect false and proxies",
 			config: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(false),
+				AutoDetect: new(false),
 				Proxies:    []string{"envoy-gateway"},
 			},
 			wantEnabled: true,
@@ -2149,7 +2148,7 @@ func TestConfigIsEnabled(t *testing.T) {
 			name: "enabled with autoDetect false but no proxies",
 			config: Config{
 				Enabled:    true,
-				AutoDetect: ptr.To(false),
+				AutoDetect: new(false),
 			},
 			wantEnabled: false,
 		},

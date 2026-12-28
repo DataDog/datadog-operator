@@ -1,14 +1,14 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-logr/logr/funcr"
-	"golang.org/x/exp/maps"
-
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
@@ -401,7 +401,7 @@ func Test_CacheConfig(t *testing.T) {
 			wantWarning := legacySet && tt.watchOptions.DatadogAgentProfileEnabled
 			assert.Equal(t, wantWarning, strings.Contains(logs.String(), "DD_AGENT_PROFILE_WATCH_NAMESPACE is deprecated and ignored"))
 
-			assert.ElementsMatch(t, tt.wantDefaultNamepsace.namespaces, maps.Keys(cacheOptions.DefaultNamespaces))
+			assert.ElementsMatch(t, tt.wantDefaultNamepsace.namespaces, slices.Collect(maps.Keys(cacheOptions.DefaultNamespaces)))
 			for objKey, wantConfig := range tt.wantObjectConfig {
 				verifyResourceNamespace(t, objKey, wantConfig, cacheOptions)
 			}
@@ -428,7 +428,7 @@ func verifyResourceNamespace(t *testing.T, resource client.Object, wantConfig ob
 		if wantConfig.namespaces == nil {
 			assert.Nil(t, byObjectOptions.Namespaces, "Namespaces should be nil for", reflect.TypeOf(resource).Elem())
 		} else {
-			assert.ElementsMatch(t, wantConfig.namespaces, maps.Keys(byObjectOptions.Namespaces), "Namespaces don't match for", reflect.TypeOf(resource).Elem())
+			assert.ElementsMatch(t, wantConfig.namespaces, slices.Collect(maps.Keys(byObjectOptions.Namespaces)), "Namespaces don't match for", reflect.TypeOf(resource).Elem())
 		}
 		if wantConfig.noPodLabel {
 			assert.Nil(t, byObjectOptions.Label)

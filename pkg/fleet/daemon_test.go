@@ -32,7 +32,6 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/record"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
-	"k8s.io/utils/ptr"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -228,7 +227,7 @@ func testBaselineRevisionObject(dda *v2alpha1.DatadogAgent) *appsv1.ControllerRe
 				Kind:       "DatadogAgent",
 				Name:       dda.Name,
 				UID:        dda.UID,
-				Controller: ptr.To(true),
+				Controller: new(true),
 			}},
 		},
 		Revision: 1,
@@ -359,7 +358,7 @@ func TestStartDatadogAgentExperiment_Running_Idempotent_RestoresConfigVersion(t 
 	requireSyncNoError(t, op, err)
 
 	require.Len(t, rc.state, 1)
-	assert.Equal(t, req.Params.Version, rc.state[0].ExperimentConfigVersion,
+	assert.Equal(t, req.Params.Version, rc.state[0].GetExperimentConfigVersion(),
 		"idempotent start path should restore experiment config version")
 }
 
@@ -572,8 +571,8 @@ func TestStopDatadogAgentExperiment_NilExperiment_NoOp(t *testing.T) {
 	require.NoError(t, c.Get(context.Background(), testDDANSN, dda))
 	assert.Empty(t, dda.Annotations[v2alpha1.AnnotationExperimentSignal])
 	assert.Empty(t, dda.Annotations[v2alpha1.AnnotationExperimentID])
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestStopDatadogAgentExperiment_NilExperiment_WithStartAnnotation_WritesRollback(t *testing.T) {
@@ -683,8 +682,8 @@ func TestStopDatadogAgentExperiment_Success_Terminated(t *testing.T) {
 	d.rcClient = rc
 	op, err := d.stopDatadogAgentExperiment(context.Background(), testStopRequest())
 	requireSyncNoError(t, op, err)
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion, "experiment config version should be cleared")
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion(), "experiment config version should be cleared")
 }
 
 func TestStopDatadogAgentExperiment_Promoted_StateMismatch(t *testing.T) {
@@ -779,10 +778,10 @@ func TestPromoteDatadogAgentExperiment_Success_Running(t *testing.T) {
 	// Stable should now be the old experiment, experiment should be cleared.
 	require.Len(t, rc.state, 1)
 	// StableVersion/ExperimentVersion are not set by config experiments.
-	assert.Equal(t, "", rc.state[0].StableVersion)
-	assert.Equal(t, "", rc.state[0].ExperimentVersion)
-	assert.Equal(t, "exp-1", rc.state[0].StableConfigVersion)
-	assert.Equal(t, "", rc.state[0].ExperimentConfigVersion)
+	assert.Empty(t, rc.state[0].GetStableVersion())
+	assert.Empty(t, rc.state[0].GetExperimentVersion())
+	assert.Equal(t, "exp-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestPromoteDatadogAgentExperiment_Terminated_Error(t *testing.T) {
@@ -807,8 +806,8 @@ func TestPromoteDatadogAgentExperiment_Success_Promoted(t *testing.T) {
 	d.rcClient = rc
 	op, err := d.promoteDatadogAgentExperiment(context.Background(), testPromoteRequest())
 	requireSyncNoError(t, op, err)
-	assert.Equal(t, "exp-1", rc.state[0].StableConfigVersion, "stable should be promoted to experiment version")
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion, "experiment config version should be cleared")
+	assert.Equal(t, "exp-1", rc.state[0].GetStableConfigVersion(), "stable should be promoted to experiment version")
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion(), "experiment config version should be cleared")
 }
 
 func TestManagedAgentInstallationFleetExperimentOperations(t *testing.T) {
@@ -986,7 +985,7 @@ func TestVerifyExpectedState_StableMismatch(t *testing.T) {
 	err := d.verifyExpectedState(req)
 	require.Error(t, err)
 	var stateErr *stateDoesntMatchError
-	assert.True(t, errors.As(err, &stateErr))
+	assert.ErrorAs(t, err, &stateErr)
 }
 
 func TestVerifyExpectedState_ExperimentMismatch(t *testing.T) {
@@ -1001,7 +1000,7 @@ func TestVerifyExpectedState_ExperimentMismatch(t *testing.T) {
 	err := d.verifyExpectedState(req)
 	require.Error(t, err)
 	var stateErr *stateDoesntMatchError
-	assert.True(t, errors.As(err, &stateErr))
+	assert.ErrorAs(t, err, &stateErr)
 }
 
 func TestVerifyExpectedState_NilClient(t *testing.T) {
@@ -1066,19 +1065,19 @@ func TestBuildSignalPatch_WithConfig(t *testing.T) {
 	patch, err := buildSignalPatch(v2alpha1.ExperimentSignalStart, "exp-123", config)
 	require.NoError(t, err)
 
-	var result map[string]interface{}
+	var result map[string]any
 	require.NoError(t, json.Unmarshal(patch, &result))
 
 	// Check annotations are present.
-	metadata := result["metadata"].(map[string]interface{})
-	annotations := metadata["annotations"].(map[string]interface{})
+	metadata := result["metadata"].(map[string]any)
+	annotations := metadata["annotations"].(map[string]any)
 	assert.Equal(t, "exp-123", annotations[v2alpha1.AnnotationExperimentID])
 	assert.Equal(t, v2alpha1.ExperimentSignalStart, annotations[v2alpha1.AnnotationExperimentSignal])
 
 	// Check spec is merged at top level.
-	spec := result["spec"].(map[string]interface{})
-	features := spec["features"].(map[string]interface{})
-	apm := features["apm"].(map[string]interface{})
+	spec := result["spec"].(map[string]any)
+	features := spec["features"].(map[string]any)
+	apm := features["apm"].(map[string]any)
 	assert.Equal(t, true, apm["enabled"])
 }
 
@@ -1090,11 +1089,11 @@ func TestBuildSignalPatch_InvalidConfig(t *testing.T) {
 func TestBuildSignalPatch_WithoutConfig(t *testing.T) {
 	patch, err := buildSignalPatch(v2alpha1.ExperimentSignalRollback, "exp-123")
 	require.NoError(t, err)
-	var result map[string]interface{}
+	var result map[string]any
 	require.NoError(t, json.Unmarshal(patch, &result))
 
-	metadata := result["metadata"].(map[string]interface{})
-	annotations := metadata["annotations"].(map[string]interface{})
+	metadata := result["metadata"].(map[string]any)
+	annotations := metadata["annotations"].(map[string]any)
 	assert.Equal(t, v2alpha1.ExperimentSignalRollback, annotations[v2alpha1.AnnotationExperimentSignal])
 	assert.Equal(t, "exp-123", annotations[v2alpha1.AnnotationExperimentID])
 }
@@ -1193,10 +1192,10 @@ func TestStartDatadogAgentExperiment_ConfigVersionSetAfterSuccess(t *testing.T) 
 	d.rcClient = rc
 	req := testStartRequest()
 	op := requireStartQueued(t, d, req)
-	require.Empty(t, rc.state[0].ExperimentConfigVersion)
+	require.Empty(t, rc.state[0].GetExperimentConfigVersion())
 	requireOperationSuccess(t, d, op)
 
-	assert.Equal(t, req.Params.Version, rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, req.Params.Version, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestStopDatadogAgentExperiment_ConfigVersionClearedAfterSuccess(t *testing.T) {
@@ -1207,11 +1206,11 @@ func TestStopDatadogAgentExperiment_ConfigVersionClearedAfterSuccess(t *testing.
 	}}
 	d.rcClient = rc
 	op := requireStopQueued(t, d, testStopRequest())
-	assert.Equal(t, "exp-1", rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "exp-1", rc.state[0].GetExperimentConfigVersion())
 	requireOperationSuccess(t, d, op)
 
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestPromoteDatadogAgentExperiment_ConfigVersionUpdatedAfterSuccess(t *testing.T) {
@@ -1222,12 +1221,12 @@ func TestPromoteDatadogAgentExperiment_ConfigVersionUpdatedAfterSuccess(t *testi
 	}}
 	d.rcClient = rc
 	op := requirePromoteQueued(t, d, testPromoteRequest())
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Equal(t, "exp-1", rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Equal(t, "exp-1", rc.state[0].GetExperimentConfigVersion())
 	requireOperationSuccess(t, d, op)
 
-	assert.Equal(t, "exp-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "exp-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 }
 
 // --- mockRCClient ---
@@ -1344,23 +1343,23 @@ func TestSetTaskState_Running(t *testing.T) {
 	require.Len(t, rc.state, 1)
 	pkg := rc.state[0]
 	assert.NotSame(t, original, pkg)
-	assert.Equal(t, "datadog-operator", pkg.Package)
-	assert.Equal(t, "1.0.0", pkg.StableVersion)
-	assert.Equal(t, "1.1.0", pkg.ExperimentVersion)
-	assert.Equal(t, "stable-config", pkg.StableConfigVersion)
-	assert.Equal(t, "experiment-config", pkg.ExperimentConfigVersion)
-	assert.Equal(t, "0.9.0", pkg.RunningVersion)
-	assert.Equal(t, "running-config", pkg.RunningConfigVersion)
-	assert.Equal(t, uint64(1234), pkg.HeartbeatTimestamp)
-	assert.Equal(t, float32(0.5), pkg.Completion)
-	assert.Equal(t, map[string]string{"agent": "running"}, pkg.ProcessStates)
-	require.NotNil(t, pkg.Task)
-	assert.Equal(t, "task-1", pkg.Task.Id)
-	assert.Equal(t, pbgo.TaskState_RUNNING, pkg.Task.State)
-	assert.Nil(t, pkg.Task.Error)
-	assert.Nil(t, original.Task, "the previously published package snapshot must remain immutable")
+	assert.Equal(t, "datadog-operator", pkg.GetPackage())
+	assert.Equal(t, "1.0.0", pkg.GetStableVersion())
+	assert.Equal(t, "1.1.0", pkg.GetExperimentVersion())
+	assert.Equal(t, "stable-config", pkg.GetStableConfigVersion())
+	assert.Equal(t, "experiment-config", pkg.GetExperimentConfigVersion())
+	assert.Equal(t, "0.9.0", pkg.GetRunningVersion())
+	assert.Equal(t, "running-config", pkg.GetRunningConfigVersion())
+	assert.Equal(t, uint64(1234), pkg.GetHeartbeatTimestamp())
+	assert.Equal(t, float32(0.5), pkg.GetCompletion())
+	assert.Equal(t, map[string]string{"agent": "running"}, pkg.GetProcessStates())
+	require.NotNil(t, pkg.GetTask())
+	assert.Equal(t, "task-1", pkg.GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_RUNNING, pkg.GetTask().GetState())
+	assert.Nil(t, pkg.GetTask().GetError())
+	assert.Nil(t, original.GetTask(), "the previously published package snapshot must remain immutable")
 	pkg.ProcessStates["agent"] = "stopped"
-	assert.Equal(t, "running", original.ProcessStates["agent"], "the previous snapshot's process states must remain immutable")
+	assert.Equal(t, "running", original.GetProcessStates()["agent"], "the previous snapshot's process states must remain immutable")
 }
 
 func TestSetTaskState_Done(t *testing.T) {
@@ -1370,9 +1369,9 @@ func TestSetTaskState_Done(t *testing.T) {
 	d.setTaskState("datadog-operator", "task-1", pbgo.TaskState_DONE, nil)
 
 	require.Len(t, rc.state, 1)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].Task.State)
-	assert.Nil(t, rc.state[0].Task.Error)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].GetTask().GetState())
+	assert.Nil(t, rc.state[0].GetTask().GetError())
 }
 
 func TestSetTaskState_Error(t *testing.T) {
@@ -1382,10 +1381,10 @@ func TestSetTaskState_Error(t *testing.T) {
 	d.setTaskState("datadog-operator", "task-1", pbgo.TaskState_ERROR, errors.New("something went wrong"))
 
 	require.Len(t, rc.state, 1)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].Task.State)
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Equal(t, "something went wrong", rc.state[0].Task.Error.Message)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].GetTask().GetState())
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Equal(t, "something went wrong", rc.state[0].GetTask().GetError().GetMessage())
 }
 
 func TestSetTaskState_PackageNotInState(t *testing.T) {
@@ -1393,9 +1392,9 @@ func TestSetTaskState_PackageNotInState(t *testing.T) {
 	d.setTaskState("datadog-operator", "task-1", pbgo.TaskState_RUNNING, nil)
 
 	require.Len(t, rc.state, 1)
-	assert.Equal(t, "datadog-operator", rc.state[0].Package)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].Task.State)
+	assert.Equal(t, "datadog-operator", rc.state[0].GetPackage())
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].GetTask().GetState())
 }
 
 func TestSetTaskState_PreservesOtherPackages(t *testing.T) {
@@ -1407,12 +1406,12 @@ func TestSetTaskState_PreservesOtherPackages(t *testing.T) {
 
 	require.Len(t, rc.state, 2)
 	// other-package must be unchanged
-	assert.Equal(t, "other-package", rc.state[0].Package)
-	assert.Nil(t, rc.state[0].Task)
+	assert.Equal(t, "other-package", rc.state[0].GetPackage())
+	assert.Nil(t, rc.state[0].GetTask())
 	// datadog-operator has task set
-	assert.Equal(t, "datadog-operator", rc.state[1].Package)
-	require.NotNil(t, rc.state[1].Task)
-	assert.Equal(t, pbgo.TaskState_DONE, rc.state[1].Task.State)
+	assert.Equal(t, "datadog-operator", rc.state[1].GetPackage())
+	require.NotNil(t, rc.state[1].GetTask())
+	assert.Equal(t, pbgo.TaskState_DONE, rc.state[1].GetTask().GetState())
 }
 
 func TestSetTaskState_NilClient(t *testing.T) {
@@ -1438,17 +1437,17 @@ func TestSetPackageConfigVersions_PreservesOtherPackageState(t *testing.T) {
 	d.setPackageConfigVersions("datadog-operator", "new-stable", "new-exp")
 
 	require.Len(t, rc.state, 2)
-	assert.Equal(t, "other-package", rc.state[0].Package)
-	assert.Equal(t, "other-stable", rc.state[0].StableConfigVersion)
-	assert.Equal(t, "other-exp", rc.state[0].ExperimentConfigVersion)
-	assert.Equal(t, "datadog-operator", rc.state[1].Package)
-	assert.Equal(t, "1.0.0", rc.state[1].StableVersion)
-	assert.Equal(t, "2.0.0", rc.state[1].ExperimentVersion)
-	assert.Equal(t, "new-stable", rc.state[1].StableConfigVersion)
-	assert.Equal(t, "new-exp", rc.state[1].ExperimentConfigVersion)
-	require.NotNil(t, rc.state[1].Task)
-	assert.Equal(t, "task-1", rc.state[1].Task.Id)
-	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[1].Task.State)
+	assert.Equal(t, "other-package", rc.state[0].GetPackage())
+	assert.Equal(t, "other-stable", rc.state[0].GetStableConfigVersion())
+	assert.Equal(t, "other-exp", rc.state[0].GetExperimentConfigVersion())
+	assert.Equal(t, "datadog-operator", rc.state[1].GetPackage())
+	assert.Equal(t, "1.0.0", rc.state[1].GetStableVersion())
+	assert.Equal(t, "2.0.0", rc.state[1].GetExperimentVersion())
+	assert.Equal(t, "new-stable", rc.state[1].GetStableConfigVersion())
+	assert.Equal(t, "new-exp", rc.state[1].GetExperimentConfigVersion())
+	require.NotNil(t, rc.state[1].GetTask())
+	assert.Equal(t, "task-1", rc.state[1].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[1].GetTask().GetState())
 }
 
 func TestInstallerStateUpdatesAreSerialized(t *testing.T) {
@@ -1561,8 +1560,7 @@ func TestDaemonStartReturnsManagedInstallationForwarderErrors(t *testing.T) {
 			}
 			daemon.managedAgentInstallationIntentsEnabled = true
 			daemon.managedAgentInstallationUpdates = make(chan struct{}, 1)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := t.Context()
 
 			err := daemon.Start(ctx)
 
@@ -1841,7 +1839,7 @@ func TestHandleTask_DispatchesWithoutSettingTaskState(t *testing.T) {
 	req := testStartRequest()
 	req.ExpectedState = expectedState{StableConfig: "0.0.1"}
 	require.NoError(t, d.handleTask(context.Background(), req))
-	assert.Nil(t, m.state[0].Task)
+	assert.Nil(t, m.state[0].GetTask())
 }
 
 func TestHandleTask_Error(t *testing.T) {
@@ -1852,9 +1850,9 @@ func TestHandleTask_Error(t *testing.T) {
 	req.ExpectedState = expectedState{StableConfig: "0.0.1"}
 	err := d.handleTask(context.Background(), req)
 	require.Error(t, err)
-	require.NotNil(t, m.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_ERROR, m.state[0].Task.State)
-	require.NotNil(t, m.state[0].Task.Error)
+	require.NotNil(t, m.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_ERROR, m.state[0].GetTask().GetState())
+	require.NotNil(t, m.state[0].GetTask().GetError())
 }
 
 func TestHandleTask_InvalidState(t *testing.T) {
@@ -1864,8 +1862,8 @@ func TestHandleTask_InvalidState(t *testing.T) {
 	req.ExpectedState = expectedState{StableConfig: "wrong-version"}
 	err := d.handleTask(context.Background(), req)
 	require.Error(t, err)
-	require.NotNil(t, m.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_INVALID_STATE, m.state[0].Task.State)
+	require.NotNil(t, m.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_INVALID_STATE, m.state[0].GetTask().GetState())
 }
 
 func TestHandleTask_ManagedAgentInstallationBusyPreservesTaskState(t *testing.T) {
@@ -1881,9 +1879,9 @@ func TestHandleTask_ManagedAgentInstallationBusyPreservesTaskState(t *testing.T)
 	err := d.handleTask(context.Background(), testStartRequest())
 
 	require.ErrorContains(t, err, "managed Agent installation transition is already in progress")
-	require.NotNil(t, state.state[0].Task)
-	assert.Equal(t, managedTask.Id, state.state[0].Task.Id)
-	assert.Equal(t, managedTask.State, state.state[0].Task.State)
+	require.NotNil(t, state.state[0].GetTask())
+	assert.Equal(t, managedTask.GetId(), state.state[0].GetTask().GetId())
+	assert.Equal(t, managedTask.GetState(), state.state[0].GetTask().GetState())
 }
 
 func TestManagedAgentInstallationIntentsDisabledPreservesFleetUpdates(t *testing.T) {
@@ -1935,8 +1933,8 @@ func TestReconcileLocallyTerminatedExperiment_ClearsExperimentConfigVersion(t *t
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestReconcileLocallyTerminatedExperiment_IgnoresNonTimeoutTermination(t *testing.T) {
@@ -1949,8 +1947,8 @@ func TestReconcileLocallyTerminatedExperiment_IgnoresNonTimeoutTermination(t *te
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Equal(t, testExperimentID, rc.state[0].ExperimentConfigVersion)
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Equal(t, testExperimentID, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestRunPendingOperationWorker_UsesCurrentPendingAnnotations(t *testing.T) {
@@ -1966,8 +1964,7 @@ func TestRunPendingOperationWorker_UsesCurrentPendingAnnotations(t *testing.T) {
 		{Package: "datadog-operator", StableConfigVersion: "stable-1"},
 	}}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	tracker := newOperationTracker(d)
 	tracker.onStatusUpdate(ctx, newDDAStatusSnapshot(dda))
 
@@ -1980,12 +1977,12 @@ func TestRunPendingOperationWorker_UsesCurrentPendingAnnotations(t *testing.T) {
 	tracker.onStatusUpdate(ctx, newDDAStatusSnapshot(current))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-2", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].Task.State)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-2", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].GetTask().GetState())
 	for _, task := range rc.taskHistory {
-		if task.Id == "task-1" {
-			assert.NotEqual(t, pbgo.TaskState_INVALID_STATE, task.State)
+		if task.GetId() == "task-1" {
+			assert.NotEqual(t, pbgo.TaskState_INVALID_STATE, task.GetState())
 		}
 	}
 }
@@ -2007,9 +2004,9 @@ func TestRunPendingOperationWorker_SetsRunningFromPendingAnnotations(t *testing.
 	tracker.onStatusUpdate(context.Background(), newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].Task.State)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].GetTask().GetState())
 }
 
 func TestRunPendingOperationWorker_IgnoresStatusForDifferentExperiment(t *testing.T) {
@@ -2029,10 +2026,10 @@ func TestRunPendingOperationWorker_IgnoresStatusForDifferentExperiment(t *testin
 	tracker.onStatusUpdate(context.Background(), newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].Task.State)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_RUNNING, rc.state[0].GetTask().GetState())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 
 	got := &v2alpha1.DatadogAgent{}
 	require.NoError(t, c.Get(context.Background(), testDDANSN, got))
@@ -2055,11 +2052,11 @@ func TestRunPendingOperationWorker_StartTerminalPhaseSetsError(t *testing.T) {
 	tracker.onStatusUpdate(context.Background(), newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].Task.State)
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Contains(t, rc.state[0].Task.Error.Message, "terminal phase")
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].GetTask().GetState())
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), "terminal phase")
 
 	got := &v2alpha1.DatadogAgent{}
 	require.NoError(t, c.Get(context.Background(), testDDANSN, got))
@@ -2078,16 +2075,15 @@ func TestRunPendingOperationWorker_CompletesStatusUpdateForNonDefaultPackage(t *
 		{Package: "other-package", StableConfigVersion: "stable-1"},
 	}}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	tracker := newOperationTracker(d)
 	tracker.onStatusUpdate(ctx, newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].Task.State)
-	assert.Equal(t, testExperimentID, rc.state[0].ExperimentConfigVersion)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].GetTask().GetState())
+	assert.Equal(t, testExperimentID, rc.state[0].GetExperimentConfigVersion())
 }
 
 // runStopTaskToTerminalPhase drives a pending stop task against a DDA that has
@@ -2112,9 +2108,9 @@ func runStopTaskToTerminalPhase(t *testing.T, phase v2alpha1.ExperimentPhase, re
 	tracker.onStatusUpdate(context.Background(), newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "stop-task-1", rc.state[0].Task.Id)
-	return rc.state[0].Task
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "stop-task-1", rc.state[0].GetTask().GetId())
+	return rc.state[0].GetTask()
 }
 
 // requireStopTaskError asserts the stop task was reported as a failure whose
@@ -2123,9 +2119,9 @@ func runStopTaskToTerminalPhase(t *testing.T, phase v2alpha1.ExperimentPhase, re
 func requireStopTaskError(t *testing.T, phase v2alpha1.ExperimentPhase, reason v2alpha1.ExperimentTerminationReason, wantInMessage string) {
 	t.Helper()
 	task := runStopTaskToTerminalPhase(t, phase, reason)
-	assert.Equal(t, pbgo.TaskState_ERROR, task.State)
-	require.NotNil(t, task.Error)
-	assert.Contains(t, task.Error.Message, wantInMessage)
+	assert.Equal(t, pbgo.TaskState_ERROR, task.GetState())
+	require.NotNil(t, task.GetError())
+	assert.Contains(t, task.GetError().GetMessage(), wantInMessage)
 }
 
 // TestStopTask_ReportsDoneOnTerminated verifies the only outcome that satisfies
@@ -2139,7 +2135,7 @@ func TestStopTask_ReportsDoneOnTerminated(t *testing.T) {
 	} {
 		t.Run(string(reason), func(t *testing.T) {
 			task := runStopTaskToTerminalPhase(t, v2alpha1.ExperimentPhaseTerminated, reason)
-			assert.Equal(t, pbgo.TaskState_DONE, task.State)
+			assert.Equal(t, pbgo.TaskState_DONE, task.GetState())
 		})
 	}
 }
@@ -2194,11 +2190,11 @@ func TestRunPendingOperationWorker_RecoversStopFromAnnotations(t *testing.T) {
 	tracker.onStatusUpdate(context.Background(), newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].Task.State)
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].GetTask().GetState())
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 
 	got := &v2alpha1.DatadogAgent{}
 	require.NoError(t, c.Get(context.Background(), testDDANSN, got))
@@ -2221,8 +2217,8 @@ func TestRunPendingOperationWorker_IgnoresIncompletePendingAnnotations(t *testin
 	tracker.onStatusUpdate(context.Background(), newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	assert.Nil(t, rc.state[0].Task)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	assert.Nil(t, rc.state[0].GetTask())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 }
 
 func TestFinishPendingOperation_ClearsPendingAnnotations(t *testing.T) {
@@ -2336,16 +2332,15 @@ func TestRunPendingOperationWorker_RecoversPendingOperationWhileManagedInstallat
 	}}
 	d.managedAgentInstallationTaskReserved = true
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	tracker := newOperationTracker(d)
 	tracker.onStatusUpdate(ctx, newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].Task.State)
-	assert.Equal(t, testExperimentID, rc.state[0].ExperimentConfigVersion)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].GetTask().GetState())
+	assert.Equal(t, testExperimentID, rc.state[0].GetExperimentConfigVersion())
 
 	got := &v2alpha1.DatadogAgent{}
 	require.NoError(t, c.Get(context.Background(), testDDANSN, got))
@@ -2368,17 +2363,16 @@ func TestRunPendingOperationWorker_RecoversPromoteResultVersionFromAnnotations(t
 		{Package: "datadog-operator", StableConfigVersion: "stable-1", ExperimentConfigVersion: "exp-1"},
 	}}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	tracker := newOperationTracker(d)
 	tracker.onStatusUpdate(ctx, newDDAStatusSnapshot(dda))
 
 	rc := d.rcClient.(*mockRCClient)
-	require.NotNil(t, rc.state[0].Task)
-	assert.Equal(t, "task-1", rc.state[0].Task.Id)
-	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].Task.State)
-	assert.Equal(t, "exp-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
+	require.NotNil(t, rc.state[0].GetTask())
+	assert.Equal(t, "task-1", rc.state[0].GetTask().GetId())
+	assert.Equal(t, pbgo.TaskState_DONE, rc.state[0].GetTask().GetState())
+	assert.Equal(t, "exp-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
 
 	got := &v2alpha1.DatadogAgent{}
 	require.NoError(t, c.Get(context.Background(), testDDANSN, got))
@@ -2554,12 +2548,12 @@ func TestReconcileLocallyTerminatedExperiment_ReportsErrorOnStartTaskID(t *testi
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion, "experimentConfigVersion cleared after timeout")
-	require.NotNil(t, rc.state[0].Task, "task state populated for FA")
-	assert.Equal(t, startTaskID, rc.state[0].Task.Id, "task id matches original start task")
-	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].Task.State, "task reported as ERROR")
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Contains(t, rc.state[0].Task.Error.Message, testExperimentID, "error message references the timed-out experiment id")
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion(), "experimentConfigVersion cleared after timeout")
+	require.NotNil(t, rc.state[0].GetTask(), "task state populated for FA")
+	assert.Equal(t, startTaskID, rc.state[0].GetTask().GetId(), "task id matches original start task")
+	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].GetTask().GetState(), "task reported as ERROR")
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), testExperimentID, "error message references the timed-out experiment id")
 }
 
 // TestReconcileLocallyTerminatedExperiment_NoStartTaskID_LegacyFallback verifies
@@ -2578,8 +2572,8 @@ func TestReconcileLocallyTerminatedExperiment_NoStartTaskID_LegacyFallback(t *te
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion)
-	assert.Nil(t, rc.state[0].Task, "no start task id → no task state reported")
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion())
+	assert.Nil(t, rc.state[0].GetTask(), "no start task id → no task state reported")
 }
 
 // TestReconcileLocallyTerminatedExperiment_AbortClearsAndReports verifies
@@ -2602,15 +2596,15 @@ func TestReconcileLocallyTerminatedExperiment_AbortClearsAndReports(t *testing.T
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-	assert.Empty(t, rc.state[0].ExperimentConfigVersion, "experimentConfigVersion cleared after abort")
-	require.NotNil(t, rc.state[0].Task, "task state populated for FA")
-	assert.Equal(t, startTaskID, rc.state[0].Task.Id, "task id matches original start task")
-	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].Task.State, "task reported as ERROR")
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Contains(t, rc.state[0].Task.Error.Message, testExperimentID,
+	assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+	assert.Empty(t, rc.state[0].GetExperimentConfigVersion(), "experimentConfigVersion cleared after abort")
+	require.NotNil(t, rc.state[0].GetTask(), "task state populated for FA")
+	assert.Equal(t, startTaskID, rc.state[0].GetTask().GetId(), "task id matches original start task")
+	assert.Equal(t, pbgo.TaskState_ERROR, rc.state[0].GetTask().GetState(), "task reported as ERROR")
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), testExperimentID,
 		"error message references the aborted experiment id")
-	assert.Contains(t, rc.state[0].Task.Error.Message, "abort",
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), "abort",
 		"error message indicates this was an abort, not a timeout")
 }
 
@@ -2631,10 +2625,10 @@ func TestReconcileLocallyTerminatedExperiment_ReportsBaselineMissingDistinctly(t
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	require.NotNil(t, rc.state[0].Task)
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Contains(t, rc.state[0].Task.Error.Message, "rollback baseline missing")
-	assert.NotContains(t, rc.state[0].Task.Error.Message, "manual spec change")
+	require.NotNil(t, rc.state[0].GetTask())
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), "rollback baseline missing")
+	assert.NotContains(t, rc.state[0].GetTask().GetError().GetMessage(), "manual spec change")
 }
 
 // TestReconcileLocallyTerminatedExperiment_ReportsBaselineNotFoundDistinctly
@@ -2652,10 +2646,10 @@ func TestReconcileLocallyTerminatedExperiment_ReportsBaselineNotFoundDistinctly(
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	require.NotNil(t, rc.state[0].Task)
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Contains(t, rc.state[0].Task.Error.Message, "rollback baseline not found")
-	assert.NotContains(t, rc.state[0].Task.Error.Message, "manual spec change")
+	require.NotNil(t, rc.state[0].GetTask())
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), "rollback baseline not found")
+	assert.NotContains(t, rc.state[0].GetTask().GetError().GetMessage(), "manual spec change")
 }
 
 // TestReconcileLocallyTerminatedExperiment_ReportsManualChangeDistinctly
@@ -2673,9 +2667,9 @@ func TestReconcileLocallyTerminatedExperiment_ReportsManualChangeDistinctly(t *t
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	require.NotNil(t, rc.state[0].Task)
-	require.NotNil(t, rc.state[0].Task.Error)
-	assert.Contains(t, rc.state[0].Task.Error.Message, "manual spec change")
+	require.NotNil(t, rc.state[0].GetTask())
+	require.NotNil(t, rc.state[0].GetTask().GetError())
+	assert.Contains(t, rc.state[0].GetTask().GetError().GetMessage(), "manual spec change")
 }
 
 // TestLocalTerminationReason_SwitchesOnConstants drives localTerminationReason
@@ -2758,9 +2752,9 @@ func TestReconcileLocallyTerminatedExperiment_IgnoresPromoted(t *testing.T) {
 	d.reconcileLocallyTerminatedExperiment(context.Background(), newDDAStatusSnapshot(dda))
 
 	require.Len(t, rc.state, 1)
-	assert.Equal(t, testExperimentID, rc.state[0].ExperimentConfigVersion,
+	assert.Equal(t, testExperimentID, rc.state[0].GetExperimentConfigVersion(),
 		"promoted is a Fleet-driven terminal phase; experimentConfigVersion must stay")
-	assert.Nil(t, rc.state[0].Task, "no task state report for promoted")
+	assert.Nil(t, rc.state[0].GetTask(), "no task state report for promoted")
 }
 
 // --- checkBaselineFreshness / waitForBaselineFreshness tests ---
@@ -2921,7 +2915,7 @@ func TestPlanStart_RefusesFreshStartWithForeignCurrentRevisionTarget(t *testing.
 			rev.OwnerReferences[0].UID = "00000000-0000-0000-0000-000000000000"
 		},
 		"not a controller ref": func(rev *appsv1.ControllerRevision) {
-			rev.OwnerReferences[0].Controller = ptr.To(false)
+			rev.OwnerReferences[0].Controller = new(false)
 		},
 		"no owner refs": func(rev *appsv1.ControllerRevision) {
 			rev.OwnerReferences = nil
@@ -3025,7 +3019,7 @@ func TestPlanStart_RefusesResendWithForeignRollbackTargetRevision(t *testing.T) 
 			rev.OwnerReferences[0].UID = "00000000-0000-0000-0000-000000000000"
 		},
 		"not a controller ref": func(rev *appsv1.ControllerRevision) {
-			rev.OwnerReferences[0].Controller = ptr.To(false)
+			rev.OwnerReferences[0].Controller = new(false)
 		},
 		"no owner refs": func(rev *appsv1.ControllerRevision) {
 			rev.OwnerReferences = nil
@@ -3144,7 +3138,7 @@ func TestPlanStart_RejectsNewIDWhileStranded(t *testing.T) {
 			// and hide whether the stranded gate is doing its job.
 			dda := testDDAObjectAfterPriorExperiment(v2alpha1.ExperimentPhaseAborted)
 			dda.Status.Experiment.TerminationReason = reason
-			require.NotEqual(t, dda.Status.Experiment.ID, testExperimentID,
+			require.NotEqual(t, testExperimentID, dda.Status.Experiment.ID,
 				"prior experiment must differ from the incoming start so the stranded gate, not same-ID-vs-terminal, is what rejects")
 			d, _ := testDaemon(dda, testInstallerConfigWithDDA())
 
@@ -3217,8 +3211,8 @@ func requireStartTaskRejectedAsInvalidState(t *testing.T, dda *v2alpha1.DatadogA
 	err := d.handleTask(context.Background(), req)
 
 	require.Error(t, err)
-	require.NotNil(t, m.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_INVALID_STATE, m.state[0].Task.State)
+	require.NotNil(t, m.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_INVALID_STATE, m.state[0].GetTask().GetState())
 	assert.Zero(t, counter.patchCalls, "Fleet must not touch a DDA whose pending signal it does not own")
 
 	got := &v2alpha1.DatadogAgent{}
@@ -3264,8 +3258,8 @@ func TestHandleStartTask_SameIDResendWithStalePointer_SucceedsWithoutBaselineNot
 	require.NoError(t, d.handleTask(context.Background(), req))
 
 	assert.Less(t, time.Since(start), 1*time.Second, "a resend must not wait on the baseline-freshness poll")
-	if m.state[0].Task != nil {
-		assert.NotEqual(t, pbgo.TaskState_ERROR, m.state[0].Task.State)
+	if m.state[0].GetTask() != nil {
+		assert.NotEqual(t, pbgo.TaskState_ERROR, m.state[0].GetTask().GetState())
 	}
 	got := &v2alpha1.DatadogAgent{}
 	require.NoError(t, c.Get(context.Background(), testDDANSN, got))
@@ -3325,8 +3319,8 @@ func TestPlanStop_TerminatedPhaseIsNoOpDone(t *testing.T) {
 			// A zero-value planResult with no error is what handleTask turns
 			// into TaskState_DONE.
 			assert.Equal(t, planResult{}, res)
-			assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-			assert.Empty(t, rc.state[0].ExperimentConfigVersion, "experiment config version should be cleared")
+			assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+			assert.Empty(t, rc.state[0].GetExperimentConfigVersion(), "experiment config version should be cleared")
 		})
 	}
 }
@@ -3382,8 +3376,8 @@ func TestPlanStop_TerminalPhaseNoOpDoesNotClearRCOnMismatch(t *testing.T) {
 			_, err := d.planStop(context.Background(), testStopRequest(), testResolvedStopOperation())
 
 			require.Error(t, err)
-			assert.Equal(t, "stable-1", rc.state[0].StableConfigVersion)
-			assert.Equal(t, "exp-1", rc.state[0].ExperimentConfigVersion,
+			assert.Equal(t, "stable-1", rc.state[0].GetStableConfigVersion())
+			assert.Equal(t, "exp-1", rc.state[0].GetExperimentConfigVersion(),
 				"experiment config version must survive a rejected stop")
 		})
 	}
@@ -3482,8 +3476,8 @@ func TestHandleTask_StaleTaskReportedAsInvalidState(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Less(t, elapsed, 1*time.Second, "a stale task must be rejected before the baseline-freshness poll runs")
-	require.NotNil(t, m.state[0].Task)
-	assert.Equal(t, pbgo.TaskState_INVALID_STATE, m.state[0].Task.State)
+	require.NotNil(t, m.state[0].GetTask())
+	assert.Equal(t, pbgo.TaskState_INVALID_STATE, m.state[0].GetTask().GetState())
 }
 
 // --- applyOperation conflict/retry tests ---

@@ -173,7 +173,7 @@ func TestSecretsCreateResolvesCopy(t *testing.T) {
 	assert.Equal(t, resourcesNamespace, env.resolver.namespace, "access rules need the resource's namespace")
 
 	obj := env.get(t)
-	assert.Equal(t, specWithRef, obj.Spec.JsonSpec, "the resource must keep the reference")
+	assert.JSONEq(t, specWithRef, obj.Spec.JsonSpec, "the resource must keep the reference")
 	assert.Equal(t, mockResourceID, obj.Status.Id)
 	env.assertNoSecretValue(t)
 }

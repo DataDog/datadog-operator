@@ -11,29 +11,26 @@ import (
 	"strings"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
-	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
-
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/yaml"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	apiutils "github.com/DataDog/datadog-operator/api/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
+	"github.com/DataDog/datadog-operator/pkg/testutils"
 )
 
 const (
@@ -142,7 +139,7 @@ func TestNodeAgentComponenGlobalSettings(t *testing.T) {
 					WithCredentials("apiKey", "appKey").
 					WithNodeAgentImage("agent:7.81.1").
 					BuildWithDefaults()
-				dda.Spec.Global.UseVSock = ptr.To(true)
+				dda.Spec.Global.UseVSock = new(true)
 				return dda
 			}(),
 			wantCoreAgentEnvVars: nil,
@@ -202,7 +199,7 @@ func TestNodeAgentComponenGlobalSettings(t *testing.T) {
 					WithCredentials("apiKey", "appKey").
 					WithNodeAgentImage("gcr.io/datadoghq/agent:7.83.0").
 					BuildWithDefaults()
-				dda.Spec.Global.UseVSock = ptr.To(true)
+				dda.Spec.Global.UseVSock = new(true)
 				return dda
 			}(),
 			wantCoreAgentEnvVars: nil,
@@ -1078,7 +1075,7 @@ func TestNodeAgentComponenGlobalSettings(t *testing.T) {
 			podTemplateManager := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 			store := store.NewStore(tt.dda, storeOptions)
 			resourcesManager := feature.NewResourceManagers(store)
-			reqComp := feature.RequiredComponent{IsRequired: ptr.To(true)}
+			reqComp := feature.RequiredComponent{IsRequired: new(true)}
 			requiredComponents := feature.RequiredComponents{
 				ClusterAgent: reqComp,
 				Agent:        reqComp,
@@ -1425,7 +1422,7 @@ func Test_UseFIPSAgent(t *testing.T) {
 		},
 	})
 
-	reqComp := feature.RequiredComponent{IsRequired: ptr.To(true)}
+	reqComp := feature.RequiredComponent{IsRequired: new(true)}
 	requiredComponents := feature.RequiredComponents{
 		ClusterAgent: reqComp,
 		Agent:        reqComp,

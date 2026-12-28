@@ -70,7 +70,7 @@ func TestValueRoundTrip(t *testing.T) {
 	v, err := forcedResources{}.merge([]string{"app", "sidecar"}, requests, limits).value()
 	require.NoError(t, err)
 	value := v.Value
-	assert.Equal(t, `[{"name":"app","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}},{"name":"sidecar","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}}]`, value)
+	assert.JSONEq(t, `[{"name":"app","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}},{"name":"sidecar","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}}]`, value)
 
 	var agent []datadoghqcommon.DatadogPodAutoscalerContainerResources
 	require.NoError(t, json.Unmarshal([]byte(value), &agent), "parseForceResourcesAnnotation accepts it")

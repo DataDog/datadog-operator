@@ -23,14 +23,15 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kaischeduler"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kueue"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
+
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kaischeduler"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kueue"
 )
 
 // gpuTopologyDDA enables Kueue, KAI Scheduler and the GPU topology with the given GPU topology configuration.

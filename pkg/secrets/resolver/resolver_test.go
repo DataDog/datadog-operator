@@ -230,7 +230,7 @@ EOF
 	assert.NotContains(t, err.Error(), "DUMMY")
 	// The backend's own message is kept only for operator logs.
 	assert.EqualError(t, Cause(err), "an error occurred while decrypting 'ns/bad;x': DUMMYBACKENDERROR")
-	assert.Nil(t, Cause(errors.New("other")))
+	assert.NoError(t, Cause(errors.New("other")))
 }
 
 func TestResolveJSONFailedHandlesWithoutRetries(t *testing.T) {

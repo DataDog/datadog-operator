@@ -18,14 +18,15 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/cspm"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/cws"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/liveprocess"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/processdiscovery"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
+
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/cspm"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/cws"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/liveprocess"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/processdiscovery"
 )
 
 // This test only assembles pod templates in memory. It does not use a cluster.

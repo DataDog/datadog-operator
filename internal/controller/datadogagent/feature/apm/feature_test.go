@@ -59,9 +59,9 @@ func TestShouldEnableAPM(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(false),
+							Enabled: new(false),
 							SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-								Enabled: ptr.To(true),
+								Enabled: new(true),
 							},
 						},
 					},
@@ -86,12 +86,12 @@ func TestAPMConfigureSSIWithoutNodeAPM(t *testing.T) {
 		},
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
-				AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: ptr.To(true)},
+				AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: new(true)},
 				APM: &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:           ptr.To(true),
-						LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+						Enabled:           new(true),
+						LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 					},
 				},
 			},
@@ -290,7 +290,7 @@ func TestAPMFeature(t *testing.T) {
 				WithAPMEnabled(true).
 				WithAPMHostPortEnabled(true, nil).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -302,7 +302,7 @@ func TestAPMFeature(t *testing.T) {
 				WithAPMEnabled(true).
 				WithAPMHostPortEnabled(true, nil).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				WithSingleContainerStrategy(true).
 				BuildWithDefaults(),
@@ -315,7 +315,7 @@ func TestAPMFeature(t *testing.T) {
 				WithAPMEnabled(true).
 				WithAPMHostPortEnabled(true, ptr.To[int32](1234)).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -327,7 +327,7 @@ func TestAPMFeature(t *testing.T) {
 				WithAPMEnabled(true).
 				WithAPMHostPortEnabled(true, ptr.To[int32](1234)).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				WithSingleContainerStrategy(true).
 				BuildWithDefaults(),
@@ -571,7 +571,7 @@ func TestAPMFeature(t *testing.T) {
 					WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "").
 					WithAdmissionControllerEnabled(true).
 					Build()
-				dda.Spec.Features.APM.SingleStepInstrumentation.OnDemand = ptr.To(false)
+				dda.Spec.Features.APM.SingleStepInstrumentation.OnDemand = new(false)
 				return dda
 			}(),
 			WantConfigure: true,

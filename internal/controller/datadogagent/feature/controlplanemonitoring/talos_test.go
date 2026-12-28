@@ -6,7 +6,6 @@
 package controlplanemonitoring
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -367,7 +366,7 @@ func Test_talosManageClusterAgent_tier1Only(t *testing.T) {
 	assert.NotContains(t, mounts, etcdVolumeName)
 	assert.NotContains(t, mounts, talosEtcdCertsVolumeName)
 	for _, name := range volumeNames(tmpl) {
-		assert.False(t, strings.Contains(name, "etcd"),
+		assert.NotContains(t, name, "etcd",
 			"unexpected etcd volume %q on the cluster agent", name)
 	}
 }

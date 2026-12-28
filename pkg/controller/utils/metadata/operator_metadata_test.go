@@ -11,8 +11,7 @@ import (
 	"os"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
+	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -23,7 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	testutils_test "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/pkg/config"
-	"github.com/stretchr/testify/assert"
 )
 
 func Test_getURL(t *testing.T) {
@@ -82,7 +80,7 @@ func Test_getURL(t *testing.T) {
 			// Create SharedMetadata to test URL generation
 			sm := NewSharedMetadata(zap.New(zap.UseDevMode(true)), client, "v1.28.0", "v1.19.0", config.NewCredentialManager(client))
 			request, err := sm.createRequest([]byte("test"))
-			assert.Nil(t, err)
+			assert.NoError(t, err)
 
 			if request.URL.String() != tt.wantURL {
 				t.Errorf("getURL() url = %v, want %v", request.URL, tt.wantURL)
@@ -132,9 +130,9 @@ func Test_setup(t *testing.T) {
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						ClusterName: ptr.To(fakeClusterNameDDA),
+						ClusterName: new(fakeClusterNameDDA),
 						Credentials: &v2alpha1.DatadogCredentials{
-							APIKey: ptr.To(fakeAPIKeyDDA),
+							APIKey: new(fakeAPIKeyDDA),
 						},
 					},
 				},
@@ -151,11 +149,11 @@ func Test_setup(t *testing.T) {
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						ClusterName: ptr.To(fakeClusterNameDDA),
+						ClusterName: new(fakeClusterNameDDA),
 						Credentials: &v2alpha1.DatadogCredentials{
-							APIKey: ptr.To(fakeAPIKeyDDA),
+							APIKey: new(fakeAPIKeyDDA),
 						},
-						Site: ptr.To("datad0g.com"),
+						Site: new("datad0g.com"),
 					},
 				},
 			},
@@ -191,10 +189,10 @@ func Test_setup(t *testing.T) {
 			}
 
 			_, err := omf.createRequest([]byte("test"))
-			assert.Nil(t, err)
+			assert.NoError(t, err)
 			apiKey, requestURL, err := omf.getAPIKeyAndURL()
 
-			assert.Nil(t, err)
+			assert.NoError(t, err)
 			assert.Equal(t, tt.wantAPIKey, *apiKey)
 			assert.Equal(t, tt.wantURL, *requestURL)
 		})

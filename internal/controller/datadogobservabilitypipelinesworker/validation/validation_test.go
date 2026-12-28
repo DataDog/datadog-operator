@@ -42,7 +42,7 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "missing repository",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Tag: ptr.To("v1"),
+					Tag: new("v1"),
 				},
 			},
 			want: []string{"spec.image.repository: repository must be specified"},
@@ -51,7 +51,7 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "missing version",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
+					Repository: new("registry.example.com/worker"),
 				},
 			},
 			want: []string{"spec.image: exactly one of tag or digest must be specified"},
@@ -60,9 +60,9 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "both tag and digest",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
-					Digest:     ptr.To("sha256:custom"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
+					Digest:     new("sha256:custom"),
 				},
 			},
 			want: []string{"spec.image: exactly one of tag or digest must be specified"},
@@ -71,8 +71,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "empty digest without tag",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Digest:     ptr.To(""),
+					Repository: new("registry.example.com/worker"),
+					Digest:     new(""),
 				},
 			},
 			want: []string{"spec.image.digest: digest must be non-empty"},
@@ -81,9 +81,9 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "empty digest still conflicts with tag",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
-					Digest:     ptr.To(""),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
+					Digest:     new(""),
 				},
 			},
 			want: []string{"spec.image: exactly one of tag or digest must be specified"},
@@ -92,8 +92,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "image with tag",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
 				},
 			},
 			want: nil,
@@ -102,8 +102,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 			name: "image with digest",
 			spec: datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerSpec{
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Digest:     ptr.To("sha512:custom"),
+					Repository: new("registry.example.com/worker"),
+					Digest:     new("sha512:custom"),
 				},
 			},
 			want: nil,
@@ -118,7 +118,7 @@ func TestValidateWorkerSpec(t *testing.T) {
 								Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")},
 							},
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable: ptr.To(intstr.FromInt32(1)),
+								MinAvailable: new(intstr.FromInt32(1)),
 							},
 						},
 						Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
@@ -127,8 +127,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 					},
 				},
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
 				},
 			},
 			want: nil,
@@ -141,8 +141,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							Resources: &corev1.ResourceRequirements{},
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable:   ptr.To(intstr.FromInt32(1)),
-								MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+								MinAvailable:   new(intstr.FromInt32(1)),
+								MaxUnavailable: new(intstr.FromInt32(1)),
 							},
 						},
 						Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
@@ -180,8 +180,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 					},
 				},
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
 				},
 			},
 			want: []string{
@@ -203,8 +203,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 					},
 				},
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
 				},
 			},
 			want: []string{"spec.ports[1].port: duplicates the port and protocol of another port"},
@@ -216,8 +216,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 					APIKeySecretRef: &corev1.SecretKeySelector{Key: "api-key"},
 				},
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
 				},
 			},
 			want: []string{"spec.datadog.apiKeySecretRef.name: name must be specified"},
@@ -232,8 +232,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 					},
 				},
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/worker"),
-					Tag:        ptr.To("v1"),
+					Repository: new("registry.example.com/worker"),
+					Tag:        new("v1"),
 				},
 			},
 			want: nil,

@@ -8,11 +8,10 @@ package servicediscovery
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -31,13 +30,13 @@ func Test_serviceDiscoveryFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
 	}
 	ddaServiceDiscoveryEnabled := ddaServiceDiscoveryDisabled.DeepCopy()
-	ddaServiceDiscoveryEnabled.Spec.Features.ServiceDiscovery.Enabled = ptr.To(true)
+	ddaServiceDiscoveryEnabled.Spec.Features.ServiceDiscovery.Enabled = new(true)
 	ddaServiceDiscoveryEnabled.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 		v2alpha1.NodeAgentComponentName: {
 			Image: &v2alpha1.AgentImageConfig{Tag: "7.78.0"},
@@ -74,7 +73,7 @@ func Test_serviceDiscoveryFeature_ManageSingleContainerNodeAgent_Disabled(t *tes
 	f := buildFeature(nil)
 	reqComp := f.Configure(nil, &v2alpha1.DatadogAgentSpec{
 		Features: &v2alpha1.DatadogFeatures{
-			ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{Enabled: ptr.To(false)},
+			ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{Enabled: new(false)},
 		},
 	}, nil)
 	assert.False(t, reqComp.Agent.IsEnabled())
@@ -168,7 +167,7 @@ func Test_serviceDiscoveryFeature_Configure_DefaultingByVersion(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-						Enabled: ptr.To(false),
+						Enabled: new(false),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -184,7 +183,7 @@ func Test_serviceDiscoveryFeature_Configure_DefaultingByVersion(t *testing.T) {
 			ddaSpec: &v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					ServiceDiscovery: &v2alpha1.ServiceDiscoveryFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{

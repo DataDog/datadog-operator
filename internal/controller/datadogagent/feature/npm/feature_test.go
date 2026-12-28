@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -33,7 +32,7 @@ func Test_npmFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				NPM: &v2alpha1.NPMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
@@ -44,17 +43,17 @@ func Test_npmFeature_Configure(t *testing.T) {
 		},
 	}
 	ddaNPMEnabled := ddaNPMDisabled.DeepCopy()
-	ddaNPMEnabled.Spec.Features.NPM.Enabled = ptr.To(true)
-	ddaNPMEnabled.ObjectMeta.Annotations = map[string]string{
+	ddaNPMEnabled.Spec.Features.NPM.Enabled = new(true)
+	ddaNPMEnabled.Annotations = map[string]string{
 		"agent.datadoghq.com/cnm-direct-send-enabled": "true",
 	}
 
 	ddaNPMEnabledConfig := ddaNPMEnabled.DeepCopy()
-	ddaNPMEnabledConfig.Spec.Features.NPM.CollectDNSStats = ptr.To(true)
-	ddaNPMEnabledConfig.Spec.Features.NPM.EnableConntrack = ptr.To(false)
+	ddaNPMEnabledConfig.Spec.Features.NPM.CollectDNSStats = new(true)
+	ddaNPMEnabledConfig.Spec.Features.NPM.EnableConntrack = new(false)
 
 	ddaCNMDirectSendDisabledConfig := ddaNPMEnabled.DeepCopy()
-	ddaCNMDirectSendDisabledConfig.ObjectMeta.Annotations = map[string]string{
+	ddaCNMDirectSendDisabledConfig.Annotations = map[string]string{
 		"agent.datadoghq.com/cnm-direct-send-enabled": "false",
 	}
 

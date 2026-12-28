@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"k8s.io/utils/ptr"
 )
 
 func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
@@ -99,7 +98,7 @@ func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
 				Spec: DatadogAgentSpec{
 					Global: &GlobalConfig{
 						Credentials: &DatadogCredentials{
-							APIKey: ptr.To("key"),
+							APIKey: new("key"),
 						},
 						CommonLabels: tt.labels,
 					},

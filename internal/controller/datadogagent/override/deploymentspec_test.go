@@ -8,14 +8,13 @@ package override
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/utils/ptr"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
 
 func TestDeployment(t *testing.T) {
@@ -26,77 +25,77 @@ func TestDeployment(t *testing.T) {
 	}{
 		{
 			deployment: makeDeployment(
-				ptr.To("RollingUpdate"),
-				ptr.To("50%"),
-				ptr.To("50%"),
+				new("RollingUpdate"),
+				new("50%"),
+				new("50%"),
 			),
 			override: makeOverride(
-				ptr.To("RollingUpdate"),
-				ptr.To("0%"),
-				ptr.To("0%"),
+				new("RollingUpdate"),
+				new("0%"),
+				new("0%"),
 			),
 			expected: makeDeployment(
-				ptr.To("RollingUpdate"),
-				ptr.To("0%"),
-				ptr.To("0%"),
+				new("RollingUpdate"),
+				new("0%"),
+				new("0%"),
 			),
 		},
 		{
 			deployment: makeDeployment(
-				ptr.To("RollingUpdate"),
-				ptr.To("50%"),
-				ptr.To("50%"),
+				new("RollingUpdate"),
+				new("50%"),
+				new("50%"),
 			),
 			override: makeOverride(
-				ptr.To("Recreate"),
+				new("Recreate"),
 				nil,
 				nil,
 			),
 			expected: makeDeployment(
-				ptr.To("Recreate"),
+				new("Recreate"),
 				nil,
-				nil,
-			),
-		},
-		{
-			deployment: makeDeployment(
-				ptr.To("RollingUpdate"),
-				ptr.To("50%"),
-				ptr.To("50%"),
-			),
-			override: makeOverride(
-				ptr.To("Recreate"),
-				ptr.To("50%"),
-				nil,
-			),
-			expected: makeDeployment(
-				ptr.To("Recreate"),
-				ptr.To("50%"),
 				nil,
 			),
 		},
 		{
 			deployment: makeDeployment(
+				new("RollingUpdate"),
+				new("50%"),
+				new("50%"),
+			),
+			override: makeOverride(
+				new("Recreate"),
+				new("50%"),
+				nil,
+			),
+			expected: makeDeployment(
+				new("Recreate"),
+				new("50%"),
+				nil,
+			),
+		},
+		{
+			deployment: makeDeployment(
 				nil,
 				nil,
 				nil,
 			),
 			override: makeOverride(
-				ptr.To("Recreate"),
-				ptr.To("25%"),
-				ptr.To("25%"),
+				new("Recreate"),
+				new("25%"),
+				new("25%"),
 			),
 			expected: makeDeployment(
-				ptr.To("Recreate"),
-				ptr.To("25%"),
-				ptr.To("25%"),
+				new("Recreate"),
+				new("25%"),
+				new("25%"),
 			),
 		},
 	}
 
 	for _, test := range tests {
 		Deployment(&test.deployment, &test.override)
-		assert.Equal(t, test.deployment, test.expected)
+		assert.Equal(t, test.expected, test.deployment)
 	}
 
 	deployment := v1.Deployment{
@@ -109,7 +108,7 @@ func TestDeployment(t *testing.T) {
 	}
 
 	override := v2alpha1.DatadogAgentComponentOverride{
-		Name:     ptr.To("new-name"),
+		Name:     new("new-name"),
 		Replicas: ptr.To[int32](2),
 	}
 

@@ -13,7 +13,6 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -43,7 +42,7 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertNotCalled(t, "Decrypt")
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {
 				os.Unsetenv("DD_API_KEY")
@@ -62,7 +61,7 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertNotCalled(t, "Decrypt")
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {},
 		},
@@ -97,7 +96,7 @@ func Test_getCredentials(t *testing.T) {
 			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) {
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {
 				os.Unsetenv("DD_API_KEY")
@@ -119,7 +118,7 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[ApiKey]", "ENC[AppKey]"})
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {
 				os.Unsetenv("DD_API_KEY")
@@ -178,7 +177,7 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[ApiKey]"})
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "bar"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "bar"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {
 				os.Unsetenv("DD_API_KEY")
@@ -200,7 +199,7 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[AppKey]"})
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {
 				os.Unsetenv("DD_API_KEY")
@@ -253,7 +252,7 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertNumberOfCalls(t, "Decrypt", 3)
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
 			},
 			resetFunc: func(cm *CredentialManager) {
 				os.Unsetenv("DD_API_KEY")
@@ -290,7 +289,7 @@ func Test_getCredentials(t *testing.T) {
 			credsManager.secretBackend = decryptor
 			got, err := credsManager.GetCredentials()
 			assert.Equal(t, tt.wantErr, err != nil)
-			assert.EqualValues(t, tt.want, got)
+			assert.Equal(t, tt.want, got)
 			tt.wantFunc(t, decryptor, credsManager)
 			tt.resetFunc(credsManager)
 		})
@@ -364,7 +363,7 @@ func Test_refresh(t *testing.T) {
 			if !tt.wantErr {
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, tt.wantCreds, cachedCreds)
+				assert.Equal(t, tt.wantCreds, cachedCreds)
 			}
 		})
 	}
@@ -438,7 +437,7 @@ func Test_getAPIKeyCredentials(t *testing.T) {
 			credsManager.secretBackend = decryptor
 			got, err := credsManager.GetAPIKeyCredentials()
 			assert.Equal(t, tt.wantErr, err != nil)
-			assert.EqualValues(t, tt.want, got)
+			assert.Equal(t, tt.want, got)
 			tt.resetFunc(credsManager)
 		})
 	}
@@ -496,8 +495,8 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 			want: Creds{
 				APIKey: "test-api-key",
 				AppKey: "test-app-key",
-				Site:   ptr.To("datadoghq.eu"),
-				URL:    ptr.To("https://api.datadoghq.eu"),
+				Site:   new("datadoghq.eu"),
+				URL:    new("https://api.datadoghq.eu"),
 			},
 			wantErr: false,
 			resetFunc: func() {
@@ -1066,7 +1065,7 @@ func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 			want: Creds{
 				APIKey: "env-api-key",
 				AppKey: "env-app-key",
-				Site:   ptr.To("datadoghq.com"),
+				Site:   new("datadoghq.com"),
 			},
 			wantErr: false,
 			resetFunc: func() {
@@ -1118,7 +1117,7 @@ func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 			},
 			want: Creds{
 				APIKey: "configmap-api-key",
-				Site:   ptr.To("datadoghq.eu"),
+				Site:   new("datadoghq.eu"),
 			},
 			wantErr: false,
 			resetFunc: func() {
@@ -1153,7 +1152,7 @@ func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 			},
 			want: Creds{
 				APIKey: "dda-api-key",
-				Site:   ptr.To("datadoghq.com"),
+				Site:   new("datadoghq.com"),
 			},
 			wantErr: false,
 			resetFunc: func() {

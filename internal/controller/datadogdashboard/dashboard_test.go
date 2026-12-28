@@ -14,13 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
+	"github.com/stretchr/testify/assert"
+
 	v1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
-	"github.com/stretchr/testify/assert"
 )
 
 const dateFormat = "2006-01-02 15:04:05.999999999 -0700 MST"
@@ -37,10 +36,10 @@ func TestBuildDashboard(t *testing.T) {
 	}
 	templateVariablePresets := []v1alpha1.DashboardTemplateVariablePreset{
 		{
-			Name: ptr.To("test preset"),
+			Name: new("test preset"),
 			TemplateVariables: []v1alpha1.DashboardTemplateVariablePresetValue{
 				{
-					Name: ptr.To("foo-bar"),
+					Name: new("foo-bar"),
 					Values: []string{
 						"foo",
 						"bar",
@@ -96,7 +95,7 @@ func Test_getDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	val, err := getDashboard(testAuth, client, dbID)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 	assert.Equal(t, expectedDashboard, val)
 }
 
@@ -131,7 +130,7 @@ func Test_createDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	dashboard, err := createDashboard(testAuth, testLogger, client, db)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.Equal(t, datadogV1.DashboardLayoutType(db.Spec.LayoutType), dashboard.GetLayoutType(), "discrepancy found in parameter: LayoutType")
 	assert.Equal(t, db.Spec.Title, dashboard.GetTitle(), "discrepancy found in parameter: Title")
@@ -153,7 +152,7 @@ func Test_deleteDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	err := deleteDashboard(testAuth, client, dbId)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 }
 
 func Test_updateDashboard(t *testing.T) {
@@ -187,7 +186,7 @@ func Test_updateDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	dashboard, err := updateDashboard(testAuth, testLogger, client, db)
-	assert.Nil(t, err)
+	assert.NoError(t, err)
 
 	assert.Equal(t, datadogV1.DashboardLayoutType(db.Spec.LayoutType), dashboard.GetLayoutType(), "discrepancy found in parameter: LayoutType")
 	assert.Equal(t, db.Spec.Title, dashboard.GetTitle(), "discrepancy found in parameter: Title")
@@ -205,7 +204,7 @@ func genericDashboard(dbID string) datadogV1.Dashboard {
 	})
 	title := "Test dashboard"
 	handle := "test_user"
-	description := datadogapi.NewNullableString(ptr.To("test description"))
+	description := datadogapi.NewNullableString(new("test description"))
 	tags := datadogapi.NewNullableList(&[]string{
 		"team:test", "team:test2",
 	})
@@ -230,8 +229,8 @@ func TestUnmarshalWidgets(t *testing.T) {
 	widgetList := &[]datadogV1.Widget{}
 	err := json.Unmarshal(widgetsJson, widgetList)
 
-	assert.Nil(t, err)
-	assert.Equal(t, 1, len(*widgetList))
+	assert.NoError(t, err)
+	assert.Len(t, *widgetList, 1)
 }
 
 func readFile(path string) []byte {
@@ -334,11 +333,11 @@ func Test_translateClientError(t *testing.T) {
 			result := translateClientError(test.error, test.httpResp, test.message)
 
 			if test.expectedErrorType != nil {
-				assert.True(t, errors.Is(result, test.expectedErrorType))
+				assert.ErrorIs(t, result, test.expectedErrorType)
 			}
 
 			if test.expectedErrorInterface != nil {
-				assert.True(t, errors.As(result, test.expectedErrorInterface))
+				assert.ErrorAs(t, result, test.expectedErrorInterface)
 			}
 
 			if test.expectedErrorString != "" {
