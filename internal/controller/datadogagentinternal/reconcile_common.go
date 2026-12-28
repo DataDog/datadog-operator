@@ -234,11 +234,6 @@ func (r *Reconciler) createOrUpdateDaemonset(ctx context.Context, ddai *v1alpha1
 		// To ensure the pod template label updates, we compare the existing
 		// daemonset's pod template labels with the new daemonset's pod
 		// template labels.
-		var currentDaemonsetPodTemplateLabelHash string
-		currentDaemonsetPodTemplateLabelHash, err = comparison.GenerateMD5ForSpec(currentDaemonset.Spec.Template.Labels)
-		if err != nil {
-			return result, err
-		}
 
 		// TODO: remove in 1.8.0 when v1alpha1 is removed
 		// Spec.Selector is an immutable field and changing it leads to an error.
@@ -248,19 +243,15 @@ func (r *Reconciler) createOrUpdateDaemonset(ctx context.Context, ddai *v1alpha1
 		daemonset.Spec.Template.Labels = ensureSelectorInPodTemplateLabels(ctx, daemonset.Spec.Selector, daemonset.Spec.Template.Labels)
 
 		// From here the PodTemplateSpec should be ready, we can generate the hash that will be used to compare this daemonset with the current one (if it exists).
-		var hash, daemonsetPodTemplateLabelHash string
+		var hash string
 		hash, err = comparison.SetMD5DatadogAgentGenerationAnnotation(&daemonset.ObjectMeta, daemonset.Spec)
 		if err != nil {
 			return result, err
 		}
-		// create a separate hash to compare pod template labels
-		daemonsetPodTemplateLabelHash, err = comparison.GenerateMD5ForSpec(daemonset.Spec.Template.Labels)
-		if err != nil {
-			return result, err
-		}
 
-		// check if same hash
-		needUpdate := !comparison.IsSameSpecMD5Hash(hash, currentDaemonset.GetAnnotations()) || currentDaemonsetPodTemplateLabelHash != daemonsetPodTemplateLabelHash
+		// check if same hash and pod template labels
+		needUpdate := !comparison.IsSameSpecMD5Hash(hash, currentDaemonset.GetAnnotations()) ||
+			!maps.Equal(currentDaemonset.Spec.Template.Labels, daemonset.Spec.Template.Labels)
 		if !needUpdate {
 			// Even if the DaemonSet is still the same, its status might have
 			// changed (for example, the number of pods ready). This call is
