@@ -414,6 +414,15 @@ rules:
   - list
   - watch
 - apiGroups:
+  - resource.k8s.io
+  resources:
+  - deviceclasses
+  - resourceclaims
+  - resourceslices
+  verbs:
+  - list
+  - watch
+- apiGroups:
   - serving.kserve.io
   resources:
   - clusterservingruntimes
@@ -765,6 +774,12 @@ rules:
   verbs:
   - get
   - update
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - patch
 - apiGroups:
   - coordination.k8s.io
   resources:
@@ -1334,7 +1349,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 7ff5179ee4ce48811d4ee24bc04003fc
+    agent.datadoghq.com/agentspechash: b60af46d9e91084f1e6b2e6f11532518
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1360,7 +1375,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: 2e0fb9e7949d41a5
+        agent.datadoghq.com/configmapshash: aaad95f7ce77399f
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
         container.apparmor.security.beta.kubernetes.io/system-probe: unconfined
       labels:
@@ -1402,6 +1417,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        - name: DD_REMOTE_AGENT_CONFIGSTREAM_CONSUMER_ENABLED
+          value: "false"
         - name: DD_CLUSTER_NAME
           value: test-cluster
         - name: DD_SITE
@@ -1512,6 +1529,9 @@ spec:
         - mountPath: /host/sys/fs/cgroup
           name: cgroups
           readOnly: true
+        - mountPath: /host/etc/os-release
+          name: os-release-file
+          readOnly: true
         - mountPath: /var/run/datadog
           name: dsdsocket
         - mountPath: /host/var/run
@@ -1575,6 +1595,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.hostIP
+        - name: DD_REMOTE_AGENT_CONFIGSTREAM_CONSUMER_ENABLED
+          value: "false"
         - name: DD_CLUSTER_NAME
           value: test-cluster
         - name: DD_SITE
@@ -1666,6 +1688,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: status.hostIP
+        - name: DD_REMOTE_AGENT_CONFIGSTREAM_CONSUMER_ENABLED
+          value: "false"
         - name: DD_CLUSTER_NAME
           value: test-cluster
         - name: DD_SITE
@@ -1742,7 +1766,7 @@ spec:
           name: sysprobe-socket-dir
       initContainers:
       - args:
-        - cp -vnr /etc/datadog-agent /opt
+        - cp -r /etc/datadog-agent /opt
         command:
         - bash
         - -c
@@ -1852,6 +1876,9 @@ spec:
           path: /sys/fs/cgroup
         name: cgroups
       - hostPath:
+          path: /etc/os-release
+        name: os-release-file
+      - hostPath:
           path: /var/run/datadog
           type: DirectoryOrCreate
         name: dsdsocket
@@ -1895,7 +1922,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 09b38ab5e402282533dbfb77917510c0
+    agent.datadoghq.com/agentspechash: d6ed1eb7251312ae209b93df81984305
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -1923,7 +1950,7 @@ spec:
   template:
     metadata:
       annotations:
-        agent.datadoghq.com/configmapshash: bf532f1b7c1053d9
+        agent.datadoghq.com/configmapshash: 1d2b69fe987f6433
         checksum/cluster_checks-custom-config: f7dc31a1080204b2a0f72ea0cc314033
         checksum/dca-token-custom-config: 3f6998966e6de63b16d45512e01ccc84
       labels:
@@ -2137,6 +2164,8 @@ spec:
         - mountPath: /etc/datadog-agent/conf.d/orchestrator.d
           name: orchestrator-explorer-config
           readOnly: true
+      nodeSelector:
+        kubernetes.io/os: linux
       serviceAccountName: datadog-agent-cluster-agent
       volumes:
       - configMap:

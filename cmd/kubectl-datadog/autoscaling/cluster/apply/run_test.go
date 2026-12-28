@@ -62,6 +62,23 @@ func TestKarpenterHelmValues(t *testing.T) {
 			"existing-nodes mode must not configure an endpoint check on the Service")
 	})
 
+	for _, mode := range []InstallMode{InstallModeExistingNodes, InstallModeFargate} {
+		t.Run(string(mode)+" mode spreads the replicas over the zones without counting the zones of untolerated nodes", func(t *testing.T) {
+			values := karpenterHelmValues("my-cluster", mode, "")
+
+			constraints, ok := values["topologySpreadConstraints"].([]any)
+			require.True(t, ok, "the chart's topologySpreadConstraints must be overridden")
+			require.Len(t, constraints, 1)
+			constraint, ok := constraints[0].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "topology.kubernetes.io/zone", constraint["topologyKey"])
+			assert.Equal(t, "DoNotSchedule", constraint["whenUnsatisfiable"],
+				"the spread over the zones stays required where the controller can run in several zones")
+			assert.Equal(t, "Honor", constraint["nodeTaintsPolicy"],
+				"the zones that only have nodes the controller cannot tolerate, such as Fargate ones, must not count")
+		})
+	}
+
 	t.Run("fargate mode annotates the ServiceAccount with the IRSA role ARN", func(t *testing.T) {
 		const arn = "arn:aws:iam::123456789012:role/dd-karpenter"
 		values := karpenterHelmValues("my-cluster", InstallModeFargate, arn)

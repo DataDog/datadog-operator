@@ -54,12 +54,21 @@ func TestGetK8sRemediationPolicyRules(t *testing.T) {
 	assertPermission(t, rules, rbac.CoreAPIGroup, rbac.PodsResource, rbac.DeleteVerb)
 	assertPermission(t, rules, rbac.CoreAPIGroup, rbac.ConfigMapsResource, rbac.CreateVerb)
 	assertPermission(t, rules, rbac.CoreAPIGroup, rbac.EventsResource, rbac.CreateVerb)
+	assertPermission(t, rules, rbac.AppsAPIGroup, rbac.DeploymentsResource, rbac.UpdateVerb)
+	assertPermission(t, rules, rbac.AppsAPIGroup, rbac.ReplicasetsResource, rbac.ListVerb)
+	assertPermission(t, rules, rbac.AutoscalingAPIGroup, rbac.HorizontalPodAutoscalersRecource, rbac.PatchVerb)
+	assertPermission(t, rules, rbac.DatadogAPIGroup, rbac.WpaResource, rbac.GetVerb)
+	assertPermission(t, rules, rbac.DatadogAPIGroup, rbac.WpaResource, rbac.PatchVerb)
+	assertPermission(t, rules, rbac.BatchAPIGroup, rbac.JobsResource, rbac.DeleteVerb)
+	assertPermission(t, rules, rbac.BatchAPIGroup, rbac.CronjobsResource, rbac.PatchVerb)
 
 	// not granted
 	assertNoPermission(t, rules, rbac.AppsAPIGroup, rbac.DeploymentsResource, rbac.DeleteVerb)
 	assertNoPermission(t, rules, rbac.AppsAPIGroup, rbac.StatefulsetsResource, rbac.DeleteVerb)
 	assertNoPermission(t, rules, rbac.CoreAPIGroup, rbac.PodsResource, rbac.CreateVerb)
 	assertNoPermission(t, rules, rbac.CoreAPIGroup, rbac.ConfigMapsResource, rbac.DeleteVerb)
+	assertNoPermission(t, rules, rbac.BatchAPIGroup, rbac.CronjobsResource, rbac.DeleteVerb)
+	assertNoPermission(t, rules, rbac.DatadogAPIGroup, rbac.WpaResource, rbac.DeleteVerb)
 }
 
 func TestGetClusterAgentRBACPolicyRules(t *testing.T) {
@@ -71,7 +80,7 @@ func TestGetClusterAgentRBACPolicyRules(t *testing.T) {
 		{
 			name:               "default identity secret name when empty string provided",
 			identitySecretName: "",
-			expectedSecretName: "datadog-private-action-runner-identity",
+			expectedSecretName: "private-action-runner-identity",
 		},
 		{
 			name:               "custom identity secret name",
@@ -89,13 +98,19 @@ func TestGetClusterAgentRBACPolicyRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rules := getClusterAgentRBACPolicyRules(tt.identitySecretName)
 
-			assert.Len(t, rules, 1, "Should have exactly one policy rule")
-
-			rule := rules[0]
-			assert.Equal(t, []string{rbac.CoreAPIGroup}, rule.APIGroups)
-			assert.Equal(t, []string{rbac.SecretsResource}, rule.Resources)
-			assert.Equal(t, []string{tt.expectedSecretName}, rule.ResourceNames)
-			assert.ElementsMatch(t, []string{rbac.GetVerb, rbac.UpdateVerb, rbac.CreateVerb}, rule.Verbs)
+			assert.Equal(t, []rbacv1.PolicyRule{
+				{
+					APIGroups:     []string{rbac.CoreAPIGroup},
+					Resources:     []string{rbac.SecretsResource},
+					ResourceNames: []string{tt.expectedSecretName},
+					Verbs:         []string{rbac.GetVerb, rbac.UpdateVerb},
+				},
+				{
+					APIGroups: []string{rbac.CoreAPIGroup},
+					Resources: []string{rbac.SecretsResource},
+					Verbs:     []string{rbac.CreateVerb},
+				},
+			}, rules)
 		})
 	}
 }

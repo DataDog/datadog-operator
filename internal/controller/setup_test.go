@@ -23,7 +23,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -36,7 +35,7 @@ func TestSetupControllers_StarterErrorsAreBestEffort(t *testing.T) {
 	originalStarters := controllerStarters
 	t.Cleanup(func() { controllerStarters = originalStarters })
 
-	failing := func(logr.Logger, manager.Manager, kubernetes.PlatformInfo, SetupOptions, datadog.MetricsForwardersManager) error {
+	failing := func(logr.Logger, manager.Manager, kubernetes.PlatformInfo, SetupOptions) error {
 		return errors.New("simulated starter failure")
 	}
 	controllerStarters = map[string]starterFunc{
@@ -101,7 +100,7 @@ func TestStartUntaint_NewUntaintReconcilerErrorIsWrapped(t *testing.T) {
 	mgr, err := ctrl.NewManager(&rest.Config{}, manager.Options{Scheme: s, LeaderElection: false})
 	require.NoError(t, err)
 
-	err = startUntaint(logr.Discard(), mgr, kubernetes.PlatformInfo{}, SetupOptions{UntaintControllerEnabled: true}, nil)
+	err = startUntaint(logr.Discard(), mgr, kubernetes.PlatformInfo{}, SetupOptions{UntaintControllerEnabled: true})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "untaint controller setup")
 }

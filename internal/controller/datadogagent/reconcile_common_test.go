@@ -27,6 +27,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 	_ = v2alpha1.AddToScheme(sch)
 
 	now := metav1.NewTime(time.Now())
+	waitingSince := metav1.NewTime(now.Add(-time.Hour).Truncate(time.Second))
 
 	tests := []struct {
 		name           string
@@ -123,6 +124,38 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 						LastTransitionTime: now,
 						Reason:             "DatadogAgentInternal_reconcile_error",
 						Message:            "test-ddai: rbac error: clusterroles.rbac.authorization.k8s.io is forbidden",
+					},
+				},
+			},
+		},
+		{
+			name:   "Default DDAI core runner group condition is copied to the DDA with its transition time",
+			status: v2alpha1.DatadogAgentStatus{},
+			existingDDAI: v1alpha1.DatadogAgentInternal{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-ddai",
+					Namespace: "test-namespace",
+				},
+				Status: v1alpha1.DatadogAgentInternalStatus{
+					Conditions: []metav1.Condition{
+						{
+							Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+							Status:             metav1.ConditionFalse,
+							Reason:             "WaitingForAvailableRunner",
+							Message:            "waiting",
+							LastTransitionTime: waitingSince,
+						},
+					},
+				},
+			},
+			expectedStatus: v2alpha1.DatadogAgentStatus{
+				Conditions: []metav1.Condition{
+					{
+						Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+						Status:             metav1.ConditionFalse,
+						LastTransitionTime: waitingSince,
+						Reason:             "WaitingForAvailableRunner",
+						Message:            "waiting",
 					},
 				},
 			},

@@ -132,13 +132,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 		return err
 	}
 	logger.Info("DDA status forwarder initialized")
-	if err := d.rehydrateInstallerState(ctx); err != nil {
-		logger.Error(err, "Failed to rehydrate installer state from existing DatadogAgents")
-	}
 	if d.managedAgentInstallationIntentsEnabled {
 		if err := d.rehydrateManagedAgentInstallationState(ctx); err != nil {
-			logger.Error(err, "Failed to rehydrate managed Agent installation state")
+			logger.Error(err, "Failed to rehydrate managed Agent installer state")
 		}
+	} else if err := d.rehydrateInstallerState(ctx); err != nil {
+		logger.Error(err, "Failed to rehydrate installer state from existing DatadogAgents")
 	}
 	go newOperationTracker(d).run(ctx)
 	logger.Info("DDA status worker initialized")
@@ -367,27 +366,16 @@ func (d *Daemon) setTaskState(pkgName, taskID string, taskState pbgo.TaskState, 
 	if d.rcClient == nil {
 		return
 	}
-	task := &pbgo.PackageStateTask{
-		Id:    taskID,
-		State: taskState,
-	}
-	if taskErr != nil {
-		task.Error = &pbgo.TaskError{Message: boundedTaskErrorMessage(taskErr)}
-	}
+	task := newPackageStateTask(taskID, taskState, taskErr)
 
 	current := d.rcClient.GetInstallerPackages()
 	updated := make([]*pbgo.PackageState, 0, len(current)+1)
 	found := false
 	for _, pkg := range current {
 		if pkg.GetPackage() == pkgName {
-			updated = append(updated, &pbgo.PackageState{
-				Package:                 pkg.GetPackage(),
-				StableVersion:           pkg.GetStableVersion(),
-				ExperimentVersion:       pkg.GetExperimentVersion(),
-				Task:                    task,
-				StableConfigVersion:     pkg.GetStableConfigVersion(),
-				ExperimentConfigVersion: pkg.GetExperimentConfigVersion(),
-			})
+			next := proto.Clone(pkg).(*pbgo.PackageState)
+			next.Task = task
+			updated = append(updated, next)
 			found = true
 		} else {
 			updated = append(updated, pkg)
@@ -403,6 +391,17 @@ func (d *Daemon) setTaskState(pkgName, taskID string, taskState pbgo.TaskState, 
 	d.logInstallerState("setTaskState")
 }
 
+func newPackageStateTask(taskID string, taskState pbgo.TaskState, taskErr error) *pbgo.PackageStateTask {
+	task := &pbgo.PackageStateTask{
+		Id:    taskID,
+		State: taskState,
+	}
+	if taskErr != nil {
+		task.Error = &pbgo.TaskError{Message: boundedTaskErrorMessage(taskErr)}
+	}
+	return task
+}
+
 // rehydrateInstallerState seeds the RC installer state from the
 // current DatadogAgent objects on disk. The rcClient's installer state
 // is in-memory only — after a daemon restart it would otherwise report
@@ -413,6 +412,14 @@ func (d *Daemon) setTaskState(pkgName, taskID string, taskState pbgo.TaskState, 
 //
 // Reads go through the API reader (not the cache) because the informer
 // cache may not be populated yet at the moment Start runs.
+type installerStateRehydration struct {
+	stable          string
+	experiment      string
+	experimentPhase v2alpha1.ExperimentPhase
+	dda             *v2alpha1.DatadogAgent
+	unmanaged       bool
+}
+
 func (d *Daemon) rehydrateInstallerState(ctx context.Context) error {
 	if d.rcClient == nil {
 		return nil
@@ -420,13 +427,22 @@ func (d *Daemon) rehydrateInstallerState(ctx context.Context) error {
 	if !d.managedAgentInstallationIdentity.Configured() {
 		return d.rehydrateLegacyInstallerState(ctx)
 	}
-	if d.apiReader == nil {
-		return fmt.Errorf("API reader is required to rehydrate installer state")
+	rehydration, err := d.readInstallerStateRehydration(ctx)
+	if err != nil {
+		return err
 	}
-	logger := ctrl.LoggerFrom(ctx)
+	d.setPackageConfigVersions(packageDatadogOperator, rehydration.stable, rehydration.experiment)
+	d.recordInstallerStateRehydration(ctx, rehydration)
+	return nil
+}
+
+func (d *Daemon) readInstallerStateRehydration(ctx context.Context) (installerStateRehydration, error) {
+	if d.apiReader == nil {
+		return installerStateRehydration{}, fmt.Errorf("API reader is required to rehydrate installer state")
+	}
 	ddas := &v2alpha1.DatadogAgentList{}
 	if err := d.apiReader.List(ctx, ddas); err != nil {
-		return fmt.Errorf("list DatadogAgents: %w", err)
+		return installerStateRehydration{}, fmt.Errorf("list DatadogAgents: %w", err)
 	}
 	target := d.managedAgentInstallationTarget()
 	var dda *v2alpha1.DatadogAgent
@@ -437,24 +453,17 @@ func (d *Daemon) rehydrateInstallerState(ctx context.Context) error {
 		}
 	}
 	if dda == nil {
-		d.setPackageConfigVersions(packageDatadogOperator, "", "")
-		logger.Info("Rehydrated installer state with no Fleet-managed DatadogAgent")
-		return nil
+		return installerStateRehydration{}, nil
 	}
 	owned, err := classifyFleetDatadogAgentOwnershipForRehydration(dda)
 	if err != nil {
-		return err
+		return installerStateRehydration{}, err
 	}
 	if !owned {
-		d.setPackageConfigVersions(packageDatadogOperator, fleetUnmanagedConfigVersion, "")
-		logger.Info("Rehydrated installer state with unmanaged DatadogAgent",
-			"namespace", dda.Namespace,
-			"name", dda.Name,
-		)
-		return nil
+		return installerStateRehydration{stable: fleetUnmanagedConfigVersion, dda: dda, unmanaged: true}, nil
 	}
 	if err := d.validateFleetDatadogAgentInstallation(dda); err != nil {
-		return err
+		return installerStateRehydration{}, err
 	}
 	managedAgentInstallationConfigID := ""
 	if dda.Labels[fleetManagedByLabel] == fleetManagedByValue && dda.Labels[fleetConfigIDLabel] != "" {
@@ -464,10 +473,8 @@ func (d *Daemon) rehydrateInstallerState(ctx context.Context) error {
 	experiment := ""
 	experimentPhase := v2alpha1.ExperimentPhase("")
 	exp := dda.Status.Experiment
-	if managedAgentInstallationConfigID != "" {
-		if dda.Labels[fleetManagedAgentInstallationStateLabel] != fleetManagedAgentInstallationStateReady || dda.Annotations[fleetConfigHashAnnotation] == "" {
-			stable = fleetPartialConfigVersionPrefix + managedAgentInstallationConfigID
-		}
+	if managedAgentInstallationConfigID != "" && (dda.Labels[fleetManagedAgentInstallationStateLabel] != fleetManagedAgentInstallationStateReady || dda.Annotations[fleetConfigHashAnnotation] == "") {
+		stable = fleetPartialConfigVersionPrefix + managedAgentInstallationConfigID
 	}
 	if exp != nil && exp.ID != "" && !isTerminalPhase(exp.Phase) {
 		experiment = exp.ID
@@ -476,31 +483,45 @@ func (d *Daemon) rehydrateInstallerState(ctx context.Context) error {
 		experiment = exp.ID
 		experimentPhase = exp.Phase
 	}
-	if stable == "" && experiment == "" {
-		d.setPackageConfigVersions(packageDatadogOperator, "", "")
-		logger.Info("Rehydrated installer state with no Fleet-managed DatadogAgent")
-		return nil
-	}
-	if stable == "" {
+	if stable == "" && experiment != "" {
 		stable, _ = d.getPackageConfigVersions(packageDatadogOperator)
 		if stable == "empty" || stable == remoteconfig.InstallerStateUnknownConfigVersion {
 			stable = ""
 		}
 	}
-	d.setPackageConfigVersions(packageDatadogOperator, stable, experiment)
+	return installerStateRehydration{
+		stable:          stable,
+		experiment:      experiment,
+		experimentPhase: experimentPhase,
+		dda:             dda,
+	}, nil
+}
+
+func (d *Daemon) recordInstallerStateRehydration(ctx context.Context, rehydration installerStateRehydration) {
+	logger := ctrl.LoggerFrom(ctx)
+	if rehydration.dda == nil {
+		logger.Info("Rehydrated installer state with no Fleet-managed DatadogAgent")
+		return
+	}
+	if rehydration.unmanaged {
+		logger.Info("Rehydrated installer state with unmanaged DatadogAgent",
+			"namespace", rehydration.dda.Namespace,
+			"name", rehydration.dda.Name,
+		)
+		return
+	}
 	logger.Info("Rehydrated installer state from DatadogAgent",
-		"namespace", dda.Namespace,
-		"name", dda.Name,
-		"stableConfigVersion", stable,
-		"experimentConfigVersion", experiment,
+		"namespace", rehydration.dda.Namespace,
+		"name", rehydration.dda.Name,
+		"stableConfigVersion", rehydration.stable,
+		"experimentConfigVersion", rehydration.experiment,
 	)
-	if experiment != "" {
+	if rehydration.experiment != "" {
 		// Pass dda directly — apiReader returned a fully-populated object,
 		// and the informer cache may not be synced yet at this point so
 		// a cache-backed lookup would silently drop this event.
-		d.emitInstallerStateRehydratedEvent(ctx, dda, experiment, experimentPhase)
+		d.emitInstallerStateRehydratedEvent(ctx, rehydration.dda, rehydration.experiment, rehydration.experimentPhase)
 	}
-	return nil
 }
 
 func (d *Daemon) rehydrateLegacyInstallerState(ctx context.Context) error {

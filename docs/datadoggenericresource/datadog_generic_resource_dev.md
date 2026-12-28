@@ -15,6 +15,7 @@ The general steps to add a new type can be summarized to:
     1. Add a new constant of type `SupportedResourcesType`.
     2. Append its value to the `kubebuilder:validation:Enum` marker on the `Type` field in `DatadogGenericResourceSpec`.
 2. Regenerate generated code and CRD manifests with `make generate && make manifests`.
+3. Add the new constant to the supported-type switch in [`updateDDGRCounts`](../../pkg/controller/utils/metadata/operator_metadata.go) so adoption telemetry reports it as `ddgr_<type>`. Types missing from the switch are counted under `ddgr_unknown`.
 
 ## Adding the API client to `GenericClients`
 1. Add the new client (from the [Datadog Go client](https://github.com/DataDog/datadog-api-client-go)) to the `GenericClients` struct inside `pkg/datadogclient/client.go`.

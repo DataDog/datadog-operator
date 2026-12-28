@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.35
+
+* Release for Operator 1.33.0
+
+## 0.1.34
+
+* Release for Operator 1.32.0
+
 ## 0.1.33
 
 * Release for Operator 1.31.2

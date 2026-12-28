@@ -7,21 +7,31 @@ package utils
 
 import (
 	"fmt"
+)
 
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+// EventType enumerates the possible Kubernetes event types emitted by the controllers.
+type EventType string
+
+const (
+	// CreationEvent should be used for resource creation events
+	CreationEvent EventType = "Create"
+	// UpdateEvent should be used for resource update events
+	UpdateEvent EventType = "Update"
+	// DeletionEvent should be used for resource deletion events
+	DeletionEvent EventType = "Delete"
 )
 
 // EventInfo contains the required information
-// to create Kubernetes and Datadog events.
+// to create Kubernetes events.
 type EventInfo struct {
 	objName      string
 	objNamespace string
 	objKind      string
-	eventType    datadog.EventType
+	eventType    EventType
 }
 
 // BuildEventInfo creates a new EventInfo instance.
-func BuildEventInfo(name, ns, kind string, eventType datadog.EventType) EventInfo {
+func BuildEventInfo(name, ns, kind string, eventType EventType) EventInfo {
 	return EventInfo{
 		objName:      name,
 		objNamespace: ns,
@@ -38,15 +48,4 @@ func (ei *EventInfo) GetReason() string {
 // GetMessage returns the event message.
 func (ei *EventInfo) GetMessage() string {
 	return fmt.Sprintf("%s/%s", ei.objNamespace, ei.objName)
-}
-
-// GetDDEvent builds and returns a Datadog event.
-func (ei *EventInfo) GetDDEvent() datadog.Event {
-	reason := ei.GetReason()
-	message := ei.GetMessage()
-
-	return datadog.Event{
-		Title: fmt.Sprintf("%s %s", reason, message),
-		Type:  ei.eventType,
-	}
 }

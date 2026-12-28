@@ -34,6 +34,7 @@ func newPodSpec(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker, i
 	serviceAccountName, _ := serviceAccountName(worker)
 	return corev1.PodSpec{
 		ServiceAccountName:            serviceAccountName,
+		SecurityContext:               spec.PodSecurityContext,
 		DNSPolicy:                     corev1.DNSClusterFirst,
 		ImagePullSecrets:              image.pullSecrets,
 		InitContainers:                spec.InitContainers,
@@ -49,11 +50,15 @@ func newPodSpec(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker, i
 
 func newWorkerContainer(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker, image workerImage) corev1.Container {
 	spec := worker.Spec
+	args := spec.Args
+	if len(args) == 0 {
+		args = []string{"run"}
+	}
 	return corev1.Container{
 		Name:            ContainerName,
 		Image:           image.reference,
 		ImagePullPolicy: image.pullPolicy,
-		Args:            []string{"run"},
+		Args:            args,
 		Env:             newEnvironment(worker),
 		EnvFrom:         spec.EnvFrom,
 		Ports:           containerPorts(spec.Ports),
@@ -62,6 +67,7 @@ func newWorkerContainer(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesW
 		StartupProbe:    spec.StartupProbe,
 		LivenessProbe:   cmp.Or(spec.LivenessProbe, workerProbe(livenessProbeFailureThreshold)),
 		ReadinessProbe:  cmp.Or(spec.ReadinessProbe, workerProbe(readinessProbeFailureThreshold)),
+		SecurityContext: spec.SecurityContext,
 	}
 }
 

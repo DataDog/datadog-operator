@@ -10,13 +10,12 @@ import (
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/utils"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 )
 
 const datadogMonitorKind = "DatadogMonitor"
 
 // buildEventInfo creates a new EventInfo instance.
-func buildEventInfo(name, ns string, eventType datadog.EventType) utils.EventInfo {
+func buildEventInfo(name, ns string, eventType utils.EventType) utils.EventInfo {
 	return utils.BuildEventInfo(name, ns, datadogMonitorKind, eventType)
 }
 

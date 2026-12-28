@@ -56,11 +56,26 @@ func (f *kubernetesActionsFeature) ID() feature.IDType {
 func (f *kubernetesActionsFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, _ *v2alpha1.RemoteConfigConfiguration) (reqComp feature.RequiredComponents) {
 	f.owner = dda
 
+	if featureutils.IsKubernetesRemediationEnabled(dda, ddaSpec) {
+		// Default Kubernetes Actions on for remediation without mutating the resource spec.
+		// Explicit feature and channel settings still take precedence.
+		ddaSpec = ddaSpec.DeepCopy()
+		if ddaSpec.Features == nil {
+			ddaSpec.Features = &v2alpha1.DatadogFeatures{}
+		}
+		if ddaSpec.Features.KubernetesActions == nil {
+			ddaSpec.Features.KubernetesActions = &v2alpha1.KubernetesActionsFeatureConfig{}
+		}
+		if ddaSpec.Features.KubernetesActions.Enabled == nil {
+			ddaSpec.Features.KubernetesActions.Enabled = new(true)
+		}
+	}
+
 	if ddaSpec.Features == nil || ddaSpec.Features.KubernetesActions == nil || !apiutils.BoolValue(ddaSpec.Features.KubernetesActions.Enabled) {
 		return reqComp
 	}
 
-	dcaVersion := featureutils.ClusterAgentVersion(ddaSpec)
+	dcaVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName)
 	if !utils.IsAboveMinVersion(dcaVersion, featureutils.KubernetesActionsMinVersion, nil) {
 		f.logger.V(1).Info("cluster agent version is too low for Kubernetes Actions", "min", featureutils.KubernetesActionsMinVersion)
 		return reqComp
@@ -73,8 +88,20 @@ func (f *kubernetesActionsFeature) Configure(dda metav1.Object, ddaSpec *v2alpha
 	}
 
 	f.rcEnabled = featureutils.IsKubernetesActionsRCEnabled(ddaSpec)
-	// The private action runner feature enables the runner under the same condition.
 	f.parEnabled = featureutils.IsKubernetesActionsPAREnabled(ddaSpec)
+	if f.parEnabled {
+		if par := ddaSpec.Features.PrivateActionRunner; par == nil {
+			f.logger.V(1).Info("Kubernetes Actions communication.privateActionRunner.enabled is true and features.privateActionRunner is not configured; the Private Action Runner is enabled automatically on the Cluster Agent")
+		} else {
+			parEnabled := apiutils.BoolValue(par.Enabled)
+			if cluster := par.ClusterAgent; cluster != nil && cluster.Enabled != nil {
+				parEnabled = *cluster.Enabled
+			}
+			if !parEnabled {
+				f.logger.Info("Warning: Kubernetes Actions communication.privateActionRunner.enabled is true, but features.privateActionRunner disables the Private Action Runner on the Cluster Agent; Kubernetes actions cannot be delivered through Private Action Runner")
+			}
+		}
+	}
 	if !f.rcEnabled && !f.parEnabled {
 		f.logger.Error(nil, "Kubernetes Actions is enabled but both communication.remoteConfiguration.enabled and communication.privateActionRunner.enabled are false; the feature will not be configured")
 		return reqComp
@@ -101,7 +128,7 @@ func (f *kubernetesActionsFeature) Configure(dda metav1.Object, ddaSpec *v2alpha
 
 func (f *kubernetesActionsFeature) ManageDependencies(managers feature.ResourceManagers) error {
 	rbacName := getRBACResourceName(f.owner, f.rbacSuffix)
-	return managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), rbacName, f.serviceAccountName, kubernetesActionsRBACPolicyRules)
+	return managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, f.owner.GetNamespace(), rbacName, f.serviceAccountName, kubernetesActionsRBACPolicyRules)
 }
 
 func (f *kubernetesActionsFeature) ManageClusterAgent(managers feature.PodTemplateManagers) error {

@@ -39,6 +39,9 @@ const (
 	gkeAllowlistSynchronizer  = "datadog-synchronizer"
 	gkeMatchingAllowlistLabel = "cloud.google.com/matching-allowlist"
 	systemProbeContainerName  = "system-probe"
+	// gkeAutopilotHostPasswdAgentTag mounts the host's /etc/passwd at /host/etc/passwd (Agent 7.86.0+).
+	// TODO: switch to 7.86.0 once it is released.
+	gkeAutopilotHostPasswdAgentTag = "7.86.0-rc.6"
 )
 
 type gkeAutopilotSuite struct {
@@ -95,8 +98,8 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 		defer cancel()
 
 		if k8sConfig := s.Env().KubernetesCluster.KubernetesClient.K8sConfig; k8sConfig != nil {
-			if err := utils.DeleteAllDatadogResources(ctx, k8sConfig, common.NamespaceName); err != nil {
-				s.T().Logf("Warning: failed to delete Datadog resources during cleanup: %v", err)
+			if err := utils.DeleteAllDatadogAgents(ctx, k8sConfig, common.NamespaceName); err != nil {
+				s.T().Logf("Warning: failed to delete DatadogAgents during cleanup: %v", err)
 			}
 		}
 	})
@@ -158,7 +161,7 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 		}, 2*time.Minute, 10*time.Second, "GKE did not install the Agent WorkloadAllowlist")
 	})
 	if s.T().Failed() {
-		s.logADPWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
+		s.logAutopilotWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
 		return
 	}
 	require.NotEmpty(s.T(), workloadAllowlistName)
@@ -175,7 +178,7 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 		}, 2*time.Minute, 10*time.Second, "GKE Autopilot rejected or did not create the Agent DaemonSet")
 	})
 	if s.T().Failed() {
-		s.logADPWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
+		s.logAutopilotWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
 		return
 	}
 
@@ -190,10 +193,6 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 
 			for _, pod := range agentPods {
 				assertContainerPresent(c, pod, systemProbeContainerName)
-				assertContainerPresent(c, pod, adpContainerName)
-				assertContainerHasEnvVar(c, pod, coreAgentContainerName, "DD_DATA_PLANE_ENABLED", "true")
-				assertContainerHasEnvVar(c, pod, adpContainerName, "DD_DATA_PLANE_REMOTE_AGENT_ENABLED", "true")
-				assertContainerHasEnvVar(c, pod, adpContainerName, "DD_DATA_PLANE_USE_NEW_CONFIG_STREAM_ENDPOINT", "true")
 			}
 
 			s.verifyAPIMetrics(c)
@@ -202,7 +201,7 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 		}, 15*time.Minute, 30*time.Second, "could not validate GKE Autopilot Agent in time")
 	})
 	if s.T().Failed() {
-		s.logADPWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
+		s.logAutopilotWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
 		return
 	}
 
@@ -239,26 +238,39 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 		}, 5*time.Minute, 30*time.Second, "could not validate GKE Autopilot live containers in time")
 	})
 	if s.T().Failed() {
-		s.logADPWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
+		s.logAutopilotWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
 		return
 	}
 
-	s.Run("Verify Autopilot Agent with ADP explicitly disabled", func() {
-		require.NoError(s.T(), s.setDDAField(gkeAutopilotDDAName, false, "spec", "features", "dataPlane", "enabled"))
-
+	// The 7-rc tag is not a full version, so the Agent above keeps /etc/passwd anyway. Until a
+	// published WorkloadAllowlist permits /host/etc/passwd, a 7.86+ Agent must also keep it and
+	// be admitted. The check reads the pod spec only: published allowlists do not allow exec.
+	require.NoError(s.T(), s.setDDAField(gkeAutopilotDDAName, gkeAutopilotHostPasswdAgentTag, "spec", "override", "nodeAgent", "image", "tag"))
+	s.Run("Verify Autopilot keeps the /etc/passwd mount", func() {
 		s.Assert().EventuallyWithT(func(c *assert.CollectT) {
-			utils.VerifyAgentPods(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), gkeAutopilotAgentSelector)
-
 			agentPods, err := s.runningAgentPods(gkeAutopilotAgentSelector)
-			assert.NoError(c, err)
-			assert.NotEmpty(c, agentPods)
-			for _, pod := range agentPods {
-				assertContainerAbsent(c, pod, adpContainerName)
+			if !assert.NoError(c, err) {
+				return
 			}
-		}, 15*time.Minute, 30*time.Second, "could not validate GKE Autopilot Agent with ADP disabled in time")
+			updated := 0
+			for _, pod := range agentPods {
+				agent := findContainer(pod, "agent")
+				if agent == nil || !strings.HasSuffix(agent.Image, ":"+gkeAutopilotHostPasswdAgentTag) {
+					continue
+				}
+				updated++
+				mounts := map[string]string{}
+				for _, mount := range agent.VolumeMounts {
+					mounts[mount.MountPath] = mount.Name
+				}
+				assert.Equal(c, "passwd", mounts["/etc/passwd"], "host passwd mount")
+				assert.NotContains(c, mounts, "/host/etc/passwd", "Autopilot must keep /etc/passwd for now")
+			}
+			assert.Positive(c, updated, "no running Agent pod uses %s yet", gkeAutopilotHostPasswdAgentTag)
+		}, 15*time.Minute, 30*time.Second, "could not validate the GKE Autopilot passwd mount in time")
 	})
 	if s.T().Failed() {
-		s.logADPWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
+		s.logAutopilotWorkloadDiagnostics(gkeAutopilotDDAName, gkeAutopilotAgentSelector)
 	}
 }
 
@@ -373,7 +385,7 @@ func (s *gkeAutopilotSuite) setDDANodeAgentLabel(ddaName, key, value string) err
 	return err
 }
 
-func (s *gkeAutopilotSuite) logADPWorkloadDiagnostics(ddaName, agentSelector string) {
+func (s *gkeAutopilotSuite) logAutopilotWorkloadDiagnostics(ddaName, agentSelector string) {
 	pods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: agentSelector})
 	if err != nil {
 		s.T().Logf("could not list Agent pods for %s: %v", ddaName, err)

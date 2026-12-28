@@ -34,7 +34,6 @@ import (
 	v1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 )
@@ -184,20 +183,6 @@ func TestExperimentCheckpoint_SchemaRejectsHalfCheckpoint(t *testing.T) {
 		"the rejection must name the missing checkpoint half, proving the ExperimentCheckpoint markers rejected it")
 }
 
-// noopMetricsForwardersManager satisfies datadog.MetricsForwardersManager
-// without wiring a real forwarder — the reconciler under test never inspects
-// forwarder state, it just needs a non-nil implementation.
-type noopMetricsForwardersManager struct{}
-
-func (noopMetricsForwardersManager) Register(client.Object)                    {}
-func (noopMetricsForwardersManager) Unregister(client.Object)                  {}
-func (noopMetricsForwardersManager) ProcessError(client.Object, error)         {}
-func (noopMetricsForwardersManager) ProcessEvent(client.Object, datadog.Event) {}
-func (noopMetricsForwardersManager) MetricsForwarderStatusForObj(client.Object) *datadog.ConditionCommon {
-	return nil
-}
-func (noopMetricsForwardersManager) SetEnabledFeatures(client.Object, []string) {}
-
 // TestPlanStartApplyOperation_ProducesReconcilerReadableCheckpoint drives the
 // real Fleet daemon (planStart via startDatadogAgentExperiment/applyOperation)
 // and the real DatadogAgent Reconciler together against one envtest apiserver,
@@ -225,7 +210,6 @@ func TestPlanStartApplyOperation_ProducesReconcilerReadableCheckpoint(t *testing
 		kubernetes.PlatformInfo{},
 		reconcilerScheme(),
 		record.NewFakeRecorder(100),
-		noopMetricsForwardersManager{},
 	)
 	require.NoError(t, err)
 

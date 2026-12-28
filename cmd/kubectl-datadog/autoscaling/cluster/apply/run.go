@@ -19,7 +19,7 @@ import (
 	"github.com/davecgh/go-spew/spew"
 	"github.com/fatih/color"
 	"github.com/pkg/browser"
-	"helm.sh/helm/v3/pkg/registry"
+	"helm.sh/helm/v4/pkg/registry"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
@@ -443,6 +443,20 @@ func karpenterHelmValues(clusterName string, mode InstallMode, irsaRoleArn strin
 			"resources": map[string]any{
 				"requests": map[string]any{"cpu": "1", "memory": "2Gi"},
 				"limits":   map[string]any{"cpu": "1", "memory": "2Gi"},
+			},
+		},
+		// The spread of the replicas over the zones ignores the zones that only
+		// have nodes the controller cannot tolerate (`nodeTaintsPolicy: Honor`):
+		// the scheduler counts them by default, such as a Fargate zone, so the
+		// chart's default cannot be met when the usable nodes are all in one zone.
+		// TODO: remove once the chart's default spread honors taints,
+		// see https://github.com/aws/karpenter-provider-aws/issues/10075
+		"topologySpreadConstraints": []any{
+			map[string]any{
+				"maxSkew":           1,
+				"topologyKey":       "topology.kubernetes.io/zone",
+				"whenUnsatisfiable": "DoNotSchedule",
+				"nodeTaintsPolicy":  "Honor",
 			},
 		},
 	}

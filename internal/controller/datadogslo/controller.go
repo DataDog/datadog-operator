@@ -34,7 +34,6 @@ import (
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
 )
 
@@ -58,7 +57,7 @@ type Reconciler struct {
 func NewReconciler(client client.Client, credsManager *config.CredentialManager, log logr.Logger, recorder record.EventRecorder) *Reconciler {
 	return &Reconciler{
 		client:        client,
-		datadogClient: datadogclient.InitSLOClient(),
+		datadogClient: datadogclient.InitSLOClient(credsManager),
 		credsManager:  credsManager,
 		log:           log,
 		recorder:      recorder,
@@ -73,13 +72,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 }
 
 func (r *Reconciler) internalReconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	logger := r.log.WithValues("datadogslo", req.NamespacedName)
+	logger := ctrl.LoggerFrom(ctx)
 	logger.Info("Reconciling Datadog SLO")
-
-	auth, credErr := r.credsManager.GetAuth()
-	if credErr != nil {
-		return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, fmt.Errorf("unable to get credentials: %w", credErr)
-	}
 
 	now := metav1.NewTime(time.Now())
 	forceSyncPeriod := defaultForceSyncPeriod
@@ -105,6 +99,16 @@ func (r *Reconciler) internalReconcile(ctx context.Context, req reconcile.Reques
 		return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, err
 	}
 
+	// Before anything that needs credentials.
+	if v1alpha1.IsOrphaned(instance) {
+		return r.reconcileOrphaned(ctx, instance, now)
+	}
+
+	auth, credErr := r.credsManager.GetAuth()
+	if credErr != nil {
+		return ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, fmt.Errorf("unable to get credentials: %w", credErr)
+	}
+
 	final := finalizer.NewFinalizer(
 		logger,
 		r.client,
@@ -117,6 +121,8 @@ func (r *Reconciler) internalReconcile(ctx context.Context, req reconcile.Reques
 	}
 
 	status := instance.Status.DeepCopy()
+	condition.RemoveStatusCondition(&status.Conditions, condition.DatadogConditionTypeOrphaned)
+
 	statusSpecHash := instance.Status.CurrentHash
 
 	// Validate the SLO spec
@@ -216,6 +222,21 @@ func (r *Reconciler) checkRequiredTags(logger logr.Logger, instance *v1alpha1.Da
 	return false, nil
 }
 
+// reconcileOrphaned handles a DatadogSLO with the orphan management policy. It
+// makes no Datadog API call and needs no credentials. Removing the annotation
+// triggers a reconcile, so there is no need to requeue.
+func (r *Reconciler) reconcileOrphaned(ctx context.Context, instance *v1alpha1.DatadogSLO, now metav1.Time) (ctrl.Result, error) {
+	logger := ctrl.LoggerFrom(ctx)
+	final := finalizer.NewOrphanFinalizer(logger, r.client, defaultRequeuePeriod, defaultErrRequeuePeriod, r.recorder, nil)
+	if result, err := final.HandleFinalizer(ctx, instance, instance.Status.ID, datadogSLOFinalizer); ctrutils.ShouldReturn(result, err) {
+		return result, err
+	}
+	logger.V(1).Info("DatadogSLO has the orphan management policy; skipping reconciliation")
+	status := instance.Status.DeepCopy()
+	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeOrphaned, metav1.ConditionTrue, condition.OrphanedReason, condition.OrphanedMessage)
+	return r.updateStatusIfNeeded(logger, instance, status, ctrl.Result{})
+}
+
 func updateErrStatus(status *v1alpha1.DatadogSLOStatus, now metav1.Time, syncStatus v1alpha1.DatadogSLOSyncStatus, reason string, err error) {
 	condition.UpdateFailureStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeError, reason, err)
 	status.SyncStatus = syncStatus
@@ -260,7 +281,7 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, instance *
 	status.CurrentHash = hash
 
 	logger.Info("Created a new DatadogSLO", "SLO ID", status.ID)
-	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent))
+	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, utils.CreationEvent))
 
 	return nil
 }
@@ -278,7 +299,7 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, instance *
 		updateErrStatus(status, now, v1alpha1.DatadogSLOSyncStatusUpdateError, "UpdatingSLO", err)
 		return err
 	}
-	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, datadog.UpdateEvent))
+	r.recordEvent(instance, buildEventInfo(instance.Name, instance.Namespace, utils.UpdateEvent))
 
 	// Set condition and status
 	condition.UpdateStatusConditions(&status.Conditions, now, condition.DatadogConditionTypeUpdated, metav1.ConditionTrue, "UpdatingSLO", "DatadogSLO Updated")
@@ -302,13 +323,13 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context) fi
 				logger.Info("Successfully deleted object", "kind", kind, "ID", datadogID)
 			}
 		}
-		r.recordEvent(k8sObj, buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), datadog.DeletionEvent))
+		r.recordEvent(k8sObj, buildEventInfo(k8sObj.GetName(), k8sObj.GetNamespace(), utils.DeletionEvent))
 		return nil
 	}
 }
 
 // buildEventInfo creates a new EventInfo instance.
-func buildEventInfo(name, ns string, eventType datadog.EventType) utils.EventInfo {
+func buildEventInfo(name, ns string, eventType utils.EventType) utils.EventInfo {
 	return utils.BuildEventInfo(name, ns, datadogSLOKind, eventType)
 }
 

@@ -1,0 +1,4 @@
+.go_module_proxy:
+  variables:
+    # Fall back to the public Go proxy if Depot is unavailable.
+    GOPROXY: "https://depot-read-api-go.us1.ddbuild.io/magicmirror/magicmirror/@current/|https://proxy.golang.org,direct"

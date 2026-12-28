@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -46,7 +47,7 @@ import (
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller"
-	byocimage "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/image"
+	ddgr "github.com/DataDog/datadog-operator/internal/controller/datadoggenericresource"
 	"github.com/DataDog/datadog-operator/internal/controller/metrics"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	"github.com/DataDog/datadog-operator/pkg/constants"
@@ -57,6 +58,7 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/remoteconfig"
 	"github.com/DataDog/datadog-operator/pkg/secrets"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 	"github.com/DataDog/datadog-operator/pkg/version"
@@ -72,7 +74,9 @@ const (
 	defaultDatadogMonitorRequeuePeriod                   = 60 * time.Second
 	defaultDatadogGenericResourceMaxConcurrentReconciles = 1
 	defaultDatadogGenericResourceRequeuePeriod           = 60 * time.Second
+	defaultSecretCacheTTL                                = 5 * time.Minute
 	defaultComponentHealthSnapshotInterval               = 60 * time.Second
+	defaultComponentHealthResolveGracePeriod             = 5 * time.Minute
 	podNamespaceEnvVar                                   = "POD_NAMESPACE"
 )
 
@@ -151,6 +155,7 @@ type options struct {
 	componentHealthIntakeEnabled        bool
 	componentHealthIntakeURL            string
 	componentHealthSnapshotInterval     time.Duration
+	componentHealthResolveGracePeriod   time.Duration
 
 	// Secret Backend options
 	secretBackendCommand  string
@@ -158,6 +163,11 @@ type options struct {
 	secretBackendType     string
 	secretBackendConfig   string
 	secretRefreshInterval time.Duration
+
+	// Secret references in resources
+	resourceSecretReferencesEnabled bool
+	secretAllowedNamespaces         string
+	secretCacheTTL                  time.Duration
 }
 
 func (opts *options) Parse() {
@@ -182,13 +192,16 @@ func (opts *options) Parse() {
 	flag.StringVar(&opts.secretBackendType, "secretBackendType", "", "Secret backend type for the embedded secret-generic-connector")
 	flag.StringVar(&opts.secretBackendConfig, "secretBackendConfig", "", "JSON object of secret backend config for the secret-generic-connector")
 	flag.DurationVar(&opts.secretRefreshInterval, "secretRefreshInterval", 0, "Interval for refreshing secrets from secret backend")
+	flag.BoolVar(&opts.resourceSecretReferencesEnabled, "resourceSecretReferencesEnabled", false, "Resolve ENC[] secret references in resources such as DatadogGenericResource with the secret backend")
+	flag.StringVar(&opts.secretAllowedNamespaces, "secretAllowedNamespaces", "", "Comma-separated namespaces whose Kubernetes Secrets any resource can reference, in addition to its own namespace (requires -secretBackendType=k8s.secrets without -secretBackendCommand)")
+	flag.DurationVar(&opts.secretCacheTTL, "secretCacheTTL", defaultSecretCacheTTL, "How long resolved secret references are reused from memory, for example 5m (0 or less disables the cache)")
 	flag.BoolVar(&opts.supportCilium, "supportCilium", false, "Support usage of Cilium network policies.")
 	flag.BoolVar(&opts.datadogAgentEnabled, "datadogAgentEnabled", true, "Enable the DatadogAgent controller")
 	flag.BoolVar(&opts.datadogMonitorEnabled, "datadogMonitorEnabled", false, "Enable the DatadogMonitor controller")
 	flag.IntVar(&opts.datadogMonitorMaxWorkers, "datadogMonitorMaxConcurrentReconciles", defaultDatadogMonitorMaxConcurrentReconciles, "Maximum number of concurrent DatadogMonitor reconciles")
 	flag.DurationVar(&opts.datadogMonitorRequeuePeriod, "datadogMonitorRequeuePeriod", defaultDatadogMonitorRequeuePeriod, "DatadogMonitor status polling requeue period, for example 5m")
 	flag.BoolVar(&opts.datadogSLOEnabled, "datadogSLOEnabled", false, "Enable the DatadogSLO controller")
-	flag.BoolVar(&opts.operatorMetricsEnabled, "operatorMetricsEnabled", true, "Enable sending operator metrics to Datadog")
+	flag.BoolVar(&opts.operatorMetricsEnabled, "operatorMetricsEnabled", true, "[DEPRECATED] No-op; the metrics forwarder has been removed. Flag retained to avoid startup failures and will be removed in a future release.")
 	flag.IntVar(&opts.maximumGoroutines, "maximumGoroutines", defaultMaximumGoroutines, "Override health check threshold for maximum number of goroutines.")
 	flag.BoolVar(&opts.introspectionEnabled, "introspectionEnabled", false, "Enable introspection (beta)")
 	flag.BoolVar(&opts.datadogAgentProfileEnabled, "datadogAgentProfileEnabled", false, "Enable DatadogAgentProfile controller")
@@ -213,6 +226,8 @@ func (opts *options) Parse() {
 		"Requires --componentHealthEnabled. When set, the ComponentHealth controller reports current-state HealthReport snapshots to the Datadog agenthealth intake on a fixed cadence, instead of only logging them.")
 	flag.DurationVar(&opts.componentHealthSnapshotInterval, "componentHealthSnapshotInterval", defaultComponentHealthSnapshotInterval,
 		"Cadence at which the ComponentHealth controller emits current-state snapshots (log or intake), for example 60s.")
+	flag.DurationVar(&opts.componentHealthResolveGracePeriod, "componentHealthResolveGracePeriod", defaultComponentHealthResolveGracePeriod,
+		"How long a ComponentHealth issue must stay clear before a RESOLVED signal is emitted, debouncing a flapping component, for example 5m.")
 	flag.StringVar(&opts.componentHealthIntakeURL, "componentHealthIntakeURL", "",
 		"Override the full agenthealth intake URL the ComponentHealth controller POSTs to (including path, e.g. http://host:port/api/v2/agenthealth). Intended for testing/QA against a fakeintake; empty derives the URL from the configured site.")
 
@@ -246,6 +261,8 @@ func (opts *options) Parse() {
 		boolEnv(&opts.datadogGenericResourceEnabled, "DD_GENERIC_RESOURCE_CONTROLLER_ENABLED"),
 		intEnv(&opts.datadogGenericResourceMaxWorkers, "DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES"),
 		durationEnv(&opts.datadogGenericResourceRequeuePeriod, "DD_GENERIC_RESOURCE_REQUEUE_PERIOD"),
+		boolEnv(&opts.resourceSecretReferencesEnabled, "DD_RESOURCE_SECRET_REFERENCES_ENABLED"),
+		durationEnv(&opts.secretCacheTTL, "DD_SECRET_CACHE_TTL"),
 		boolEnv(&opts.datadogBYOCClusterEnabled, "DD_BYOC_CLUSTER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.datadogCSIDriverEnabled, "DD_CSI_DRIVER_CONTROLLER_ENABLED"),
 		boolEnv(&opts.untaintControllerEnabled, "DD_UNTAINT_CONTROLLER_ENABLED"),
@@ -254,6 +271,7 @@ func (opts *options) Parse() {
 		boolEnv(&opts.componentHealthIntakeEnabled, "DD_COMPONENT_HEALTH_INTAKE_ENABLED"),
 		stringEnv(&opts.componentHealthIntakeURL, "DD_COMPONENT_HEALTH_INTAKE_URL"),
 		durationEnv(&opts.componentHealthSnapshotInterval, "DD_COMPONENT_HEALTH_SNAPSHOT_INTERVAL"),
+		durationEnv(&opts.componentHealthResolveGracePeriod, "DD_COMPONENT_HEALTH_RESOLVE_GRACE_PERIOD"),
 		boolEnv(&opts.createControllerRevisions, "DD_CREATE_CONTROLLER_REVISIONS"),
 		boolEnv(&opts.rolloutOnConfigMapChangeEnabled, "DD_ROLLOUT_ON_CONFIGMAP_CHANGE_ENABLED"),
 		boolEnv(&opts.defaultDataPlaneLinuxEnabled, "DD_DEFAULT_DATA_PLANE_LINUX_ENABLED"),
@@ -261,6 +279,22 @@ func (opts *options) Parse() {
 
 	// Parsing flags
 	flag.Parse()
+
+	// operatorMetricsEnabled is deprecated: the metrics forwarder has been removed.
+	// The flag and env var are still accepted so existing deployments that set them
+	// don't fail to start, but they no longer have any effect.
+	operatorMetricsSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "operatorMetricsEnabled" {
+			operatorMetricsSet = true
+		}
+	})
+	if _, ok := os.LookupEnv("DD_OPERATOR_METRICS_ENABLED"); ok {
+		operatorMetricsSet = true
+	}
+	if operatorMetricsSet {
+		fmt.Fprintln(os.Stderr, "WARNING: --operatorMetricsEnabled / DD_OPERATOR_METRICS_ENABLED is deprecated and has no effect; the metrics forwarder has been removed")
+	}
 }
 
 type envOption struct {
@@ -385,8 +419,21 @@ func run(opts *options) error {
 	}
 
 	// Dispatch CLI flags to each package
-	if err := configureSecretBackend(opts); err != nil {
-		setupLog.Error(err, "Invalid -secretBackendConfig JSON, ignoring")
+	secretBackendErr := configureSecretBackend(opts)
+	if secretBackendErr != nil {
+		msg := "Invalid -secretBackendConfig JSON, secret backend disabled"
+		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretBackendErr, msg)
+	}
+	secretAccess, secretAccessErr := resolver.NewAccess(opts.secretBackendType, opts.secretBackendCommand, splitNamespaces(opts.secretAllowedNamespaces))
+	if secretAccessErr != nil {
+		msg := "Invalid -secretAllowedNamespaces"
+		if opts.datadogGenericResourceEnabled && opts.resourceSecretReferencesEnabled {
+			msg += "; DatadogGenericResource secret references will fail"
+		}
+		setupLog.Error(secretAccessErr, msg)
 	}
 
 	renewDeadline := opts.leaderElectionLeaseDuration / 2
@@ -482,10 +529,6 @@ func run(opts *options) error {
 	// If RBAC restricts list and watch permissions, the informer will log errors and may cause crash loops.
 	// Reader interface as returned from mgr.GetAPIReader() reads directly from API server bypassing cache and informer initialization.
 	credsManager := config.NewCredentialManagerWithDecryptor(mgr.GetAPIReader(), secrets.NewSecretBackend())
-	creds, err := credsManager.GetCredentials()
-	if err != nil {
-		setupLog.Error(err, "Unable to get credentials")
-	}
 
 	secretBackendConfigured := opts.secretBackendCommand != "" || opts.secretBackendType != ""
 	if opts.secretRefreshInterval > 0 && !secretBackendConfigured {
@@ -524,7 +567,7 @@ func run(opts *options) error {
 				return
 			case <-mgr.Elected():
 			}
-			if rcErr := rcUpdater.Setup(creds); rcErr != nil {
+			if rcErr := rcUpdater.SetupWithCredentials(credsManager); rcErr != nil {
 				setupErrorf(setupLog, rcErr, "Unable to set up Remote Config service")
 				return
 			}
@@ -551,7 +594,6 @@ func run(opts *options) error {
 		DatadogMonitorMaxWorkers:          opts.datadogMonitorMaxWorkers,
 		DatadogMonitorRequeue:             opts.datadogMonitorRequeuePeriod,
 		DatadogSLOEnabled:                 opts.datadogSLOEnabled,
-		OperatorMetricsEnabled:            opts.operatorMetricsEnabled,
 		V2APIEnabled:                      true,
 		IntrospectionEnabled:              opts.introspectionEnabled,
 		DatadogAgentProfileEnabled:        opts.datadogAgentProfileEnabled,
@@ -560,6 +602,7 @@ func run(opts *options) error {
 		DatadogBYOCClusterEnabled:         opts.datadogBYOCClusterEnabled,
 		DatadogGenericResourceMaxWorkers:  opts.datadogGenericResourceMaxWorkers,
 		DatadogGenericResourceRequeue:     opts.datadogGenericResourceRequeuePeriod,
+		DatadogGenericResourceSecrets:     newGenericResourceSecretResolver(opts, errors.Join(secretBackendErr, secretAccessErr), secretAccess),
 		DatadogCSIDriverEnabled:           opts.datadogCSIDriverEnabled,
 		UntaintControllerEnabled:          opts.untaintControllerEnabled,
 		UntaintControllerWaitForCSIDriver: opts.untaintControllerWaitForCSIDriver,
@@ -569,8 +612,8 @@ func run(opts *options) error {
 		ComponentHealthIntakeEnabled:      opts.componentHealthIntakeEnabled,
 		ComponentHealthIntakeURL:          opts.componentHealthIntakeURL,
 		ComponentHealthSnapshotInterval:   opts.componentHealthSnapshotInterval,
+		ComponentHealthResolveGracePeriod: opts.componentHealthResolveGracePeriod,
 		ClusterProviderDetector:           providerDetector,
-		BYOCImageResolver:                 byocimage.NewOCIImageResolver(),
 	}
 
 	versionInfo, platformInfo, err := getVersionAndPlatformInfo(rest.CopyConfig(mgr.GetConfig()))
@@ -639,6 +682,37 @@ func configureSecretBackend(opts *options) error {
 	secrets.SetSecretBackendType(opts.secretBackendType)
 	secrets.SetSecretBackendConfig(backendConfig)
 	return nil
+}
+
+// newGenericResourceSecretResolver builds the DDGR resolver on the secret backend; nil if the controller is disabled.
+// When references are off or the secret setup can't be used, specs with references are refused rather than sent as text.
+func newGenericResourceSecretResolver(opts *options, configErr error, access resolver.Access) ddgr.SecretResolver {
+	if !opts.datadogGenericResourceEnabled {
+		return nil
+	}
+	if !opts.resourceSecretReferencesEnabled {
+		return resolver.Disabled("secret references in resources are not enabled on the Operator")
+	}
+	if configErr != nil {
+		return resolver.Invalid(configErr)
+	}
+	backend := secrets.NewSecretBackend()
+	if !backend.IsConfigured() {
+		return resolver.Disabled("no secret backend is configured")
+	}
+	return resolver.New(secrets.NewCachedDecryptor(backend, opts.secretCacheTTL), access)
+}
+
+// splitNamespaces splits a comma-separated -secretAllowedNamespaces value.
+func splitNamespaces(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var namespaces []string
+	for ns := range strings.SplitSeq(raw, ",") {
+		namespaces = append(namespaces, strings.TrimSpace(ns))
+	}
+	return namespaces
 }
 
 func getVersionAndPlatformInfo(configCopy *rest.Config) (*apimversion.Info, kubernetes.PlatformInfo, error) {
@@ -741,10 +815,9 @@ func customSetupLogging(logLevel zapcore.Level, logEncoder string) error {
 
 	// Wrap the encoder to filter out certain controller-runtime fields
 	fieldsToSkip := []string{
-		"controller",           // "datadogagentinternal", present in log name
-		"controllerGroup",      // "datadoghq.com", unnecessary
-		"controllerKind",       // "DatadogAgentInternal", present in log name
-		"DatadogAgentInternal", // {"name":"datadog-agent","namespace":"default"}, duplicate of namespace and name
+		"controller",      // present in log name
+		"controllerGroup", // "datadoghq.com", unnecessary
+		"controllerKind",  // present in log name
 	}
 	encoder := newFilteringEncoder(baseEncoder, fieldsToSkip)
 

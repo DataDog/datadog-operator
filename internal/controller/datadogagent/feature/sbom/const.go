@@ -12,6 +12,9 @@ const (
 	criDirVolumeName        = "host-cri-dir"
 	criDirVolumePath        = "/var/lib/containers"
 	criDirMountPath         = "/host/var/lib/containers"
+	dockerDirVolumeName     = "host-docker-dir"
+	dockerDirVolumePath     = "/var/lib/docker"
+	dockerDirMountPath      = "/host/var/lib/docker"
 
 	agentAppArmorAnnotationKey   = "container.apparmor.security.beta.kubernetes.io/agent"
 	agentAppArmorAnnotationValue = "unconfined"

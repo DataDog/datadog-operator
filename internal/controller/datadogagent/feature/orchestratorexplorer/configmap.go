@@ -24,6 +24,9 @@ func (f *orchestratorExplorerFeature) buildOrchestratorExplorerConfigMap() (*cor
 	}
 
 	configMap := buildDefaultConfigMap(f.owner.GetNamespace(), f.configConfigMapName, orchestratorExplorerCheckConfig(f.runInClusterChecksRunner, f.customResources))
+	if f.autoscalingInstance {
+		configMap.Data[autoscalingConfFileName] = autoscalingInstanceCheckConfig(f.owner.GetNamespace())
+	}
 	return configMap, nil
 }
 
@@ -60,4 +63,20 @@ instances:
 	}
 
 	return config
+}
+
+func autoscalingInstanceCheckConfig(namespace string) string {
+	return fmt.Sprintf(`---
+ad_identifiers:
+  - _kube_orchestrator
+init_config:
+
+instances:
+  - namespace: %s
+    collectors:
+      - deployments
+      - replicasets
+    crd_collectors:
+      - %s
+`, namespace, currentDatadogPodAutoscalerResource)
 }

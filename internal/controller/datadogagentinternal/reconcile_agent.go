@@ -29,15 +29,15 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/global"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
 
 func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents feature.RequiredComponents, features []feature.Feature,
-	ddai *datadoghqv1alpha1.DatadogAgentInternal, resourcesManager feature.ResourceManagers, newStatus *datadoghqv1alpha1.DatadogAgentInternalStatus, provider string) (result reconcile.Result, err error) {
+	ddai *datadoghqv1alpha1.DatadogAgentInternal, resourcesManager feature.ResourceManagers, newStatus *datadoghqv1alpha1.DatadogAgentInternalStatus, provider string, conditionMessages map[string][]string) (result reconcile.Result, err error) {
 	span, ctx := trace.StartSpan(ctx, trace.Tag(trace.TagAgentComponent, string(datadoghqv2alpha1.NodeAgentComponentName)))
 	defer trace.FinishSpan(span, &err)
 	var daemonset *appsv1.DaemonSet
@@ -135,6 +135,20 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 		componentagent.EnsureAgentNotReadyStartupToleration(objLogger, &podManagers.PodTemplateSpec().Spec)
 	}
 
+	if disabledByOverride && agentEnabled {
+		// The override supersedes what's set in requiredComponents; update status to reflect the conflict
+		condition.AppendDatadogAgentInternalStatusConditions(
+			newStatus,
+			conditionMessages,
+			metav1.NewTime(time.Now()),
+			common.OverrideReconcileConflictConditionType,
+			metav1.ConditionTrue,
+			"OverrideConflict",
+			"Agent component is set to disabled",
+			true,
+		)
+	}
+
 	// Windows profile (DatadogAgentProfile targeting Windows nodes): the DaemonSet was built,
 	// featured and overridden above like a Linux agent; now Windows-ify the pod contents.
 	if windowsProfile {
@@ -213,18 +227,6 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 	}
 
 	if disabledByOverride {
-		if agentEnabled {
-			// The override supersedes what's set in requiredComponents; update status to reflect the conflict
-			condition.UpdateDatadogAgentInternalStatusConditions(
-				newStatus,
-				metav1.NewTime(time.Now()),
-				common.OverrideReconcileConflictConditionType,
-				metav1.ConditionTrue,
-				"OverrideConflict",
-				"Agent component is set to disabled",
-				true,
-			)
-		}
 		if err := r.deleteV2DaemonSet(ctx, ddai, daemonset, newStatus); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -233,7 +235,7 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 	}
 
 	if r.options.RolloutOnConfigMapChangeEnabled {
-		if err := r.annotateConfigMapsChecksum(ctx, ddai.Namespace, &daemonset.Spec.Template); err != nil {
+		if err := r.annotateConfigMapsChecksum(ctx, ddai.Namespace, &daemonset.Spec.Template, common.GetInstallInfoConfigMapName(ddai)); err != nil {
 			return result, err
 		}
 	}
@@ -261,7 +263,7 @@ func (r *Reconciler) deleteV2DaemonSet(ctx context.Context, ddai *datadoghqv1alp
 		return err
 	}
 	ctrl.LoggerFrom(ctx).WithValues("object.kind", "DaemonSet", "object.namespace", ds.Namespace, "object.name", ds.Name).Info("Deleted DaemonSet")
-	event := buildEventInfo(ds.Name, ds.Namespace, kubernetes.DaemonSetKind, datadog.DeletionEvent)
+	event := buildEventInfo(ds.Name, ds.Namespace, kubernetes.DaemonSetKind, utils.DeletionEvent)
 	r.recordEvent(ddai, event)
 	newStatus.Agent = nil
 

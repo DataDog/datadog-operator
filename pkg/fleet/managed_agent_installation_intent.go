@@ -63,6 +63,8 @@ type managedAgentInstallationIntent struct {
 	DesiredState            managedAgentInstallationDesiredState
 	AcknowledgedOperationID string
 	Bootstrap               managedAgentInstallationBootstrap
+	AgentConfig             *datadogAgentManagedAgentInstallationConfig
+	AgentProfiles           []decodedManagedAgentInstallationAgentProfile
 }
 
 type normalizedManagedAgentInstallationIntent struct {
@@ -73,6 +75,8 @@ type normalizedManagedAgentInstallationIntent struct {
 	OperationID    string                               `json:"operationID"`
 	DesiredState   managedAgentInstallationDesiredState `json:"desiredState"`
 	Bootstrap      managedAgentInstallationBootstrap    `json:"bootstrap"`
+	AgentConfig    json.RawMessage                      `json:"agentConfig,omitempty"`
+	AgentProfiles  json.RawMessage                      `json:"agentProfiles,omitempty"`
 }
 
 type managedAgentInstallationIntentSnapshot struct {
@@ -91,6 +95,9 @@ func (d *Daemon) installManagedAgentInstallationIntentForwarder(ctx context.Cont
 		},
 		UpdateFunc: func(_, newObj any) {
 			d.forwardManagedAgentInstallationIntent(newObj)
+		},
+		DeleteFunc: func(obj any) {
+			d.forwardManagedAgentInstallationIntent(obj)
 		},
 	})
 	return nil
@@ -116,6 +123,12 @@ func (d *Daemon) installManagedAgentInstallationCredentialForwarder(ctx context.
 }
 
 func (d *Daemon) forwardManagedAgentInstallationIntent(obj any) {
+	switch tombstone := obj.(type) {
+	case toolscache.DeletedFinalStateUnknown:
+		obj = tombstone.Obj
+	case *toolscache.DeletedFinalStateUnknown:
+		obj = tombstone.Obj
+	}
 	configMap, ok := obj.(*corev1.ConfigMap)
 	if !ok || client.ObjectKeyFromObject(configMap) != d.managedAgentInstallationIntentKey() {
 		return
@@ -144,7 +157,9 @@ func (d *Daemon) runManagedAgentInstallationIntentWorker(ctx context.Context) {
 
 		for {
 			snapshot, err := d.readCurrentManagedAgentInstallationIntent(ctx)
-			if err == nil {
+			if err != nil {
+				err = d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
+			} else {
 				err = d.handleManagedAgentInstallationIntent(ctx, snapshot)
 			}
 			if err == nil {
@@ -237,29 +252,32 @@ func (d *Daemon) scheduleManagedAgentInstallationCredentialRetry() bool {
 func (d *Daemon) handleManagedAgentInstallationIntent(ctx context.Context, snapshot managedAgentInstallationIntentSnapshot) error {
 	intent, config, digest, decodeErr := decodeManagedAgentInstallationIntent(snapshot.raw, d.managedAgentInstallationIdentity)
 	if decodeErr != nil {
-		return &stateDoesntMatchError{msg: decodeErr.Error()}
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, &stateDoesntMatchError{msg: decodeErr.Error()})
 	}
 	current, stateErr := d.readManagedAgentInstallationState(ctx)
 	if stateErr != nil {
-		return stateErr
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, stateErr)
 	}
 	if err := validateManagedAgentInstallationProgress(current, intent, digest); err != nil {
 		d.taskMu.Lock()
 		d.setTaskState(packageDatadogOperator, intent.OperationID, pbgo.TaskState_INVALID_STATE, err)
 		d.taskMu.Unlock()
-		return &stateDoesntMatchError{msg: err.Error()}
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, &stateDoesntMatchError{msg: err.Error()})
 	}
 	if intent.DesiredState == managedAgentInstallationDesiredStateInstalled && intent.AcknowledgedOperationID != "" {
 		if current != nil && current.AcknowledgedOperationID == intent.AcknowledgedOperationID {
-			return d.reconcileAcknowledgedManagedAgentInstallation(ctx, current)
+			return d.reconcileAcknowledgedManagedAgentInstallation(ctx, current, intent)
 		}
-		return d.acknowledgeManagedAgentInstallationInstall(ctx, current, intent)
+		if err := d.acknowledgeManagedAgentInstallationInstall(ctx, current, intent); err != nil {
+			return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
+		}
+		return nil
 	}
 	if intent.DesiredState == managedAgentInstallationDesiredStateAbsent {
 		d.reserveManagedAgentInstallationTaskSlot()
-		if err := d.refreshManagedAgentInstallationUpdaterTags(ctx); err != nil {
-			return err
-		}
+	}
+	if err := d.refreshManagedAgentInstallationUpdaterTags(ctx); err != nil {
+		return err
 	}
 	if current != nil && current.OperationID == intent.OperationID && current.TaskState != pbgo.TaskState_RUNNING {
 		return d.reconcileTerminalManagedAgentInstallation(ctx, current, intent, config, digest)
@@ -269,10 +287,10 @@ func (d *Daemon) handleManagedAgentInstallationIntent(ctx context.Context, snaps
 	}
 	current, stateErr = d.readManagedAgentInstallationState(ctx)
 	if stateErr != nil {
-		return stateErr
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, stateErr)
 	}
 	if err := validateManagedAgentInstallationProgress(current, intent, digest); err != nil {
-		return &stateDoesntMatchError{msg: err.Error()}
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, &stateDoesntMatchError{msg: err.Error()})
 	}
 	if current != nil && current.OperationID == intent.OperationID && current.TaskState != pbgo.TaskState_RUNNING {
 		return d.reconcileTerminalManagedAgentInstallation(ctx, current, intent, config, digest)
@@ -330,22 +348,25 @@ func (d *Daemon) acknowledgeManagedAgentInstallationInstall(ctx context.Context,
 	if err := d.validateManagedAgentInstallationWindowsProfileExists(ctx, dda); err != nil {
 		return err
 	}
+	if err := d.validateManagedAgentInstallationAgentProfilesExist(ctx, dda, intent.AgentProfiles); err != nil {
+		return err
+	}
 	current.AcknowledgedOperationID = intent.OperationID
 	if err := d.writeManagedAgentInstallationState(ctx, *current); err != nil {
 		return fmt.Errorf("persist managed Agent installation acknowledgement: %w", err)
 	}
-	return d.reconcileAcknowledgedManagedAgentInstallation(ctx, current)
+	return d.reconcileAcknowledgedManagedAgentInstallation(ctx, current, intent)
 }
 
-func (d *Daemon) reconcileAcknowledgedManagedAgentInstallation(ctx context.Context, current *managedAgentInstallationPersistedState) error {
+func (d *Daemon) reconcileAcknowledgedManagedAgentInstallation(ctx context.Context, current *managedAgentInstallationPersistedState, intent managedAgentInstallationIntent) error {
 	if current == nil || current.DesiredState != managedAgentInstallationDesiredStateInstalled ||
 		current.TaskState != pbgo.TaskState_DONE || current.AcknowledgedOperationID != current.OperationID {
 		return fmt.Errorf("managed Agent installation acknowledgement state is incomplete")
 	}
 
-	dda, err := d.validateAcknowledgedManagedAgentInstallation(ctx)
+	dda, err := d.validateAcknowledgedManagedAgentInstallation(ctx, intent.AgentProfiles)
 	if err != nil {
-		return err
+		return d.managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx, err)
 	}
 
 	d.taskMu.Lock()
@@ -362,7 +383,7 @@ func (d *Daemon) reconcileAcknowledgedManagedAgentInstallation(ctx context.Conte
 	return d.refreshManagedAgentInstallationUpdaterTags(ctx)
 }
 
-func (d *Daemon) validateAcknowledgedManagedAgentInstallation(ctx context.Context) (*v2alpha1.DatadogAgent, error) {
+func (d *Daemon) validateAcknowledgedManagedAgentInstallation(ctx context.Context, profiles []decodedManagedAgentInstallationAgentProfile) (*v2alpha1.DatadogAgent, error) {
 	dda, err := d.validateManagedAgentInstallationTarget(ctx, d.managedAgentInstallationTarget())
 	if err != nil {
 		return nil, err
@@ -374,6 +395,9 @@ func (d *Daemon) validateAcknowledgedManagedAgentInstallation(ctx context.Contex
 		return nil, readyErr
 	}
 	if err := d.validateManagedAgentInstallationWindowsProfileExists(ctx, dda); err != nil {
+		return nil, err
+	}
+	if err := d.validateManagedAgentInstallationAgentProfilesExist(ctx, dda, profiles); err != nil {
 		return nil, err
 	}
 	return dda, nil
@@ -404,6 +428,13 @@ func (d *Daemon) reconcileTerminalManagedAgentInstallation(
 	}
 }
 
+func (d *Daemon) managedAgentInstallationErrorAfterRefreshingUpdaterTags(ctx context.Context, cause error) error {
+	if refreshErr := d.refreshManagedAgentInstallationUpdaterTags(ctx); refreshErr != nil {
+		return errors.Join(cause, refreshErr)
+	}
+	return cause
+}
+
 func (d *Daemon) refreshManagedAgentInstallationUpdaterTags(ctx context.Context) error {
 	if d.rcClient == nil {
 		return nil
@@ -424,6 +455,8 @@ func decodeManagedAgentInstallationIntent(raw []byte, identity ManagedAgentInsta
 	switch identity.Provider() {
 	case ManagedAgentInstallationProviderEKS:
 		return decodeEKSManagedAgentInstallationIntent(raw, identity)
+	case ManagedAgentInstallationProviderGeneric:
+		return decodeGenericManagedAgentInstallationIntent(raw, identity)
 	default:
 		return managedAgentInstallationIntent{}, nil, "", fmt.Errorf("unsupported managed Agent installation provider %q", identity.Provider())
 	}
@@ -444,11 +477,11 @@ func validateManagedAgentInstallationBootstrap(bootstrap managedAgentInstallatio
 	return nil
 }
 
-func managedAgentInstallationBootstrapConfig(bootstrap managedAgentInstallationBootstrap) (json.RawMessage, error) {
+func managedAgentInstallationBootstrapSpec(bootstrap managedAgentInstallationBootstrap) *v2alpha1.DatadogAgentSpec {
 	clusterName := bootstrap.ClusterName
 	site := bootstrap.Site
 	linuxSelector := map[string]string{corev1.LabelOSStable: string(corev1.Linux)}
-	config := datadogAgentManagedAgentInstallationConfig{Spec: &v2alpha1.DatadogAgentSpec{
+	return &v2alpha1.DatadogAgentSpec{
 		Global: &v2alpha1.GlobalConfig{
 			ClusterName: &clusterName,
 			Site:        &site,
@@ -457,7 +490,12 @@ func managedAgentInstallationBootstrapConfig(bootstrap managedAgentInstallationB
 			v2alpha1.NodeAgentComponentName:    {NodeSelector: linuxSelector},
 			v2alpha1.ClusterAgentComponentName: {NodeSelector: linuxSelector},
 		},
-	}}
+	}
+}
+
+// managedAgentInstallationBootstrapConfig encodes the bootstrap spec as the normalized DatadogAgent config for providers that do not decode agent settings.
+func managedAgentInstallationBootstrapConfig(bootstrap managedAgentInstallationBootstrap) (json.RawMessage, error) {
+	config := datadogAgentManagedAgentInstallationConfig{Spec: managedAgentInstallationBootstrapSpec(bootstrap)}
 	encoded, err := json.Marshal(config)
 	if err != nil {
 		return nil, fmt.Errorf("encode managed Agent installation bootstrap config: %w", err)

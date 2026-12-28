@@ -15,9 +15,20 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
+	"github.com/DataDog/datadog-operator/pkg/images"
+	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
-var errHostPIDDisabledManually = errors.New("host PID is required for host profiler")
+const (
+	// hostProfilerMinVersion is the first version at which the ddot-ebpf image is published.
+	hostProfilerMinVersion           = "7.86.0-0"
+	hostProfilerMinVersionForDisplay = "7.86.0"
+)
+
+var (
+	errHostPIDDisabledManually = errors.New("host PID is required for host profiler")
+	errIncompatibleImage       = errors.New("incompatible Host Profiler image")
+)
 
 // SELinux type applied to the host-profiler container unless overridden.
 const defaultSELinuxType = "spc_t"
@@ -49,11 +60,13 @@ func HasDeprecatedAnnotations(annotations map[string]string) bool {
 
 type hostProfilerFeature struct {
 	owner                   metav1.Object
+	spec                    *v2alpha1.DatadogAgentSpec
 	hostPIDDisabledManually bool
 	seccompEnabled          bool
 	loggingSeccomp          bool
 	selinuxType             string
 	hostProfilerRoot        bool
+	incompatibleImage       bool
 
 	logger logr.Logger
 }
@@ -81,6 +94,7 @@ func (o *hostProfilerFeature) ID() feature.IDType {
 
 func (o *hostProfilerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, _ *v2alpha1.RemoteConfigConfiguration) feature.RequiredComponents {
 	o.owner = dda
+	o.spec = ddaSpec
 
 	// Warn before the early return below, so that users who disabled the feature through the
 	// spec still hear about annotations that are left over.
@@ -105,6 +119,17 @@ func (o *hostProfilerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 		enabled = *hpConfig.Enabled
 	}
 	if !enabled {
+		return feature.RequiredComponents{}
+	}
+
+	imageOverride := common.AgentImageConfigForComponentSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
+	agentVersion := common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.NodeAgentComponentName)
+	if hostProfilerRequiresNewerAgent(imageOverride, agentVersion) {
+		o.incompatibleImage = true
+		o.logger.Error(errIncompatibleImage,
+			fmt.Sprintf("Host Profiler requires Agent version %s or higher: the ddot-ebpf image is not published for older versions. Update spec.override.nodeAgent.image.tag to %s+",
+				hostProfilerMinVersionForDisplay, hostProfilerMinVersionForDisplay),
+			"current_version", agentVersion)
 		return feature.RequiredComponents{}
 	}
 
@@ -157,6 +182,9 @@ func (o *hostProfilerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 }
 
 func (o *hostProfilerFeature) ManageDependencies(managers feature.ResourceManagers) error {
+	if o.incompatibleImage {
+		return errIncompatibleImage
+	}
 	if o.hostPIDDisabledManually {
 		return errHostPIDDisabledManually
 	}
@@ -168,6 +196,9 @@ func (o *hostProfilerFeature) ManageClusterAgent(managers feature.PodTemplateMan
 }
 
 func (o *hostProfilerFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
+	if o.incompatibleImage {
+		return errIncompatibleImage
+	}
 	if o.hostPIDDisabledManually {
 		return errHostPIDDisabledManually
 	}
@@ -203,10 +234,10 @@ func (o *hostProfilerFeature) ManageNodeAgent(managers feature.PodTemplateManage
 		hostProfilerContainer.SecurityContext = &corev1.SecurityContext{}
 	}
 
-	// Experimental image overrides are applied after ManageNodeAgent, so mirror their image
-	// resolution here to keep the seccomp profile and init container aligned with the final
+	// Node Agent and experimental image overrides are applied after ManageNodeAgent, so mirror their
+	// image resolution here to keep the seccomp profile and init container aligned with the final
 	// host-profiler container image.
-	hostProfilerImage := resolveHostProfilerImage(o.owner, hostProfilerContainer.Image)
+	hostProfilerImage := resolveHostProfilerImage(o.owner, o.spec, hostProfilerContainer.Image)
 
 	sc := hostProfilerContainer.SecurityContext
 	if !o.hostProfilerRoot {
@@ -272,19 +303,13 @@ func (o *hostProfilerFeature) ManageNodeAgent(managers feature.PodTemplateManage
 	}
 	managers.VolumeMount().AddVolumeMountToContainer(&tracingfsMount, apicommon.HostProfiler)
 
-	// (todo: mackjmr): remove this once IPC port is enabled by default. Enabling this port is required to fetch the API key from
-	// core agent when secrets backend is used.
-	agentIpcPortEnvVar := &corev1.EnvVar{
-		Name:  common.DDAgentIpcPort,
-		Value: "5009",
-	}
-	agentIpcConfigRefreshIntervalEnvVar := &corev1.EnvVar{
-		Name:  common.DDAgentIpcConfigRefreshInterval,
-		Value: "60",
-	}
+	// agent_ipc env vars for config sync with the core agent, required to fetch
+	// the API key when a secrets backend is used.
+	agentIpcEnvVars := featureutils.AgentIPCConfigSyncEnvVars(o.spec)
 	for _, container := range []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.HostProfiler} {
-		managers.EnvVar().AddEnvVarToContainer(container, agentIpcPortEnvVar)
-		managers.EnvVar().AddEnvVarToContainer(container, agentIpcConfigRefreshIntervalEnvVar)
+		for _, envVar := range agentIpcEnvVars {
+			managers.EnvVar().AddEnvVarToContainer(container, envVar)
+		}
 	}
 
 	return nil
@@ -303,12 +328,23 @@ func (o *hostProfilerFeature) ManageOtelAgentGateway(managers feature.PodTemplat
 }
 
 // resolveHostProfilerImage returns the host-profiler image to use for the seccomp init container
-// and profile name. It uses the same experimental image override semantics as the final pod
-// mutation so the seccomp init image cannot drift from the host-profiler container image.
-func resolveHostProfilerImage(dda metav1.Object, baseImage string) string {
-	hostProfilerImage, err := experimental.ResolveImageOverride(dda, string(apicommon.HostProfiler), baseImage)
+// and profile name. It applies the Node Agent image override and then the experimental image
+// override, in the same order and with the same semantics as the final pod mutation, so the
+// seccomp init image cannot drift from the host-profiler container image.
+func resolveHostProfilerImage(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, baseImage string) string {
+	image := images.OverrideImageVersion(baseImage, common.AgentImageConfigForComponentSpec(ddaSpec, v2alpha1.NodeAgentComponentName))
+	hostProfilerImage, err := experimental.ResolveImageOverride(dda, string(apicommon.HostProfiler), image)
 	if err != nil {
-		return baseImage
+		return image
 	}
 	return hostProfilerImage
+}
+
+// hostProfilerRequiresNewerAgent reports whether the Node Agent image selects an Agent version below
+// hostProfilerMinVersion without a Name override. The host-profiler image follows the version of a
+// tag-only Node Agent image override, and ddot-ebpf is not published below hostProfilerMinVersion.
+// Name overrides (which don't apply to the host-profiler) and non-semver versions are not rejected.
+func hostProfilerRequiresNewerAgent(imageOverride *v2alpha1.AgentImageConfig, agentVersion string) bool {
+	return (imageOverride == nil || imageOverride.Name == "") &&
+		!utils.IsAboveMinVersion(agentVersion, hostProfilerMinVersion, new(true))
 }

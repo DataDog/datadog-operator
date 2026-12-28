@@ -23,8 +23,8 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
@@ -60,7 +60,12 @@ func (r *Reconciler) manageGlobalDependencies(ctx context.Context, ddai *v1alpha
 	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.NodeAgentComponentName, requiredComponents.Agent, true); len(err) > 0 {
 		errs = append(errs, err...)
 	}
-	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.ClusterChecksRunnerComponentName, requiredComponents.ClusterChecksRunner, true); len(err) > 0 {
+	// Runner group pods use the CCR ServiceAccount, even without the default CCR Deployment.
+	ccrRequiredComponents := requiredComponents.ClusterChecksRunner
+	if !ccrRequiredComponents.IsEnabled() && requiredComponents.ClusterAgent.IsEnabled() && componentccr.RunnersRequired(ddai, &ddai.Spec) {
+		ccrRequiredComponents = feature.RequiredComponent{IsRequired: new(true)}
+	}
+	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.ClusterChecksRunnerComponentName, ccrRequiredComponents, true); len(err) > 0 {
 		errs = append(errs, err...)
 	}
 	if err := global.ApplyGlobalComponentDependencies(logger, ddai.GetObjectMeta(), &ddai.Spec, nil, resourceManagers, datadoghqv2alpha1.OtelAgentGatewayComponentName, requiredComponents.OtelAgentGateway, true); len(err) > 0 {
@@ -195,7 +200,7 @@ func (r *Reconciler) deleteDeploymentWithEvent(ctx context.Context, ddai *v1alph
 		return reconcile.Result{}, err
 	}
 	// Record event only if deletion was successful
-	event := buildEventInfo(existingDeployment.Name, existingDeployment.Namespace, kubernetes.DeploymentKind, datadog.DeletionEvent)
+	event := buildEventInfo(existingDeployment.Name, existingDeployment.Namespace, kubernetes.DeploymentKind, utils.DeletionEvent)
 	r.recordEvent(ddai, event)
 
 	return reconcile.Result{}, nil
@@ -236,6 +241,9 @@ func (r *Reconciler) cleanupOldCCRDeployments(ctx context.Context, ddai *v1alpha
 		return err
 	}
 	for _, deployment := range deploymentList.Items {
+		if _, isGroupDeployment := deployment.Labels[componentccr.ClusterChecksRunnerGroupLabelKey]; isGroupDeployment {
+			continue
+		}
 		if deploymentName != deployment.Name {
 			if _, err := r.deleteDeploymentWithEvent(ctx, ddai, &deployment); err != nil {
 				return err
