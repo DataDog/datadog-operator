@@ -16,13 +16,13 @@ import (
 
 const (
 	// AgentLatestVersion corresponds to the latest stable agent release
-	AgentLatestVersion = "7.86.3"
+	AgentLatestVersion = "7.87.0"
 	// ClusterAgentLatestVersion corresponds to the latest stable cluster-agent release
-	ClusterAgentLatestVersion = "7.86.3"
+	ClusterAgentLatestVersion = "7.87.0"
 	// DdotCollectorLatestVersion corresponds to the latest stable ddot-collector release
-	DdotCollectorLatestVersion = "7.86.3"
+	DdotCollectorLatestVersion = "7.87.0"
 	// HostProfilerLatestVersion corresponds to the latest ddot-ebpf release used by the host profiler
-	HostProfilerLatestVersion = "7.86.3"
+	HostProfilerLatestVersion = "7.87.0"
 	// FIPSProxyLatestVersion corresponds to the latest stable fips-proxy release
 	FIPSProxyLatestVersion = "1.1.37"
 	// DDOTFIPSMinimumVersion is the minimum version at which ddot-collector publishes a -fips variant.
