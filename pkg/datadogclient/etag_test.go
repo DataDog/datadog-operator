@@ -29,20 +29,22 @@ func TestMonitorClientSendsIfNoneMatch(t *testing.T) {
 
 	client := InitMonitorClient(nil)
 	client.Client.GetConfig().Servers = datadogapi.ServerConfigurations{{URL: server.URL}}
-	baseCtx := context.Background()
 
 	tests := []struct {
 		name            string
-		ctx             context.Context
+		etag            string
 		call            func(ctx context.Context) error
 		wantMethod      string
 		wantIfNoneMatch string
 	}{
 		{
 			name: "GET with an ETag",
-			ctx:  WithIfNoneMatch(baseCtx, `"abc"`),
+			etag: `"abc"`,
 			call: func(ctx context.Context) error {
-				_, _, err := client.GetMonitor(ctx, 1)
+				_, resp, err := client.GetMonitor(ctx, 1)
+				if resp != nil && resp.Body != nil {
+					_ = resp.Body.Close()
+				}
 				return err
 			},
 			wantMethod:      http.MethodGet,
@@ -50,18 +52,24 @@ func TestMonitorClientSendsIfNoneMatch(t *testing.T) {
 		},
 		{
 			name: "GET without an ETag",
-			ctx:  WithIfNoneMatch(baseCtx, ""),
+			etag: "",
 			call: func(ctx context.Context) error {
-				_, _, err := client.GetMonitor(ctx, 1)
+				_, resp, err := client.GetMonitor(ctx, 1)
+				if resp != nil && resp.Body != nil {
+					_ = resp.Body.Close()
+				}
 				return err
 			},
 			wantMethod: http.MethodGet,
 		},
 		{
 			name: "PUT ignores the ETag",
-			ctx:  WithIfNoneMatch(baseCtx, `"abc"`),
+			etag: `"abc"`,
 			call: func(ctx context.Context) error {
-				_, _, err := client.UpdateMonitor(ctx, 1, datadogV1.MonitorUpdateRequest{})
+				_, resp, err := client.UpdateMonitor(ctx, 1, datadogV1.MonitorUpdateRequest{})
+				if resp != nil && resp.Body != nil {
+					_ = resp.Body.Close()
+				}
 				return err
 			},
 			wantMethod: http.MethodPut,
@@ -70,7 +78,7 @@ func TestMonitorClientSendsIfNoneMatch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotMethod, gotIfNoneMatch = "", ""
-			require.NoError(t, tt.call(tt.ctx))
+			require.NoError(t, tt.call(WithIfNoneMatch(t.Context(), tt.etag)))
 			assert.Equal(t, tt.wantMethod, gotMethod)
 			assert.Equal(t, tt.wantIfNoneMatch, gotIfNoneMatch)
 		})

@@ -51,7 +51,8 @@ func gpuTopologyDDA(config string) *v2alpha1.DatadogAgent {
 
 // schedulerFeatures returns the enabled Kueue and KAI Scheduler features.
 func schedulerFeatures(t *testing.T, dda *v2alpha1.DatadogAgent, opts *feature.Options) []feature.Feature {
-	_, enabled, _, _ := feature.BuildFeatures(dda, &dda.Spec, nil, opts)
+	_, enabled, _, unsupported := feature.BuildFeatures(dda, &dda.Spec, nil, opts)
+	require.Empty(t, unsupported)
 	var feats []feature.Feature
 	for _, f := range enabled {
 		if f.ID() == feature.KueueIDType || f.ID() == feature.KAISchedulerIDType {

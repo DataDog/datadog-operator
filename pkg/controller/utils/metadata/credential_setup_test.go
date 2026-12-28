@@ -45,7 +45,7 @@ func (m *mockDecryptor) Decrypt(encrypted []string) (map[string]string, error) {
 func TestSetupRequestPrerequisites(t *testing.T) {
 	tests := []struct {
 		name            string
-		setupEnv        func()
+		setupEnv        func(t *testing.T)
 		setupDDA        func() []client.Object
 		wantAPIKey      string
 		wantURL         string
@@ -55,10 +55,10 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		// Pure operator credential tests
 		{
 			name: "operator creds with default site",
-			setupEnv: func() {
-				os.Setenv(constants.DDAPIKey, "operator-api-key")
-				os.Setenv(constants.DDAppKey, "operator-app-key")
-				os.Setenv(constants.DDClusterName, "test-cluster")
+			setupEnv: func(t *testing.T) {
+				t.Setenv(constants.DDAPIKey, "operator-api-key")
+				t.Setenv(constants.DDAppKey, "operator-app-key")
+				t.Setenv(constants.DDClusterName, "test-cluster")
 			},
 			setupDDA: func() []client.Object {
 				return []client.Object{} // No DDA needed
@@ -70,12 +70,12 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		},
 		{
 			name: "operator creds with custom site via DD_SITE",
-			setupEnv: func() {
-				os.Setenv(constants.DDAPIKey, "operator-api-key")
-				os.Setenv(constants.DDAppKey, "operator-app-key")
-				os.Setenv(constants.DDHostName, "test-hostname")
-				os.Setenv(constants.DDClusterName, "test-cluster")
-				os.Setenv("DD_SITE", "datadoghq.eu")
+			setupEnv: func(t *testing.T) {
+				t.Setenv(constants.DDAPIKey, "operator-api-key")
+				t.Setenv(constants.DDAppKey, "operator-app-key")
+				t.Setenv(constants.DDHostName, "test-hostname")
+				t.Setenv(constants.DDClusterName, "test-cluster")
+				t.Setenv("DD_SITE", "datadoghq.eu")
 			},
 			setupDDA: func() []client.Object {
 				return []client.Object{} // No DDA needed
@@ -87,12 +87,12 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		},
 		{
 			name: "operator creds with custom URL via DD_URL",
-			setupEnv: func() {
-				os.Setenv(constants.DDAPIKey, "operator-api-key")
-				os.Setenv(constants.DDAppKey, "operator-app-key")
-				os.Setenv(constants.DDHostName, "test-hostname")
-				os.Setenv(constants.DDClusterName, "test-cluster")
-				os.Setenv("DD_URL", "https://custom.datadoghq.com")
+			setupEnv: func(t *testing.T) {
+				t.Setenv(constants.DDAPIKey, "operator-api-key")
+				t.Setenv(constants.DDAppKey, "operator-app-key")
+				t.Setenv(constants.DDHostName, "test-hostname")
+				t.Setenv(constants.DDClusterName, "test-cluster")
+				t.Setenv("DD_URL", "https://custom.datadoghq.com")
 			},
 			setupDDA: func() []client.Object {
 				return []client.Object{} // No DDA needed
@@ -105,7 +105,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		// Pure DDA credential tests
 		{
 			name: "DDA with plaintext API key and default site",
-			setupEnv: func() {
+			setupEnv: func(t *testing.T) {
 				// No operator credentials
 			},
 			setupDDA: func() []client.Object {
@@ -133,7 +133,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		},
 		{
 			name: "DDA with API key and custom site",
-			setupEnv: func() {
+			setupEnv: func(t *testing.T) {
 				// No operator credentials
 			},
 			setupDDA: func() []client.Object {
@@ -162,7 +162,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		},
 		{
 			name: "DDA with secret reference",
-			setupEnv: func() {
+			setupEnv: func(t *testing.T) {
 				// No operator credentials
 			},
 			setupDDA: func() []client.Object {
@@ -206,7 +206,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		},
 		{
 			name: "DDA with encrypted API key",
-			setupEnv: func() {
+			setupEnv: func(t *testing.T) {
 				// No operator credentials
 			},
 			setupDDA: func() []client.Object {
@@ -235,9 +235,9 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		// Mixed/fallback tests
 		{
 			name: "operator creds without cluster name falls back to DDA cluster name but operator API key",
-			setupEnv: func() {
-				os.Setenv(constants.DDAPIKey, "operator-api-key")
-				os.Setenv(constants.DDAppKey, "operator-app-key")
+			setupEnv: func(t *testing.T) {
+				t.Setenv(constants.DDAPIKey, "operator-api-key")
+				t.Setenv(constants.DDAppKey, "operator-app-key")
 				// Note: No DD_CLUSTER_NAME set to trigger fallback
 			},
 			setupDDA: func() []client.Object {
@@ -266,7 +266,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 		// Error cases
 		{
 			name: "no credentials anywhere should fail",
-			setupEnv: func() {
+			setupEnv: func(t *testing.T) {
 				// No operator credentials
 			},
 			setupDDA: func() []client.Object {
@@ -280,7 +280,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			os.Clearenv()
-			tt.setupEnv()
+			tt.setupEnv(t)
 
 			// Create test client with DDA resources
 			scheme := testutils.TestScheme()
@@ -335,7 +335,7 @@ func TestSetupRequestPrerequisites(t *testing.T) {
 
 			// Verify cluster UID is set
 			clusterUID, err := omf.GetOrCreateClusterUID(context.Background())
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.NotEmpty(t, clusterUID, "Cluster UID should be set")
 		})
 	}

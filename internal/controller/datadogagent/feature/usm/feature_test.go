@@ -214,24 +214,25 @@ func Test_usmFeature_Configure(t *testing.T) {
 		assert.True(t, apiutils.IsEqualStruct(processAgentMounts, processWantVolumeMounts), "Process Agent volume mounts \ndiff = %s", cmp.Diff(processAgentMounts, processWantVolumeMounts))
 
 		// check env vars
-		wantEnvVars := []*corev1.EnvVar{
-			{
+		wantEnvVars := make([]*corev1.EnvVar, 0, 5)
+		wantEnvVars = append(wantEnvVars,
+			&corev1.EnvVar{
 				Name:  DDSystemProbeServiceMonitoringEnabled,
 				Value: "true",
 			},
-			{
+			&corev1.EnvVar{
 				Name:  common.DDSystemProbeEnabled,
 				Value: "true",
 			},
-			{
+			&corev1.EnvVar{
 				Name:  common.DDSystemProbeSocket,
 				Value: common.DefaultSystemProbeSocketPath,
 			},
-			{
+			&corev1.EnvVar{
 				Name:  DDSystemProbeCNMDirectSend,
 				Value: "false",
 			},
-		}
+		)
 
 		systemProbeEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.SystemProbeContainerName]
 		assert.True(t, apiutils.IsEqualStruct(systemProbeEnvVars, wantEnvVars), "System Probe envvars \ndiff = %s", cmp.Diff(systemProbeEnvVars, wantEnvVars))

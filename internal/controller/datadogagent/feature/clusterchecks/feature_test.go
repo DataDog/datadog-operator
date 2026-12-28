@@ -324,20 +324,21 @@ func wantClusterAgentHasExpectedEnvs(t testing.TB, mgrInterface feature.PodTempl
 	mgr := mgrInterface.(*fake.PodTemplateManagers)
 
 	clusterAgentEnvs := mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName]
-	expectedClusterAgentEnvs := []*corev1.EnvVar{
-		{
+	expectedClusterAgentEnvs := make([]*corev1.EnvVar, 0, 3+len(extraEnvs))
+	expectedClusterAgentEnvs = append(expectedClusterAgentEnvs,
+		&corev1.EnvVar{
 			Name:  DDClusterChecksEnabled,
 			Value: "true",
 		},
-		{
+		&corev1.EnvVar{
 			Name:  DDExtraConfigProviders,
 			Value: kubeServicesAndEndpointsConfigProviders,
 		},
-		{
+		&corev1.EnvVar{
 			Name:  DDExtraListeners,
 			Value: kubeServicesAndEndpointsListeners,
 		},
-	}
+	)
 	expectedClusterAgentEnvs = append(expectedClusterAgentEnvs, extraEnvs...)
 
 	assert.True(

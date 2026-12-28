@@ -13,9 +13,9 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
@@ -97,119 +97,6 @@ func TestDaemonSetName(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			assert.Equal(t, test.expectedDaemonSetName, DaemonSetName(test.profileNamespacedName, test.useV3Metadata))
 		})
-	}
-}
-
-func exampleProfileForWindows() v1alpha1.DatadogAgentProfile {
-	return v1alpha1.DatadogAgentProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: testNamespace,
-			Name:      "windows",
-		},
-		Spec: v1alpha1.DatadogAgentProfileSpec{
-			ProfileAffinity: &v1alpha1.ProfileAffinity{
-				ProfileNodeAffinity: []corev1.NodeSelectorRequirement{
-					{
-						Key:      "os",
-						Operator: corev1.NodeSelectorOpIn,
-						Values:   []string{"windows"},
-					},
-				},
-			},
-			Config: configWithAllOverrides("200m"),
-		},
-	}
-}
-
-func exampleFeatureOverrideProfile() v1alpha1.DatadogAgentProfile {
-	return v1alpha1.DatadogAgentProfile{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: testNamespace,
-			Name:      "feature",
-		},
-		Spec: v1alpha1.DatadogAgentProfileSpec{
-			ProfileAffinity: &v1alpha1.ProfileAffinity{
-				ProfileNodeAffinity: []corev1.NodeSelectorRequirement{
-					{
-						Key:      "os",
-						Operator: corev1.NodeSelectorOpIn,
-						Values:   []string{"linux"},
-					},
-				},
-			},
-			Config: &v2alpha1.DatadogAgentSpec{
-				Features: &v2alpha1.DatadogFeatures{
-					GPU: &v2alpha1.GPUFeatureConfig{
-						Enabled: new(true),
-					},
-				},
-				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-					v2alpha1.NodeAgentComponentName: {
-						Labels: map[string]string{
-							"foo": "bar",
-						},
-					},
-				},
-			},
-		},
-	}
-}
-
-// configWithAllOverrides returns a config with all available overrides for the
-// core agent container.
-func configWithAllOverrides(cpuRequest string) *v2alpha1.DatadogAgentSpec {
-	return &v2alpha1.DatadogAgentSpec{
-		Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-			v2alpha1.NodeAgentComponentName: {
-				PriorityClassName: new("foo"),
-				RuntimeClassName:  new("bar"),
-				UpdateStrategy: &apicommon.UpdateStrategy{
-					Type: "RollingUpdate",
-					RollingUpdate: &apicommon.RollingUpdate{
-						MaxUnavailable: &intstr.IntOrString{
-							IntVal: 10,
-						},
-					},
-				},
-				Labels: map[string]string{
-					"foo": "bar",
-				},
-				Volumes: []corev1.Volume{
-					{
-						Name: "foo",
-						VolumeSource: corev1.VolumeSource{
-							EmptyDir: &corev1.EmptyDirVolumeSource{},
-						},
-					},
-				},
-				Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
-					apicommon.CoreAgentContainerName: {
-						Env: []corev1.EnvVar{
-							{
-								Name:  "foo",
-								Value: "bar",
-							},
-						},
-						VolumeMounts: []corev1.VolumeMount{
-							{
-								Name:      "foo",
-								MountPath: "/etc/foo",
-								ReadOnly:  true,
-							},
-						},
-						Resources: cpuRequestResource(cpuRequest),
-					},
-				},
-			},
-		},
-	}
-}
-
-func cpuRequestResource(cpuRequest string) *corev1.ResourceRequirements {
-	return &corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU: resource.MustParse(cpuRequest),
-		},
 	}
 }
 
@@ -579,7 +466,7 @@ func TestParseProfileRequirements(t *testing.T) {
 			requirements, err := parseProfileRequirements(tt.profile)
 			assert.Equal(t, tt.expectedRequirements, requirements)
 			if tt.expectedError != nil {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.expectedError.Error())
 			} else {
 				assert.NoError(t, err)
@@ -760,7 +647,7 @@ func TestCheckAndAssignNodesToProfile(t *testing.T) {
 		{
 			name: "multiple nodes, some conflicting profiles",
 			profileMeta: metav1.ObjectMeta{
-				Name:      "profile",
+				Name:      "new-profile",
 				Namespace: testNamespace,
 			},
 			profileRequirementsSpec: []struct {
@@ -783,7 +670,7 @@ func TestCheckAndAssignNodesToProfile(t *testing.T) {
 				"node2": {Namespace: "", Name: "default"},                     // gets default (pre-populated)
 				"node3": {Namespace: "", Name: "default"},                     // gets default (pre-populated)
 			},
-			expectedError: fmt.Errorf("profile conflicts with existing profile: default/existing-profile"),
+			expectedError: fmt.Errorf("profile new-profile conflicts with existing profile: default/existing-profile"),
 		},
 		{
 			name: "multiple requirements",
@@ -951,7 +838,7 @@ func TestCheckAndAssignNodesToProfile(t *testing.T) {
 			}
 
 			profileRequirements, err := createRequirements(tt.profileRequirementsSpec)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			// Set existingProfileAppliedByNode to default profile (done in reconcileProfiles)
 			if tt.existingProfileAppliedByNode == nil {

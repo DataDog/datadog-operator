@@ -109,7 +109,7 @@ func Test_privateActionRunnerFeature_ManageNodeAgent(t *testing.T) {
 
 	// Call ManageNodeAgent
 	err := f.ManageNodeAgent(managers)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Verify volumes (1 configmap + 3 host volumes)
 	volumes := managers.VolumeMgr.Volumes
@@ -1053,7 +1053,7 @@ func Test_privateActionRunnerFeature_ManageClusterAgent_ConfigMap(t *testing.T) 
 
 			// Call ManageClusterAgent
 			err = f.ManageClusterAgent(managers)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			// Verify volume was added
 			volumes := managers.VolumeMgr.Volumes

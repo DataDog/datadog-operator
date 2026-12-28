@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_NewAPIError(t *testing.T) {
@@ -21,10 +22,10 @@ func Test_NewAPIError(t *testing.T) {
 
 	t.Run("nil response is preserved as a status-less error", func(t *testing.T) {
 		err := NewAPIError(errors.New("network error"), nil)
-		assert.EqualError(t, err, "network error")
+		require.EqualError(t, err, "network error")
 
 		var apiErr *APIError
-		assert.ErrorAs(t, err, &apiErr)
+		require.ErrorAs(t, err, &apiErr)
 		assert.Equal(t, 0, apiErr.StatusCode)
 	})
 

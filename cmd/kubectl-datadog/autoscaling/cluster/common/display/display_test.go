@@ -66,13 +66,13 @@ func TestVisualWidth(t *testing.T) {
 		},
 		{
 			name:     "CJK characters",
-			input:    "日本語",
-			expected: 6, // each CJK char = 2
+			input:    "日本語", //nolint:gosmopolitan // intentional CJK display-width test fixture
+			expected: 6,     // each CJK char = 2
 		},
 		{
 			name:     "mixed",
-			input:    "\x1b[34m日本\x1b[0m OK",
-			expected: 7, // 日本 = 4, " OK" = 3
+			input:    "\x1b[34m日本\x1b[0m OK", //nolint:gosmopolitan // intentional CJK display-width test fixture
+			expected: 7,                      // 日本 = 4, " OK" = 3
 		},
 	}
 
@@ -147,10 +147,10 @@ func TestPrintBox(t *testing.T) {
 		},
 		{
 			name:  "line with wide CJK characters",
-			lines: []string{"日本語", "Hello"},
+			lines: []string{"日本語", "Hello"}, //nolint:gosmopolitan // intentional CJK display-width test fixture
 			expected: "" +
 				"╭────────╮\n" +
-				"│ 日本語 │\n" +
+				"│ 日本語 │\n" + //nolint:gosmopolitan // intentional CJK display-width test fixture
 				"│ Hello  │\n" +
 				"╰────────╯\n",
 		},

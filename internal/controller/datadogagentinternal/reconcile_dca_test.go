@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -203,12 +204,12 @@ func Test_cleanupOldDCADeployments(t *testing.T) {
 			}
 
 			err := r.cleanupOldDCADeployments(ctx, &ddai)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			deploymentList := &appsv1.DeploymentList{}
 
 			err = fakeClient.List(ctx, deploymentList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantDeployment, deploymentList)
 		})

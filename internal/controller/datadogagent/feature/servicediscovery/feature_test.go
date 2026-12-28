@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
@@ -80,7 +81,7 @@ func Test_serviceDiscoveryFeature_ManageSingleContainerNodeAgent_Disabled(t *tes
 	assert.True(t, reqComp.Agent.IsConfigured())
 
 	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
-	assert.NoError(t, f.ManageSingleContainerNodeAgent(mgr))
+	require.NoError(t, f.ManageSingleContainerNodeAgent(mgr))
 	getDisabledWantFunc(apicommon.UnprivilegedSingleAgentContainerName)(t, mgr)
 }
 

@@ -531,7 +531,7 @@ func TestStartDatadogAgentExperiment_VersionMismatch(t *testing.T) {
 	req := testStartRequest()
 	req.Params.Version = "xxxx-yyyy-zzzz" // no config with this ID
 	err := syncTaskErr(d.startDatadogAgentExperiment(context.Background(), req))
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 }
 
@@ -715,7 +715,7 @@ func TestStopDatadogAgentExperiment_UnexpectedPhase_Error(t *testing.T) {
 	dda.Status.Experiment = &v2alpha1.ExperimentStatus{ID: "exp-1", Phase: "weird"}
 	d, _ := testDaemon(dda, testInstallerConfigWithDDA())
 	err := syncTaskErr(d.stopDatadogAgentExperiment(context.Background(), testStopRequest()))
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot stop")
 }
 
@@ -756,7 +756,7 @@ func TestPromoteDatadogAgentExperiment_NilPhase_Error(t *testing.T) {
 		{Package: "datadog-operator", StableConfigVersion: "stable-1", ExperimentConfigVersion: "exp-1"},
 	}}
 	err := syncTaskErr(d.promoteDatadogAgentExperiment(context.Background(), testPromoteRequest()))
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot promote")
 }
 
@@ -791,7 +791,7 @@ func TestPromoteDatadogAgentExperiment_Terminated_Error(t *testing.T) {
 		{Package: "datadog-operator", StableConfigVersion: "stable-1", ExperimentConfigVersion: "exp-1"},
 	}}
 	err := syncTaskErr(d.promoteDatadogAgentExperiment(context.Background(), testPromoteRequest()))
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot promote")
 	assert.Contains(t, err.Error(), "terminated")
 }
@@ -1176,7 +1176,7 @@ func TestPromoteDatadogAgentExperiment_Aborted_Error(t *testing.T) {
 		{Package: "datadog-operator", StableConfigVersion: "stable-1", ExperimentConfigVersion: "exp-1"},
 	}}
 	err := syncTaskErr(d.promoteDatadogAgentExperiment(context.Background(), testPromoteRequest()))
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot promote")
 	assert.Contains(t, err.Error(), "aborted")
 }
@@ -1351,7 +1351,7 @@ func TestSetTaskState_Running(t *testing.T) {
 	assert.Equal(t, "0.9.0", pkg.GetRunningVersion())
 	assert.Equal(t, "running-config", pkg.GetRunningConfigVersion())
 	assert.Equal(t, uint64(1234), pkg.GetHeartbeatTimestamp())
-	assert.Equal(t, float32(0.5), pkg.GetCompletion())
+	assert.InDelta(t, float32(0.5), pkg.GetCompletion(), 1e-9)
 	assert.Equal(t, map[string]string{"agent": "running"}, pkg.GetProcessStates())
 	require.NotNil(t, pkg.GetTask())
 	assert.Equal(t, "task-1", pkg.GetTask().GetId())
@@ -3553,7 +3553,7 @@ func TestApplyOperation_TwoConflictsSurfaceBaselineConflict(t *testing.T) {
 	pending, err := d.applyOperation(context.Background(), testDDANSN, "test signal", plan)
 	require.Error(t, err)
 	assert.Nil(t, pending)
-	assert.ErrorIs(t, err, errBaselineConflict)
+	require.ErrorIs(t, err, errBaselineConflict)
 	assert.Equal(t, 2, *calls, "plan is only recomputed once; a second conflict is surfaced, not retried indefinitely")
 }
 
@@ -3583,7 +3583,7 @@ func TestApplyOperation_NonRetryableErrorFailsFast(t *testing.T) {
 	pending, err := d.applyOperation(context.Background(), testDDANSN, "test signal", plan)
 	require.Error(t, err)
 	assert.Nil(t, pending)
-	assert.NotErrorIs(t, err, errBaselineConflict)
+	require.NotErrorIs(t, err, errBaselineConflict)
 	assert.Equal(t, 1, *calls)
 	assert.Equal(t, 1, fc.patchCalls)
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,8 +56,6 @@ func Test_handleFinalizer(t *testing.T) {
 		},
 	}
 	ddai.DeletionTimestamp = &now // Mark for deletion
-
-	initialKubeObjects := []client.Object{ddai}
 
 	// These are some cluster roles that we know that the reconciler creates by
 	// default
@@ -113,6 +112,9 @@ func Test_handleFinalizer(t *testing.T) {
 		testutils.NewNode("node-2", map[string]string{constants.ProfileLabelKey: "true"}), // The label should be deleted
 	}
 
+	initialKubeObjects := make([]client.Object, 0, 1+len(existingClusterRoles)+len(existingClusterRoleBindings)+len(nodes))
+	initialKubeObjects = append(initialKubeObjects, ddai)
+
 	for _, clusterRole := range existingClusterRoles {
 		initialKubeObjects = append(initialKubeObjects, clusterRole)
 	}
@@ -128,12 +130,12 @@ func Test_handleFinalizer(t *testing.T) {
 	reconciler := reconcilerForFinalizerTest(initialKubeObjects)
 
 	err := reconciler.finalizeDDAI(context.Background(), ddai)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Check that the cluster roles associated with the Datadog Agent have been deleted
 	for _, clusterRole := range existingClusterRoles {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRole.Name}, &rbacv1.ClusterRole{})
-		assert.Error(t, err, "ClusterRole %s not deleted", clusterRole.Name)
+		require.Error(t, err, "ClusterRole %s not deleted", clusterRole.Name)
 		if err != nil {
 			assert.True(t, apierrors.IsNotFound(err), "Unexpected error %s", err)
 		}
@@ -142,7 +144,7 @@ func Test_handleFinalizer(t *testing.T) {
 	// Check that the cluster role bindings associated with the Datadog Agent have been deleted
 	for _, clusterRoleBinding := range existingClusterRoleBindings {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRoleBinding.Name}, &rbacv1.ClusterRoleBinding{})
-		assert.Error(t, err, "ClusterRoleBinding %s not deleted", clusterRoleBinding.Name)
+		require.Error(t, err, "ClusterRoleBinding %s not deleted", clusterRoleBinding.Name)
 		if err != nil {
 			assert.True(t, apierrors.IsNotFound(err), "Unexpected error %s", err)
 		}
@@ -152,7 +154,7 @@ func Test_handleFinalizer(t *testing.T) {
 	for _, node := range nodes {
 		currentNode := &corev1.Node{}
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: node.Name}, currentNode)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NotContains(t, currentNode.Labels, constants.ProfileLabelKey)
 	}
 }
@@ -204,11 +206,11 @@ func Test_profilesCleanup(t *testing.T) {
 				testutils.NewNode("node-default", nil),
 			})
 
-			assert.NoError(t, reconciler.profilesCleanup(context.Background(), tt.profileName, "foo"))
+			require.NoError(t, reconciler.profilesCleanup(context.Background(), tt.profileName, "foo"))
 
 			for nodeName, want := range tt.wantLabelled {
 				node := &corev1.Node{}
-				assert.NoError(t, reconciler.client.Get(context.Background(), types.NamespacedName{Name: nodeName}, node))
+				require.NoError(t, reconciler.client.Get(context.Background(), types.NamespacedName{Name: nodeName}, node))
 				assert.Equal(t, want, node.Labels[agentprofile.NodeLabelKey("foo")], nodeName)
 				if nodeName == "node-a" {
 					assert.Equal(t, "profile-a", node.Labels[agentprofile.NodeLabelKey("other")])
@@ -270,7 +272,7 @@ func Test_finalizeDDAI_defaultDDAI(t *testing.T) {
 	assert.Equal(t, "profile-a", nodeA.Labels[agentprofile.NodeLabelKey("foo")])
 
 	nodeDefault := &corev1.Node{}
-	assert.NoError(t, reconciler.client.Get(context.Background(), types.NamespacedName{Name: "node-default"}, nodeDefault))
+	require.NoError(t, reconciler.client.Get(context.Background(), types.NamespacedName{Name: "node-default"}, nodeDefault))
 	assert.NotContains(t, nodeDefault.Labels, agentprofile.NodeLabelKey("foo"))
 }
 

@@ -101,7 +101,7 @@ func TestResources_Objects(t *testing.T) {
 			}
 
 			objects := resources.Objects()
-			var got []string
+			got := make([]string, 0, len(objects))
 			for _, object := range objects {
 				got = append(got, fmt.Sprintf("%T/%s", object, object.GetName()))
 				if object.GetNamespace() != cluster.Namespace {
@@ -1683,10 +1683,11 @@ func wantDefaultWorkload(options wantWorkloadOptions) wantWorkload {
 	}
 	env := wantDefaultEnvironment(options.additionalEnv)
 	resourceName := "byoc-" + options.component
-	servicePorts := []corev1.ServicePort{
-		{Name: "rest", Port: 7280, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromString("rest")},
-		{Name: "grpc", Port: 7281, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromString("grpc")},
-	}
+	servicePorts := make([]corev1.ServicePort, 0, 3+len(options.additionalServicePorts))
+	servicePorts = append(servicePorts,
+		corev1.ServicePort{Name: "rest", Port: 7280, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromString("rest")},
+		corev1.ServicePort{Name: "grpc", Port: 7281, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromString("grpc")},
+	)
 	servicePorts = append(servicePorts, options.additionalServicePorts...)
 	servicePorts = append(servicePorts, corev1.ServicePort{Name: "health", Port: 7284, Protocol: corev1.ProtocolTCP, TargetPort: intstr.FromString("health")})
 

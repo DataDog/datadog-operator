@@ -333,7 +333,7 @@ func Test_hostProfilerFeature_SeccompDisabled(t *testing.T) {
 	hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
 	reqComp := hostProfilerFeat.Configure(dda, &dda.Spec, nil)
 	assert.NotNil(t, reqComp.Agent.IsRequired)
-	assert.NoError(t, hostProfilerFeat.ManageNodeAgent(manager))
+	require.NoError(t, hostProfilerFeat.ManageNodeAgent(manager))
 
 	var hpContainer *corev1.Container
 	for i := range manager.Tpl.Spec.Containers {
@@ -395,7 +395,7 @@ func Test_hostProfilerFeature_SELinuxTypeAnnotation(t *testing.T) {
 
 	hostProfilerFeat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
 	hostProfilerFeat.Configure(dda, &dda.Spec, nil)
-	assert.NoError(t, hostProfilerFeat.ManageNodeAgent(manager))
+	require.NoError(t, hostProfilerFeat.ManageNodeAgent(manager))
 
 	var hpContainer *corev1.Container
 	for i := range manager.Tpl.Spec.Containers {
@@ -569,7 +569,7 @@ func TestHostProfilerLoggingSeccompAnnotation(t *testing.T) {
 
 			feat := buildHostProfilerFeature(nil).(*hostProfilerFeature)
 			feat.Configure(dda, &dda.Spec, nil)
-			assert.NoError(t, feat.ManageNodeAgent(manager))
+			require.NoError(t, feat.ManageNodeAgent(manager))
 
 			var setup *corev1.Container
 			for i := range manager.PodTemplateSpec().Spec.InitContainers {
@@ -1080,11 +1080,11 @@ func TestHostProfilerMinimumVersion(t *testing.T) {
 			manageErr := hostProfilerFeat.ManageNodeAgent(manager)
 			depsErr := hostProfilerFeat.ManageDependencies(nil)
 			if tt.wantOK {
-				assert.NoError(t, manageErr)
+				require.NoError(t, manageErr)
 				assert.True(t, manager.PodTemplateSpec().Spec.HostPID)
 			} else {
-				assert.ErrorIs(t, manageErr, errIncompatibleImage)
-				assert.ErrorIs(t, depsErr, errIncompatibleImage)
+				require.ErrorIs(t, manageErr, errIncompatibleImage)
+				require.ErrorIs(t, depsErr, errIncompatibleImage)
 				assert.False(t, manager.PodTemplateSpec().Spec.HostPID, "ManageNodeAgent must not mutate the pod when the image is incompatible")
 				assert.Empty(t, manager.PodTemplateSpec().Spec.InitContainers)
 			}

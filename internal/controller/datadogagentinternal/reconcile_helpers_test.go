@@ -300,7 +300,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		// Only NodeAgent ServiceAccount should exist.
 		saList := &corev1.ServiceAccountList{}
 		require.NoError(t, c.List(ctx, saList))
-		var saNames []string
+		saNames := make([]string, 0, len(saList.Items))
 		for _, sa := range saList.Items {
 			saNames = append(saNames, sa.Name)
 		}
@@ -324,7 +324,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		}
 		crList := &rbacv1.ClusterRoleList{}
 		require.NoError(t, c.List(ctx, crList))
-		var actualClusterRoles []string
+		actualClusterRoles := make([]string, 0, len(crList.Items))
 		for _, cr := range crList.Items {
 			actualClusterRoles = append(actualClusterRoles, cr.Name)
 		}
@@ -333,7 +333,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		// No ClusterRoleBinding should reference custom-dca-sa, and auth-delegator CRB should be absent.
 		crbList := &rbacv1.ClusterRoleBindingList{}
 		require.NoError(t, c.List(ctx, crbList))
-		var actualCRBs []string
+		actualCRBs := make([]string, 0, len(crbList.Items))
 		for _, crb := range crbList.Items {
 			actualCRBs = append(actualCRBs, crb.Name)
 			for _, sub := range crb.Subjects {
@@ -376,7 +376,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 
 		// CCR ServiceAccount should be absent.
 		err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "custom-ccr-sa"}, &corev1.ServiceAccount{})
-		assert.Error(t, err)
+		require.Error(t, err)
 
 		// No ClusterRoleBinding should reference custom-ccr-sa.
 		crbList := &rbacv1.ClusterRoleBindingList{}
@@ -395,7 +395,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			fmt.Sprintf("%s-%s-helm-check-ccr", ns, name),
 		} {
 			err := c.Get(ctx, types.NamespacedName{Name: crName}, &rbacv1.ClusterRole{})
-			assert.Error(t, err, "CCR ClusterRole %s should not be created", crName)
+			require.Error(t, err, "CCR ClusterRole %s should not be created", crName)
 		}
 
 		// ClusterAgent RBACs should still be present.
@@ -440,7 +440,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			v2alpha1.NodeAgentComponentName:    {CreateRbac: new(false)},
 		})
 		cAll := runDependencyPipeline(t, ddaiAll)
-		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRole{}))
+		require.Error(t, cAll.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRole{}))
 		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRoleBinding{}))
 	})
 
@@ -487,7 +487,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			v2alpha1.NodeAgentComponentName:    {CreateRbac: new(false)},
 		})
 		cAll := runDependencyPipeline(t, ddaiAll)
-		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.Role{}))
+		require.Error(t, cAll.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.Role{}))
 		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.RoleBinding{}))
 	})
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -252,7 +253,7 @@ func TestAddEnvVarWithMergeFunc(t *testing.T) {
 			}
 			manager.podTmpl.Spec.Containers = tt.containers
 			err := manager.AddEnvVarWithMergeFunc(envvarFoo, DefaultEnvVarMergeFunction)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			for _, cont := range manager.podTmpl.Spec.Containers {
 				if cont.Name == string(common.FIPSProxyContainerName) {

@@ -182,7 +182,7 @@ func TestResolveJSONDisabled(t *testing.T) {
 	r := Disabled("secret references are off")
 	res, err := r.ResolveJSON("ns", `{"v": "ENC[prod/password]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: secret references are off")
+	require.EqualError(t, err, "unable to resolve secret references: secret references are off")
 	assert.Equal(t, Result{}, res, "references must not be sent as literal text")
 
 	in := `{"v": "plain"}`
@@ -195,8 +195,8 @@ func TestResolveJSONInvalidConfig(t *testing.T) {
 	r := Invalid(fmt.Errorf("config contains SENSITIVE"))
 	res, err := r.ResolveJSON("ns", `{"v": "ENC[prod/password]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
-	assert.EqualError(t, Cause(err), "config contains SENSITIVE")
+	require.EqualError(t, err, "unable to resolve secret references: invalid secret configuration")
+	require.EqualError(t, Cause(err), "config contains SENSITIVE")
 	assert.Equal(t, Result{}, res)
 
 	res, err = r.ResolveJSON("ns", `{"v": "plain"}`)
@@ -229,7 +229,7 @@ EOF
 	assert.Contains(t, err.Error(), "ns/bad;x (backend reported an error)")
 	assert.NotContains(t, err.Error(), "DUMMY")
 	// The backend's own message is kept only for operator logs.
-	assert.EqualError(t, Cause(err), "an error occurred while decrypting 'ns/bad;x': DUMMYBACKENDERROR")
+	require.EqualError(t, Cause(err), "an error occurred while decrypting 'ns/bad;x': DUMMYBACKENDERROR")
 	assert.NoError(t, Cause(errors.New("other")))
 }
 
@@ -243,7 +243,7 @@ func TestResolveJSONFailedHandlesWithoutRetries(t *testing.T) {
 
 	r, b = newTestResolver()
 	_, err = r.ResolveJSON("ns", `{"bad": "ENC[ns/bad;x]"}`)
-	assert.EqualError(t, err, "unable to resolve secret references: ns/bad;x")
+	require.EqualError(t, err, "unable to resolve secret references: ns/bad;x")
 	assert.Len(t, b.runs, 1, "a single handle isn't retried")
 }
 
@@ -259,7 +259,7 @@ func TestResolveJSONBackendRunFails(t *testing.T) {
 	b := &brokenBackend{}
 	_, err := New(b, Access{}).ResolveJSON("ns", `{"p": "ENC[prod/password]", "o": "ENC[ns/other;y]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: secret backend failed")
+	require.EqualError(t, err, "unable to resolve secret references: secret backend failed")
 	assert.Len(t, b.runs, 1, "a failed run isn't retried per handle")
 }
 
@@ -278,7 +278,7 @@ func TestResolveJSONUnknownFailureDoesNotRetryHandles(t *testing.T) {
 	b := &retryTimeoutBackend{}
 	res, err := New(b, Access{}).ResolveJSON("ns", `["ENC[first]","ENC[second]"]`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: secret backend failed")
+	require.EqualError(t, err, "unable to resolve secret references: secret backend failed")
 	assert.Empty(t, res)
 	assert.Equal(t, 1, b.calls)
 }
@@ -292,7 +292,7 @@ func (incompleteBackend) Decrypt(_ []string) (map[string]string, error) {
 func TestResolveJSONIncompleteBackendResponse(t *testing.T) {
 	res, err := New(incompleteBackend{}, Access{}).ResolveJSON("ns", `["ENC[ok]","ENC[empty]","ENC[missing]"]`)
 	require.ErrorIs(t, err, ErrUnresolved)
-	assert.EqualError(t, err, "unable to resolve secret references: empty (empty value), missing (not returned)")
+	require.EqualError(t, err, "unable to resolve secret references: empty (empty value), missing (not returned)")
 	assert.Empty(t, res)
 }
 
@@ -312,7 +312,7 @@ func TestResolveJSONSafeBackendDiagnostics(t *testing.T) {
 			t.Cleanup(func() { secrets.SetSecretBackendCommand("") })
 			res, err := New(secrets.NewSecretBackend(), Access{}).ResolveJSON("ns", `["ENC[good]","ENC[bad]","ENC[missing]"]`)
 			require.ErrorIs(t, err, ErrUnresolved)
-			assert.EqualError(t, err, "unable to resolve secret references: "+tc.want)
+			require.EqualError(t, err, "unable to resolve secret references: "+tc.want)
 			assert.Empty(t, res)
 		})
 	}

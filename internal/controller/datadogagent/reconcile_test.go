@@ -249,8 +249,8 @@ func buildClient(t *testing.T, tt testCase, s *runtime.Scheme) client.Client {
 	var builder *fake.ClientBuilder
 	if tt.clientBuilder != nil {
 		// Deep copy primarily to avoid adding CRD twice when running both DDA and full reconciler tests
-		copy := *tt.clientBuilder
-		builder = &copy
+		builderCopy := *tt.clientBuilder
+		builder = &builderCopy
 		builder = builder.WithScheme(s)
 	} else {
 		builder = fake.NewClientBuilder().
@@ -958,8 +958,9 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					// Condition will be set via DDA reconciler.
 					assert.Nil(t, dda.Status.ClusterAgent, "DCA status should be nil when cleaned up")
 					assert.Nil(t, condition.GetCondition(&dda.Status, common.ClusterAgentReconcileConditionType), "DCA status condition should be nil when cleaned up")
-					assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 				}
+				assert.NotNil(t, conflictCondition, "OverrideReconcileConflictCondition should be set")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -986,6 +987,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					err = c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: resourcesName}, ddai)
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					clcStatus = ddai.Status.ClusterChecksRunner
+					assert.NotNil(t, clcStatus, "CLC status should be set")
 					clcCondition = condition.GetDDAICondition(&ddai.Status, common.ClusterChecksRunnerReconcileConditionType)
 					assert.NotNil(t, clcCondition, "CLC status condition should be set")
 					assert.True(t, clcCondition.Status == metav1.ConditionTrue && clcCondition.Reason == "reconcile_succeed", "CLC status condition should be set")
@@ -1138,8 +1140,9 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					// Condition will be set via DDA reconciler.
 					assert.Nil(t, dda.Status.OtelAgentGateway, "OTel Agent Gateway status should be nil when cleaned up")
 					assert.Nil(t, condition.GetCondition(&dda.Status, common.OtelAgentGatewayReconcileConditionType), "OTel Agent Gateway status condition should be nil when cleaned up")
-					assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 				}
+				assert.NotNil(t, conflictCondition, "OverrideReconcileConflictCondition should be set")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1764,17 +1767,13 @@ func Test_AutopilotOverrides(t *testing.T) {
 					common.APMSocketVolumeName:       {},
 				}
 				for _, v := range ds.Spec.Template.Spec.Volumes {
-					if _, found := forbiddenVolumes[v.Name]; found {
-						assert.Fail(t, "forbidden volume %s is not allowed in GKE Autopilot", v.Name)
-					}
+					assert.NotContains(t, forbiddenVolumes, v.Name, "forbidden volume %s is not allowed in GKE Autopilot", v.Name)
 				}
 
 				initVolumePatchFound := false
 				for _, ic := range ds.Spec.Template.Spec.InitContainers {
 					if ic.Name == "init-volume" {
-						if len(ic.Args) != 1 || ic.Args[0] != "cp -r /etc/datadog-agent /opt" {
-							assert.Fail(t, "init-volume args not patched correctly, got: %v", ic.Args)
-						}
+						assert.Equal(t, []string{"cp -r /etc/datadog-agent /opt"}, ic.Args, "init-volume args not patched correctly")
 						initVolumePatchFound = true
 					}
 
@@ -1783,9 +1782,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 						common.CriSocketVolumeName: {},
 					}
 					for _, m := range ic.VolumeMounts {
-						if _, found := forbiddenMounts[m.Name]; found {
-							assert.Fail(t, "forbidden mount %s in init container %s is not allowed in GKE Autopilot", m.Name, ic.Name)
-						}
+						assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s in init container %s is not allowed in GKE Autopilot", m.Name, ic.Name)
 					}
 				}
 				if !initVolumePatchFound {
@@ -1800,9 +1797,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							common.CriSocketVolumeName:       {},
 						}
 						for _, m := range ctn.VolumeMounts {
-							if _, found := forbiddenMounts[m.Name]; found {
-								assert.Fail(t, "forbidden mount %s found in core agent is not allowed in GKE Autopilot", m.Name)
-							}
+							assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s found in core agent is not allowed in GKE Autopilot", m.Name)
 						}
 					}
 				}
@@ -1853,9 +1848,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							"trace-agent",
 							"-config=/etc/datadog-agent/datadog.yaml",
 						}
-						if !reflect.DeepEqual(ctn.Command, expectedCommand) {
-							assert.Fail(t, "trace-agent command incorrect, expected: %v, got: %v", expectedCommand, ctn.Command)
-						}
+						assert.Equal(t, expectedCommand, ctn.Command, "trace-agent command incorrect")
 
 						forbiddenMounts := map[string]struct{}{
 							common.AuthVolumeName:            {},
@@ -1866,9 +1859,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							common.DogstatsdSocketVolumeName: {},
 						}
 						for _, m := range ctn.VolumeMounts {
-							if _, found := forbiddenMounts[m.Name]; found {
-								assert.Fail(t, "forbidden mount %s should be removed from trace-agent", m.Name)
-							}
+							assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s should be removed from trace-agent", m.Name)
 						}
 						traceAgentFound = true
 					}
@@ -2419,7 +2410,7 @@ func verifyDaemonsetContainers(t *testing.T, c client.Client, resourcesNamespace
 	err := c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: dsName}, ds)
 	assert.NoError(t, err, "Failed to get DaemonSet %s/%s", resourcesNamespace, dsName)
 
-	dsContainers := []string{}
+	dsContainers := make([]string, 0, len(ds.Spec.Template.Spec.Containers))
 	for _, container := range ds.Spec.Template.Spec.Containers {
 		dsContainers = append(dsContainers, container.Name)
 	}
@@ -2576,7 +2567,7 @@ func verifyPDB(t *testing.T, c client.Client) {
 	pdbList := policyv1.PodDisruptionBudgetList{}
 	err := c.List(context.TODO(), &pdbList)
 	assert.NoError(t, err, "Failed to list PodDisruptionBudgets")
-	assert.Equal(t, 2, len(pdbList.Items), "Expected 2 PDBs, got %d", len(pdbList.Items))
+	assert.Len(t, pdbList.Items, 2, "Expected 2 PDBs, got %d", len(pdbList.Items))
 
 	dcaPDB := pdbList.Items[0]
 	assert.Equal(t, "foo-cluster-agent-pdb", dcaPDB.Name)

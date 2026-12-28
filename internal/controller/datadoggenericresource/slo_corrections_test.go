@@ -78,7 +78,10 @@ func Test_createSLOCorrection_marshalling(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var err error
 				capturedBody, err = io.ReadAll(r.Body)
-				require.NoError(t, err)
+				if !assert.NoError(t, err) {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(`{"data":{"id":"correction-abc","type":"correction","attributes":{"slo_id":"slo-abc"}}}`))
@@ -170,7 +173,10 @@ func Test_updateSLOCorrection_marshalling(t *testing.T) {
 				var err error
 				capturedPath = r.URL.Path
 				capturedBody, err = io.ReadAll(r.Body)
-				require.NoError(t, err)
+				if !assert.NoError(t, err) {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(`{"data":{"id":"correction-abc","type":"correction","attributes":{"category":"Deployment"}}}`))
@@ -262,7 +268,7 @@ func Test_updateSLOCorrection_sloIdChange(t *testing.T) {
 
 			_, err := updateSLOCorrection(auth, client, instance)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), "slo_id cannot be changed")
 			} else {
 				require.NoError(t, err)

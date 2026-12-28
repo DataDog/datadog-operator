@@ -10,7 +10,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -28,7 +27,7 @@ func Test_secretManagerImpl_AddSecret(t *testing.T) {
 		"checksum/default-custom-config": "0fe60b5fsweqe3224werwer",
 	}
 	owner := &v2alpha1.DatadogAgent{
-		ObjectMeta: v1.ObjectMeta{
+		ObjectMeta: metav1.ObjectMeta{
 			Namespace: secretNs,
 			Name:      secretName,
 		},

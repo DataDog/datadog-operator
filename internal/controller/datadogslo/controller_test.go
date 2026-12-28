@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -72,7 +72,9 @@ func TestReconciler_Reconcile(t *testing.T) {
 			},
 			datadogClientHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(defaultDatadogSLOResponse())
+				if err := json.NewEncoder(w).Encode(defaultDatadogSLOResponse()); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+				}
 			}),
 			expectedResult: ctrl.Result{RequeueAfter: defaultRequeuePeriod},
 		},
@@ -140,7 +142,9 @@ func TestReconciler_Reconcile(t *testing.T) {
 			},
 			datadogClientHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(defaultDatadogSLOResponse())
+				if err := json.NewEncoder(w).Encode(defaultDatadogSLOResponse()); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+				}
 			}),
 			expectedResult: ctrl.Result{RequeueAfter: defaultRequeuePeriod},
 		},
@@ -158,12 +162,9 @@ func TestReconciler_Reconcile(t *testing.T) {
 			client := datadogV1.NewServiceLevelObjectivesApi(apiClient)
 			_ = setupTestAuth(httpServer.URL)
 
-			os.Setenv("DD_URL", httpServer.URL)
-			os.Setenv("DD_API_KEY", "DUMMY_API_KEY")
-			os.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
-			defer os.Unsetenv("DD_URL")
-			defer os.Unsetenv("DD_API_KEY")
-			defer os.Unsetenv("DD_APP_KEY")
+			t.Setenv("DD_URL", httpServer.URL)
+			t.Setenv("DD_API_KEY", "DUMMY_API_KEY")
+			t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
 			testCredsManager := config.NewCredentialManager(fake.NewClientBuilder().Build())
 
 			m := mockedFields{
@@ -208,7 +209,9 @@ func TestReconciler_SpecFixAfterPermanentErrorRetriesImmediately(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(defaultDatadogSLOResponse())
+		if err := json.NewEncoder(w).Encode(defaultDatadogSLOResponse()); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 	}))
 	defer httpServer.Close()
 
@@ -221,7 +224,7 @@ func TestReconciler_SpecFixAfterPermanentErrorRetriesImmediately(t *testing.T) {
 	t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
 
 	kubeClient := fake.NewClientBuilder().WithStatusSubresource(&v1alpha1.DatadogSLO{}).Build()
-	assert.NoError(t, kubeClient.Create(context.TODO(), defaultSLO()))
+	require.NoError(t, kubeClient.Create(context.TODO(), defaultSLO()))
 
 	r := &Reconciler{
 		client:        kubeClient,
@@ -235,18 +238,18 @@ func TestReconciler_SpecFixAfterPermanentErrorRetriesImmediately(t *testing.T) {
 
 	// First reconcile only adds the finalizer; second attempts the create.
 	_, err := r.Reconcile(context.Background(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	result, err := r.Reconcile(context.Background(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultForceSyncPeriod}, result)
 
 	got := &v1alpha1.DatadogSLO{}
-	assert.NoError(t, kubeClient.Get(context.TODO(), req.NamespacedName, got))
+	require.NoError(t, kubeClient.Get(context.TODO(), req.NamespacedName, got))
 	assert.Empty(t, got.Status.ID, "the SLO must not be considered created")
 
 	// Simulate the spec fix + watch-triggered reconcile.
 	got.Spec.Query.Numerator = "sum:my.custom.count.metric{type:good_events,fixed:true}.as_count()"
-	assert.NoError(t, kubeClient.Update(context.TODO(), got))
+	require.NoError(t, kubeClient.Update(context.TODO(), got))
 	succeed.Store(true)
 
 	result, err = r.Reconcile(context.Background(), req)
@@ -314,11 +317,6 @@ func defaultDatadogSLOResponse() datadogV1.SLOListResponse {
 		Errors:   []string{},
 		Metadata: &datadogV1.SLOListResponseMetadata{},
 	}
-}
-
-//go:fix inline
-func ptrString(s string) *string {
-	return new(s)
 }
 
 func setupTestAuth(apiURL string) context.Context {

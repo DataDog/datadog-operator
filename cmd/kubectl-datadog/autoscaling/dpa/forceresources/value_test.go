@@ -31,7 +31,7 @@ func TestParseValueMatchesTheAgent(t *testing.T) {
 	assert.NotContains(t, f[1].Requests, corev1.ResourceMemory)
 
 	f, err = parseValue("")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Empty(t, f)
 
 	for name, value := range map[string]string{
@@ -84,7 +84,7 @@ func TestParseResourceList(t *testing.T) {
 	assert.Equal(t, corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("512Mi")}, list)
 
 	list, err = parseResourceList("")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Nil(t, list)
 
 	for name, spec := range map[string]string{

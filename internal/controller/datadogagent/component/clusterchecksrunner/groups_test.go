@@ -52,7 +52,10 @@ func images786() map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverr
 }
 
 func groupNames(groups []Group) []string {
-	var names []string
+	if len(groups) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(groups))
 	for _, g := range groups {
 		names = append(names, g.Name)
 	}

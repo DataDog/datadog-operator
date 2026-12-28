@@ -18,11 +18,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
-
-const defaultProvider = kubernetes.DefaultProvider
-const gkeCosProvider = kubernetes.GKECloudProvider + "-" + kubernetes.GKECosType
 
 func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 	testCases := []struct {

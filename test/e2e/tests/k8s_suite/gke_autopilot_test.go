@@ -353,7 +353,7 @@ func (s *gkeAutopilotSuite) setDDAField(ddaName string, value any, fields ...str
 	if err != nil {
 		return err
 	}
-	if err := unstructured.SetNestedField(dda.Object, value, fields...); err != nil {
+	if err = unstructured.SetNestedField(dda.Object, value, fields...); err != nil {
 		return err
 	}
 	_, err = resource.Update(context.TODO(), dda, metav1.UpdateOptions{})
@@ -379,7 +379,7 @@ func (s *gkeAutopilotSuite) setDDANodeAgentLabel(ddaName, key, value string) err
 		labels = map[string]string{}
 	}
 	labels[key] = value
-	if err := unstructured.SetNestedStringMap(dda.Object, labels, "spec", "override", "nodeAgent", "labels"); err != nil {
+	if err = unstructured.SetNestedStringMap(dda.Object, labels, "spec", "override", "nodeAgent", "labels"); err != nil {
 		return err
 	}
 	_, err = resource.Update(context.TODO(), dda, metav1.UpdateOptions{})
@@ -436,7 +436,7 @@ func (s *gkeAutopilotSuite) logAutopilotWorkloadDiagnostics(ddaName, agentSelect
 
 func (s *gkeAutopilotSuite) verifyAPIMetrics(c *assert.CollectT) {
 	metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-	assert.NoError(c, err)
+	require.NoError(c, err)
 	for _, metricName := range []string{
 		"kubernetes.cpu.usage.total",
 		"nginx.net.request_per_s",            // Autodiscovery from the annotated Nginx workload.
@@ -444,26 +444,26 @@ func (s *gkeAutopilotSuite) verifyAPIMetrics(c *assert.CollectT) {
 	} {
 		assert.Contains(c, metricNames, metricName)
 		metrics, err := s.Env().FakeIntake.Client().FilterMetrics(metricName)
-		assert.NoError(c, err)
+		require.NoError(c, err)
 		assert.NotEmptyf(c, metrics, "expected fake intake-ingested %s metrics to not be empty", metricName)
 	}
 }
 
-func (s *gkeAutopilotSuite) verifyAPILogs(t assert.TestingT) {
+func (s *gkeAutopilotSuite) verifyAPILogs(c *assert.CollectT) {
 	logs, err := s.Env().FakeIntake.Client().FilterLogs("agent")
-	assert.NoError(t, err)
-	assert.NotEmptyf(t, logs, "expected fake intake-ingested logs to not be empty")
+	require.NoError(c, err)
+	assert.NotEmptyf(c, logs, "expected fake intake-ingested logs to not be empty")
 }
 
 func (s *gkeAutopilotSuite) verifyAPIConnections(c *assert.CollectT) {
 	names, err := s.Env().FakeIntake.Client().GetConnectionsNames()
-	assert.NoError(c, err, "GetConnectionsNames() errors")
+	require.NoError(c, err, "GetConnectionsNames() errors")
 	if !assert.NotEmpty(c, names, "expected fake intake-ingested NPM connection payload names to not be empty") {
 		return
 	}
 
 	connections, err := s.Env().FakeIntake.Client().GetConnections()
-	assert.NoError(c, err, "GetConnections() errors")
+	require.NoError(c, err, "GetConnections() errors")
 	if !assert.NotNil(c, connections, "GetConnections() returned nil ConnectionsAggregator") {
 		return
 	}

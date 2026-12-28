@@ -329,81 +329,6 @@ func assertSidecarSecretRBAC(t testing.TB, sc store.StoreClient, expected bool) 
 	}
 }
 
-func testDCAResources(acm string, registry string, cwsInstrumentationEnabled bool) *test.ComponentTest {
-	return test.NewDefaultComponentTest().WithWantFunc(
-		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
-			mgr := mgrInterface.(*fake.PodTemplateManagers)
-
-			agentEnvs := mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName]
-			expectedAgentEnvs := []*corev1.EnvVar{
-				{
-					Name:  DDAdmissionControllerEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerValidationEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerMutationEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerMutateUnlabelled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerServiceName,
-					Value: "testServiceName",
-				},
-				{
-					Name:  DDAdmissionControllerLocalServiceName,
-					Value: "-agent",
-				},
-				{
-					Name:  DDAdmissionControllerWebhookName,
-					Value: "datadog-webhook",
-				},
-			}
-			if cwsInstrumentationEnabled {
-				expectedAgentEnvs = append(expectedAgentEnvs, []*corev1.EnvVar{
-					{
-						Name:  DDAdmissionControllerCWSInstrumentationEnabled,
-						Value: apiutils.BoolToString(&cwsInstrumentationEnabled),
-					},
-					{
-						Name:  DDAdmissionControllerCWSInstrumentationMode,
-						Value: "test-mode",
-					},
-				}...)
-			}
-			if acm != "" {
-				acmEnv := corev1.EnvVar{
-					Name:  DDAdmissionControllerInjectConfigMode,
-					Value: acm,
-				}
-				expectedAgentEnvs = append(expectedAgentEnvs, &acmEnv)
-			}
-			if registry != "" {
-				registryEnv := corev1.EnvVar{
-					Name:  DDAdmissionControllerRegistryName,
-					Value: registry,
-				}
-				expectedAgentEnvs = append(expectedAgentEnvs, &registryEnv)
-			}
-
-			expectedAgentEnvs = append(expectedAgentEnvs, getProbeEnvVars()...)
-
-			assert.ElementsMatch(t,
-				agentEnvs,
-				expectedAgentEnvs,
-				"Cluster Agent ENVs (-want +got):\n%s",
-				cmp.Diff(agentEnvs, expectedAgentEnvs),
-			)
-		},
-	)
-}
-
 func getACEnvVars(validation, mutation bool, acm, registry string, cws bool) []*corev1.EnvVar {
 	envVars := []*corev1.EnvVar{
 		{
@@ -510,7 +435,7 @@ func admissionControllerWantFunc(validation, mutation bool, acm, registry string
 }
 
 func sidecarHelperFunc(admissionControllerConfig, sidecarConfig []*corev1.EnvVar) []*corev1.EnvVar {
-	envVars := []*corev1.EnvVar{}
+	envVars := make([]*corev1.EnvVar, 0, len(admissionControllerConfig)+len(sidecarConfig))
 
 	// Append elements of admissionControllerConfig to envVars
 	envVars = append(envVars, admissionControllerConfig...)

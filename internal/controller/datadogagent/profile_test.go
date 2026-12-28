@@ -420,13 +420,13 @@ func Test_computeProfileMerge(t *testing.T) {
 	for _, tt := range testCases {
 		// Load CRD from config folder
 		crd, err := getDDAICRDFromConfig(sch)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(&tt.ddai, crd).Build()
 		eventBroadcaster := record.NewBroadcaster()
 		recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_computeProfileMerge"})
 		fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		t.Run(tt.name, func(t *testing.T) {
 			r := &Reconciler{
@@ -442,10 +442,10 @@ func Test_computeProfileMerge(t *testing.T) {
 					Name: "datadogagentinternals.datadoghq.com",
 				},
 				crd)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			ddai, err := r.computeProfileMerge(context.Background(), &tt.ddai, &tt.profile)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want.Name, ddai.Name)
 			assert.Equal(t, tt.want.Annotations[constants.MD5DDAIDeploymentAnnotationKey], ddai.Annotations[constants.MD5DDAIDeploymentAnnotationKey])
 			assert.Equal(t, tt.want.Spec, ddai.Spec)
@@ -1429,7 +1429,7 @@ func Test_reconcileProfiles(t *testing.T) {
 					found := false
 					for _, cond := range got.Status.Conditions {
 						if cond.Type == condType {
-							assert.Equal(t, wantStatus, metav1.ConditionStatus(cond.Status),
+							assert.Equal(t, wantStatus, cond.Status,
 								"profile %s condition %s", profileName, condType)
 							found = true
 							break

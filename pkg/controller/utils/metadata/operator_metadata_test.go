@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -27,36 +28,36 @@ import (
 func Test_getURL(t *testing.T) {
 	tests := []struct {
 		name     string
-		loadFunc func()
+		loadFunc func(t *testing.T)
 		wantURL  string
 	}{
 		{
 			name: "default case",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_CLUSTER_NAME", "cluster")
-				os.Setenv("DD_API_KEY", "api-key")
-				os.Setenv("DD_APP_KEY", "app-key")
+				t.Setenv("DD_CLUSTER_NAME", "cluster")
+				t.Setenv("DD_API_KEY", "api-key")
+				t.Setenv("DD_APP_KEY", "app-key")
 			},
 			wantURL: "https://app.datadoghq.com/api/v1/metadata",
 		},
 		{
 			name: "set DD_SITE",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_SITE", "datad0g.com")
-				os.Setenv("DD_API_KEY", "api-key")
-				os.Setenv("DD_APP_KEY", "app-key")
+				t.Setenv("DD_SITE", "datad0g.com")
+				t.Setenv("DD_API_KEY", "api-key")
+				t.Setenv("DD_APP_KEY", "app-key")
 			},
 			wantURL: "https://app.datad0g.com/api/v1/metadata",
 		},
 		{
 			name: "set DD_URL",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_URL", "https://app.datad0g.com")
-				os.Setenv("DD_API_KEY", "api-key")
-				os.Setenv("DD_APP_KEY", "app-key")
+				t.Setenv("DD_URL", "https://app.datad0g.com")
+				t.Setenv("DD_API_KEY", "api-key")
+				t.Setenv("DD_APP_KEY", "app-key")
 			},
 			wantURL: "https://app.datad0g.com/api/v1/metadata",
 		},
@@ -64,23 +65,22 @@ func Test_getURL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.loadFunc()
+			tt.loadFunc(t)
 			s := testutils_test.TestScheme()
 
-			clientObjects := []client.Object{}
 			kubeSystem := &corev1.Namespace{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "kube-system",
 					UID:  "test-cluster-uid",
 				},
 			}
-			clientObjects = append(clientObjects, kubeSystem)
+			clientObjects := []client.Object{kubeSystem}
 
 			client := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&v2alpha1.DatadogAgent{}).WithObjects(clientObjects...).Build()
 			// Create SharedMetadata to test URL generation
 			sm := NewSharedMetadata(zap.New(zap.UseDevMode(true)), client, "v1.28.0", "v1.19.0", config.NewCredentialManager(client))
 			request, err := sm.createRequest([]byte("test"))
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			if request.URL.String() != tt.wantURL {
 				t.Errorf("getURL() url = %v, want %v", request.URL, tt.wantURL)
@@ -101,7 +101,7 @@ func Test_setup(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		loadFunc        func()
+		loadFunc        func(t *testing.T)
 		dda             *v2alpha1.DatadogAgent
 		wantClusterName string
 		wantAPIKey      string
@@ -109,11 +109,11 @@ func Test_setup(t *testing.T) {
 	}{
 		{
 			name: "default case, credentials set in Operator, empty DDA",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_API_KEY", fakeAPIKeyOperator)
-				os.Setenv("DD_APP_KEY", fakeAPPKeyDDA)
-				os.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
+				t.Setenv("DD_API_KEY", fakeAPIKeyOperator)
+				t.Setenv("DD_APP_KEY", fakeAPPKeyDDA)
+				t.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
 			},
 			dda:             &v2alpha1.DatadogAgent{},
 			wantClusterName: "fake_cluster_name_operator",
@@ -122,10 +122,9 @@ func Test_setup(t *testing.T) {
 		},
 		{
 			name: "cluster name set in Operator, API key set in DDA",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
-
+				t.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
 			},
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
@@ -143,7 +142,7 @@ func Test_setup(t *testing.T) {
 		},
 		{
 			name: "credentials and site set in DDA",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
 			},
 			dda: &v2alpha1.DatadogAgent{
@@ -166,7 +165,7 @@ func Test_setup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			os.Clearenv()
-			tt.loadFunc()
+			tt.loadFunc(t)
 
 			s := testutils_test.TestScheme()
 			kubeSystem := &corev1.Namespace{
@@ -189,10 +188,10 @@ func Test_setup(t *testing.T) {
 			}
 
 			_, err := omf.createRequest([]byte("test"))
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			apiKey, requestURL, err := omf.getAPIKeyAndURL()
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantAPIKey, *apiKey)
 			assert.Equal(t, tt.wantURL, *requestURL)
 		})

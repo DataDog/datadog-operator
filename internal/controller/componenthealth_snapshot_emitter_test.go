@@ -182,9 +182,6 @@ func TestBuildHealthReports_EmptyStillSendsClusterReport(t *testing.T) {
 	assert.Empty(t, reports[0].GetIssues())
 }
 
-//go:fix inline
-func int32Ptr(v int32) *int32 { return new(v) }
-
 func TestIssueExtra_PerIssueType(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -379,7 +376,7 @@ func TestSnapshotEmitter_PostsJSON(t *testing.T) {
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Equal(t, "/"+agenthealthPath, gotPath)
 	assert.Equal(t, "test-api-key", gotAPIKey)
-	assert.JSONEq(t, jsonContentType, gotContentType)
+	assert.Equal(t, jsonContentType, gotContentType) //nolint:testifylint // jsonContentType is an HTTP Content-Type header value, not JSON.
 
 	require.Len(t, gotBodies, 2, "one POST per resource kind")
 	var report, ccrReport healthplatform.HealthReport
@@ -426,7 +423,7 @@ func TestSnapshotEmitter_SkipsWithoutCredentials(t *testing.T) {
 	emitter.httpClient = srv.Client()
 
 	err := emitter.Snapshot(context.Background(), nil, nil)
-	assert.Error(t, err, "must return an error when credentials are missing")
+	require.Error(t, err, "must return an error when credentials are missing")
 	assert.False(t, posted, "must not POST when credentials are missing")
 }
 
@@ -451,7 +448,7 @@ func TestSnapshotEmitter_DeliveryObservability(t *testing.T) {
 
 	sentBefore := testutil.ToFloat64(metrics.ComponentHealthSnapshotsSent)
 	require.NoError(t, emitter.Snapshot(context.Background(), nil, nil))
-	assert.Equal(t, sentBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotsSent),
+	assert.InDelta(t, sentBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotsSent), 1e-9,
 		"a 2xx send increments snapshots_sent_total")
 	assert.Positive(t, testutil.ToFloat64(metrics.ComponentHealthLastSuccessfulSendTimestamp),
 		"a 2xx send stamps last_successful_send_timestamp")
@@ -468,7 +465,7 @@ func TestSnapshotEmitter_DeliveryObservability(t *testing.T) {
 
 	errBefore := testutil.ToFloat64(metrics.ComponentHealthSnapshotSendErrors.WithLabelValues("http_status"))
 	require.Error(t, emitter.Snapshot(context.Background(), nil, nil))
-	assert.Equal(t, errBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotSendErrors.WithLabelValues("http_status")),
+	assert.InDelta(t, errBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotSendErrors.WithLabelValues("http_status")), 1e-9,
 		"a non-2xx send increments snapshot_send_errors_total{reason=http_status}")
 	require.NotNil(t, emitter.lastSendOK)
 	assert.False(t, *emitter.lastSendOK, "delivery state is failing after a non-2xx send")

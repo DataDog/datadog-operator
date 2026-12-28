@@ -278,7 +278,7 @@ func TestRefreshUpdaterTagsSerializesConcurrentPackageUpdates(t *testing.T) {
 			dynamicTagMu.Lock()
 			dynamicTag = fmt.Sprintf("operator_config_updates:%d", i)
 			dynamicTagMu.Unlock()
-			require.NoError(t, updater.RefreshUpdaterTags(context.Background()))
+			assert.NoError(t, updater.RefreshUpdaterTags(context.Background()))
 		}
 	}()
 	go func() {
@@ -510,7 +510,7 @@ func newFakeClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	assert.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
 
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
 }

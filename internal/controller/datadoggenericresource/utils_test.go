@@ -9,6 +9,7 @@ import (
 
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
@@ -87,15 +88,15 @@ func Test_translateClientError(t *testing.T) {
 			result := translateClientError(test.error, test.httpResp, test.message)
 
 			if test.expectedErrorType != nil {
-				assert.ErrorIs(t, result, test.expectedErrorType)
+				require.ErrorIs(t, result, test.expectedErrorType)
 			}
 
 			if test.expectedErrorInterface != nil {
-				assert.ErrorAs(t, result, test.expectedErrorInterface)
+				require.ErrorAs(t, result, test.expectedErrorInterface)
 			}
 
 			if test.expectedErrorString != "" {
-				assert.EqualError(t, result, test.expectedErrorString)
+				require.EqualError(t, result, test.expectedErrorString)
 			}
 
 			assert.Equal(t, test.wantPermanent, ctrutils.IsPermanentAPIError(result))
@@ -105,7 +106,7 @@ func Test_translateClientError(t *testing.T) {
 
 func Test_translateUnmarshalError(t *testing.T) {
 	err := translateUnmarshalError(errors.New("unexpected end of JSON input"), "error unmarshalling monitor spec")
-	assert.EqualError(t, err, "error unmarshalling monitor spec: unexpected end of JSON input")
+	require.EqualError(t, err, "error unmarshalling monitor spec: unexpected end of JSON input")
 	// A spec that never parses will never succeed on retry, no HTTP request was
 	// made, so this must be classified as permanent rather than defaulting to
 	// transient the way a genuine network failure (nil response) would.
@@ -116,12 +117,12 @@ func Test_resourceStringToInt64ID(t *testing.T) {
 	originalResourceID := "123"
 	expectedResourceID := int64(123)
 	convertedResourceID, err := resourceStringToInt64ID(originalResourceID)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, expectedResourceID, convertedResourceID)
 
 	// Invalid resource ID - cannot be converted to int64
 	originalResourceID = "invalid"
-	convertedResourceID, err = resourceStringToInt64ID(originalResourceID)
+	_, err = resourceStringToInt64ID(originalResourceID)
 	assert.EqualError(t, err, "error parsing resource ID: strconv.ParseInt: parsing \"invalid\": invalid syntax")
 }
 

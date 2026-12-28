@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -52,7 +53,7 @@ func Test_getInstallInfoValue(t *testing.T) {
 			test := getInstallInfoValue()
 
 			err := yaml.Unmarshal([]byte(test), &installInfo)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			assert.Equal(t, "datadog-operator", installInfo.InstallMethod.Tool)
 			assert.Equal(t, tt.expectedToolVersion, installInfo.InstallMethod.ToolVersion)

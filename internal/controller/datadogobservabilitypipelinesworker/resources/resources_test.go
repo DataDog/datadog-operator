@@ -67,8 +67,9 @@ func TestResources_Objects(t *testing.T) {
 				t.Fatalf("BuildResources() unexpected error: %v", err)
 			}
 
-			var got []string
-			for _, object := range resources.Objects() {
+			objects := resources.Objects()
+			got := make([]string, 0, len(objects))
+			for _, object := range objects {
 				got = append(got, fmt.Sprintf("%T/%s", object, object.GetName()))
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {

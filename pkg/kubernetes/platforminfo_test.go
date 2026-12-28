@@ -37,7 +37,7 @@ func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
 					},
 				),
 			},
-			apiResourceList:     createDefaultApiResourceList(),
+			apiResourceList:     createDefaultAPIResourceList(),
 			useV1Beta1PDB:       false,
 			pdbPreferredVersion: "policy/v1",
 			pdbOtherVersion:     "policy/v1beta1",
@@ -63,7 +63,7 @@ func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
 					},
 				),
 			},
-			apiResourceList:     createDefaultApiResourceList(),
+			apiResourceList:     createDefaultAPIResourceList(),
 			useV1Beta1PDB:       true,
 			pdbPreferredVersion: "policy/v1beta1",
 			pdbOtherVersion:     "policy/v1",
@@ -210,7 +210,7 @@ func Test_getDatadogAgentVersions(t *testing.T) {
 	}
 }
 
-func createDefaultApiResourceList() []*v1.APIResourceList {
+func createDefaultAPIResourceList() []*v1.APIResourceList {
 	return []*v1.APIResourceList{
 		new(
 			v1.APIResourceList{
@@ -268,14 +268,4 @@ func createDatadogAgentResourceList() []*v1.APIResourceList {
 			},
 		),
 	}
-}
-
-//go:fix inline
-func newApiGroupPointer(apiGroup v1.APIGroup) *v1.APIGroup {
-	return new(apiGroup)
-}
-
-//go:fix inline
-func newApiResourceListPointer(apiResourceList v1.APIResourceList) *v1.APIResourceList {
-	return new(apiResourceList)
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
@@ -106,7 +107,7 @@ func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
 			}
 			err := ValidateDatadogAgent(dda)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				if tt.errMsgContains != "" {
 					assert.Contains(t, err.Error(), tt.errMsgContains)
 				}

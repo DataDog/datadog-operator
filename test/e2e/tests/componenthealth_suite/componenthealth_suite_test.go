@@ -175,10 +175,11 @@ func (s *componentHealthSuite) pointIntakeAtFakeintake() {
 	// Helm values. Strategic-merge patch so only these env vars change, leaving the
 	// rest of the Deployment untouched.
 	s.Require().True(hasContainer(dep, operatorContainerName), "operator container %q not found in %s", operatorContainerName, dep.Name)
-	patch := envMergePatch(operatorContainerName, []corev1.EnvVar{
+	patch, err := envMergePatch(operatorContainerName, []corev1.EnvVar{
 		{Name: envIntakeEnabled, Value: "true"},
 		{Name: envIntakeURL, Value: url},
 	})
+	s.Require().NoError(err, "marshal operator deployment env patch")
 	_, err = deps.Patch(s.T().Context(), dep.Name, k8stypes.StrategicMergePatchType, patch, metav1.PatchOptions{})
 	s.Require().NoError(err, "patch operator deployment with intake env")
 
@@ -222,8 +223,8 @@ func hasContainer(dep *appsv1.Deployment, name string) bool {
 
 // envMergePatch builds a strategic-merge patch that sets the given env vars on the
 // named container, leaving unrelated containers and env vars intact.
-func envMergePatch(container string, env []corev1.EnvVar) []byte {
-	patch, _ := json.Marshal(map[string]any{
+func envMergePatch(container string, env []corev1.EnvVar) ([]byte, error) {
+	return json.Marshal(map[string]any{
 		"spec": map[string]any{
 			"template": map[string]any{
 				"spec": map[string]any{
@@ -234,7 +235,6 @@ func envMergePatch(container string, env []corev1.EnvVar) []byte {
 			},
 		},
 	})
-	return patch
 }
 
 // waitForLeader waits until the given pod holds the operator's leader-election

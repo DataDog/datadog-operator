@@ -1128,16 +1128,17 @@ func assertAllAgentSingleContainer(t testing.TB, mgrInterface feature.PodTemplat
 }
 
 func getExpectedEnvVars(addedEnvVars ...*corev1.EnvVar) []*corev1.EnvVar {
-	defaultEnvVars := []*corev1.EnvVar{
-		{
+	defaultEnvVars := make([]*corev1.EnvVar, 0, 2+len(addedEnvVars))
+	defaultEnvVars = append(defaultEnvVars,
+		&corev1.EnvVar{
 			Name:  constants.DDSite,
 			Value: "datadoghq.com",
 		},
-		{
+		&corev1.EnvVar{
 			Name:  constants.DDLogLevel,
 			Value: "info",
 		},
-	}
+	)
 
 	return append(defaultEnvVars, addedEnvVars...)
 }

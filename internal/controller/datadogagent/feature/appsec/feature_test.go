@@ -793,7 +793,7 @@ func TestAppsecFeatureManageClusterAgentDisabled(t *testing.T) {
 	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 	err := f.ManageClusterAgent(mgr)
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	envVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName]
 	assert.Empty(t, envVars)
 }
@@ -815,7 +815,7 @@ func TestAppsecFeatureManageClusterAgentEnabled(t *testing.T) {
 	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 	err := f.ManageClusterAgent(mgr)
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	envVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName]
 	assert.NotEmpty(t, envVars)
 
@@ -1547,7 +1547,7 @@ func TestConfigureGKEVersionGate(t *testing.T) {
 
 			// Non-vacuity controls: the rejected config passed every earlier gate.
 			assert.True(t, f.config.isEnabled(), "fixture must reach the version gate: isEnabled() returned first")
-			assert.NoError(t, f.config.Validate(), "fixture must reach the version gate: Validate() returned first")
+			require.NoError(t, f.config.Validate(), "fixture must reach the version gate: Validate() returned first")
 			assert.True(t, f.config.requiresGKESupport(), "fixture must actually require GKE support")
 		})
 	}
@@ -1569,7 +1569,7 @@ func TestConfigureGKEGateUsesDefaultClusterAgentVersion(t *testing.T) {
 	assert.True(t, *got.ClusterAgent.IsRequired)
 	assert.Contains(t, got.ClusterAgent.Containers, apicommon.ClusterAgentContainerName)
 	assert.True(t, f.config.isEnabled())
-	assert.NoError(t, f.config.Validate())
+	require.NoError(t, f.config.Validate())
 	assert.True(t, f.config.requiresGKESupport())
 }
 
@@ -1599,7 +1599,7 @@ func TestAppsecGKEGatewayMatchedPair(t *testing.T) {
 				// Non-vacuity controls: the rejected config was enabled, valid, and really
 				// GKE-requiring, so only the version gate can have returned.
 				assert.True(t, f.config.isEnabled(), "fixture must reach the version gate: isEnabled() returned first")
-				assert.NoError(t, f.config.Validate(), "fixture must reach the version gate: Validate() returned first")
+				require.NoError(t, f.config.Validate(), "fixture must reach the version gate: Validate() returned first")
 				assert.True(t, f.config.requiresGKESupport(), "fixture must actually require GKE support")
 				return
 			}
@@ -1896,7 +1896,7 @@ func TestFromAnnotations(t *testing.T) {
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tt.wantConfig.Enabled, config.Enabled)
 				assert.Equal(t, tt.wantConfig.AutoDetect, config.AutoDetect)
 				assert.Equal(t, tt.wantConfig.Proxies, config.Proxies)

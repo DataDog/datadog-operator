@@ -343,9 +343,6 @@ func podScheduledMessage(pod *corev1.Pod) string {
 	return "no PodScheduled condition"
 }
 
-//go:fix inline
-func ptrInt32(i int32) *int32 { return new(i) }
-
 // workloadRunning reports whether at least one workload pod is Running.
 func (s *untaintSuite) workloadRunning(ctx context.Context) bool {
 	pods, err := s.kubeClient.CoreV1().Pods(workloadNamespace).List(ctx, metav1.ListOptions{

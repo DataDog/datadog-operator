@@ -12,6 +12,7 @@ import (
 	"github.com/go-logr/logr/funcr"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -212,7 +213,7 @@ func TestKubernetesActionsAutoEnabledForRemediation(t *testing.T) {
 			assert.Equal(t, before, dda)
 			if tt.wantEnabled {
 				managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
-				assert.NoError(t, f.ManageClusterAgent(managers))
+				require.NoError(t, f.ManageClusterAgent(managers))
 				if tt.wantRCDisabled {
 					kubernetesActionsPAROnlyClusterAgentWantFunc(t, managers)
 				} else {

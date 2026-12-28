@@ -91,7 +91,7 @@ func TestReconcileDatadogCSIDriver_Disabled(t *testing.T) {
 	dda := newDDAForDDCSI("test-dda", "default", false)
 
 	err := r.reconcileDatadogCSIDriver(context.Background(), dda)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// No DatadogCSIDriver should exist
 	ddcsi := &v1alpha1.DatadogCSIDriver{}
@@ -381,7 +381,7 @@ func TestReconcileDatadogCSIDriver_AutoManageDisabledCleansUpAndDoesNotRecreate(
 
 	// DDA-owned CR is gone.
 	err := r.client.Get(context.Background(), types.NamespacedName{Name: "test-dda", Namespace: "default"}, ddcsi)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// Subsequent reconciles with autoManage=false must not recreate it.
 	require.NoError(t, r.reconcileDatadogCSIDriver(context.Background(), dda))

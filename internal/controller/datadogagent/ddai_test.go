@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -431,11 +432,11 @@ func Test_addRemoteConfigStatusToDDAIStatus(t *testing.T) {
 				client: fakeClient,
 			}
 			_, err := r.addRemoteConfigStatusToDDAIStatus(context.TODO(), &tt.ddaStatus, tt.ddai.ObjectMeta)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			updatedDDAI := &v1alpha1.DatadogAgentInternal{}
 			err = r.client.Get(context.TODO(), types.NamespacedName{Name: tt.ddai.Name, Namespace: tt.ddai.Namespace}, updatedDDAI)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want.Status, updatedDDAI.Status)
 		})
 	}

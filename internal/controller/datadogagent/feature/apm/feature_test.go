@@ -614,50 +614,6 @@ func testTraceAgentEnabled(containerName apicommon.AgentContainerName) *test.Com
 	)
 }
 
-func testAgentHostPortOnly() *test.ComponentTest {
-	return test.NewDefaultComponentTest().WithWantFunc(
-		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
-			mgr := mgrInterface.(*fake.PodTemplateManagers)
-
-			agentEnvs := mgr.EnvVarMgr.EnvVarsByC[apicommon.TraceAgentContainerName]
-			expectedAgentEnvs := []*corev1.EnvVar{
-				{
-					Name:  constants.DDAPMEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAPMNonLocalTraffic,
-					Value: "true",
-				},
-				{
-					Name:  DDAPMReceiverPort,
-					Value: "8126",
-				},
-			}
-			assert.True(
-				t,
-				apiutils.IsEqualStruct(agentEnvs, expectedAgentEnvs),
-				"Trace Agent ENVs \ndiff = %s", cmp.Diff(agentEnvs, expectedAgentEnvs),
-			)
-
-			agentPorts := mgr.PortMgr.PortsByC[apicommon.TraceAgentContainerName]
-			expectedPorts := []*corev1.ContainerPort{
-				{
-					Name:          "traceport",
-					ContainerPort: 8126,
-					HostPort:      8126,
-					Protocol:      corev1.ProtocolTCP,
-				},
-			}
-			assert.True(
-				t,
-				apiutils.IsEqualStruct(agentPorts, expectedPorts),
-				"Trace Agent Ports \ndiff = %s", cmp.Diff(agentPorts, expectedPorts),
-			)
-		},
-	)
-}
-
 func testAgentErrorTrackingStandalone() *test.ComponentTest {
 	return test.NewDefaultComponentTest().WithWantFunc(
 		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {

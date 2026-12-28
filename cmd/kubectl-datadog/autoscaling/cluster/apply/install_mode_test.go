@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestInstallMode_String(t *testing.T) {
@@ -64,10 +65,10 @@ func TestInstallMode_Set(t *testing.T) {
 			err := mode.Set(tc.input)
 
 			if tc.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), "install-mode must be one of fargate or existing-nodes")
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tc.expected, mode)
 			}
 		})

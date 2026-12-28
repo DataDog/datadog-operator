@@ -427,7 +427,7 @@ func TestReconcile_Deletion(t *testing.T) {
 
 	// Verify CSIDriver was deleted
 	err = c.Get(ctx, types.NamespacedName{Name: csiDriverName}, csiDriver)
-	assert.Error(t, err, "CSIDriver should be deleted")
+	require.Error(t, err, "CSIDriver should be deleted")
 
 	// Verify finalizer was removed
 	err = c.Get(ctx, types.NamespacedName{Name: testName, Namespace: testNamespace}, instance)

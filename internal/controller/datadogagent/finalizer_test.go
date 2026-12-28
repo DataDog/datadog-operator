@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -47,8 +48,6 @@ func Test_handleFinalizer(t *testing.T) {
 		},
 	}
 	dda.DeletionTimestamp = &now // Mark for deletion
-
-	initialKubeObjects := []client.Object{dda}
 
 	// These are some cluster roles that we know that the reconciler creates by
 	// default
@@ -126,6 +125,9 @@ func Test_handleFinalizer(t *testing.T) {
 		testutils.NewNode("node-3", map[string]string{agentprofile.NodeLabelKey("foo"): "profile"}),
 	}
 
+	initialKubeObjects := make([]client.Object, 0, 1+len(existingClusterRoles)+len(existingClusterRoleBindings)+len(nodes))
+	initialKubeObjects = append(initialKubeObjects, dda)
+
 	for _, clusterRole := range existingClusterRoles {
 		initialKubeObjects = append(initialKubeObjects, clusterRole)
 	}
@@ -141,25 +143,25 @@ func Test_handleFinalizer(t *testing.T) {
 	reconciler := reconcilerForFinalizerTest(initialKubeObjects)
 
 	err := reconciler.finalizeDad(context.Background(), dda)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// With DDAI always enabled, the DDA finalizer no longer deletes cluster-level resources
 	// (the DDAI controller handles cleanup). Verify they still exist.
 	for _, clusterRole := range existingClusterRoles {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRole.Name}, &rbacv1.ClusterRole{})
-		assert.NoError(t, err, "ClusterRole %s should still exist (DDAI handles cleanup)", clusterRole.Name)
+		require.NoError(t, err, "ClusterRole %s should still exist (DDAI handles cleanup)", clusterRole.Name)
 	}
 
 	for _, clusterRoleBinding := range existingClusterRoleBindings {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRoleBinding.Name}, &rbacv1.ClusterRoleBinding{})
-		assert.NoError(t, err, "ClusterRoleBinding %s should still exist (DDAI handles cleanup)", clusterRoleBinding.Name)
+		require.NoError(t, err, "ClusterRoleBinding %s should still exist (DDAI handles cleanup)", clusterRoleBinding.Name)
 	}
 
 	// Check that the nodes don't have the profile label anymore
 	for _, node := range nodes {
 		currentNode := &corev1.Node{}
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: node.Name}, currentNode)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NotContains(t, currentNode.Labels, constants.ProfileLabelKey)
 		assert.NotContains(t, currentNode.Labels, agentprofile.NodeLabelKey("foo"))
 		if node.Name == "node-2" {

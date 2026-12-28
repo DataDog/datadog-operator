@@ -177,7 +177,7 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			require.NotNil(t, config)
 			assert.Equal(t, tt.expectedConfig.Enabled, config.Enabled)
 			assert.Equal(t, tt.expectedConfig.SelfEnroll, config.SelfEnroll)
@@ -512,7 +512,7 @@ func TestEnsureEnabledInConfigData(t *testing.T) {
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.expectedResult, result)
 
 			// Verify the result can be parsed and has the correct enabled value

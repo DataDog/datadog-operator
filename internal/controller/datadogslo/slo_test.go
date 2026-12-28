@@ -169,7 +169,7 @@ func Test_buildSLO(t *testing.T) {
 
 				condition := timeSliceSpec.TimeSlice
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator(">"), condition.Comparator)
-				assert.Equal(t, float64(5), condition.Threshold)
+				assert.InDelta(t, float64(5), condition.Threshold, 1e-9)
 
 				// Verify auto-generated formula references the auto-generated query name
 				assert.Len(t, condition.Query.Formulas, 1)
@@ -192,7 +192,7 @@ func Test_buildSLO(t *testing.T) {
 
 				condition := sliSpec.SLOTimeSliceSpec.TimeSlice
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator(">"), condition.Comparator)
-				assert.Equal(t, float64(5), condition.Threshold)
+				assert.InDelta(t, float64(5), condition.Threshold, 1e-9)
 				assert.Equal(t, "trace.servlet.request{env:prod}", condition.Query.Queries[0].FormulaAndFunctionMetricQueryDefinition.Query)
 			},
 		},
@@ -216,7 +216,7 @@ func Test_buildSLO(t *testing.T) {
 				condition := sliSpec.SLOTimeSliceSpec.TimeSlice
 
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator("<="), condition.Comparator)
-				assert.Equal(t, 0.5, condition.Threshold)
+				assert.InDelta(t, 0.5, condition.Threshold, 1e-9)
 
 				assert.Len(t, condition.Query.Formulas, 1)
 				assert.Equal(t, "query1", condition.Query.Formulas[0].Formula)
@@ -229,7 +229,7 @@ func Test_buildSLO(t *testing.T) {
 				sliSpec := slo.GetSliSpecification()
 				condition := sliSpec.SLOTimeSliceSpec.TimeSlice
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator("<="), condition.Comparator)
-				assert.Equal(t, 0.5, condition.Threshold)
+				assert.InDelta(t, 0.5, condition.Threshold, 1e-9)
 			},
 		},
 	}

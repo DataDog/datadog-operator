@@ -10,6 +10,7 @@ import (
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIsValidDatadogDashboard(t *testing.T) {
@@ -49,7 +50,7 @@ func TestIsValidDatadogDashboard(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			result := IsValidDatadogDashboard(test.spec)
 			if test.wantErr != "" {
-				assert.Error(t, result)
+				require.Error(t, result)
 				assert.EqualError(t, result, test.wantErr)
 			} else {
 				assert.NoError(t, result)

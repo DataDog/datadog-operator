@@ -136,9 +136,9 @@ func Test_HandleFinalizer(t *testing.T) {
 			res, err := finalizer.HandleFinalizer(context.TODO(), &tt.clientObject, "123", finalizerName)
 
 			if tt.expectedErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 			assert.Equal(t, tt.expectedResult, res)
 			if tt.finalizerShouldExists {
@@ -256,9 +256,9 @@ func Test_HandleFinalizer_OrphanPolicy(t *testing.T) {
 			res, err := f.HandleFinalizer(context.TODO(), &obj, "123", finalizerName)
 
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 			assert.Equal(t, tt.wantDeleteCalled, deleteCalled, "deleteFunc called")
 			assert.Equal(t, tt.wantOnOrphan, onOrphanCalled, "onOrphan called")

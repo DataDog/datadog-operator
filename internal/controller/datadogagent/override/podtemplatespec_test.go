@@ -1281,11 +1281,6 @@ func assertImageConfigValues(manager *fake.PodTemplateManagers, imageOptions con
 	}
 }
 
-//go:fix inline
-func newDNSPolicyPointer(s v1.DNSPolicy) *v1.DNSPolicy {
-	return new(s)
-}
-
 // TestPodTemplateSpecHostProfilerImage covers how a Node Agent image override applies to the
 // host-profiler container (ddot-ebpf), next to the Agent and otel-agent containers.
 func TestPodTemplateSpecHostProfilerImage(t *testing.T) {

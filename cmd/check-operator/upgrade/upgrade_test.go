@@ -402,7 +402,8 @@ func deadNodes(dsStatus func(*appsv1.DaemonSetStatus)) []client.Object {
 		dsStatus(&ds.Status)
 	}
 	readyNode, updatedPod := testNode("node-ready", corev1.ConditionTrue), testAgentPod("updated", &ds, "5", "node-ready")
-	objects := []client.Object{&ds, &readyNode, &updatedPod}
+	objects := make([]client.Object, 0, 9)
+	objects = append(objects, &ds, &readyNode, &updatedPod)
 	for _, name := range []string{"dead-1", "dead-2", "dead-3"} {
 		node, pod := testNode(name, corev1.ConditionUnknown), testAgentPod(name, &ds, "4", name)
 		objects = append(objects, &node, &pod)

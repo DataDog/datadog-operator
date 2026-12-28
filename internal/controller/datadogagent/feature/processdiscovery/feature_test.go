@@ -15,7 +15,6 @@ import (
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/api/utils"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -173,7 +172,7 @@ func testExpectedAgent(agentContainerName apicommon.AgentContainerName, runInCor
 			expectedEnvVars := []*corev1.EnvVar{
 				{
 					Name:  common.DDProcessConfigRunInCoreAgent,
-					Value: utils.BoolToString(&runInCoreAgent),
+					Value: apiutils.BoolToString(&runInCoreAgent),
 				},
 				{
 					Name:  DDProcessDiscoveryEnabled,

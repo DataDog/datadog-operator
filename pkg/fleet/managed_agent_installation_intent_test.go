@@ -1893,8 +1893,9 @@ func TestBoundedTaskErrorMessage(t *testing.T) {
 func TestDecodeManagedAgentInstallationIntentRejectsUnsupportedProvider(t *testing.T) {
 	identity := newManagedAgentInstallationIdentity(testManagedAgentInstallationProviderIdentity{})
 
-	_, _, _, err := decodeManagedAgentInstallationIntent([]byte(`{}`), identity)
+	_, _, digest, err := decodeManagedAgentInstallationIntent([]byte(`{}`), identity)
 	require.ErrorContains(t, err, "unsupported managed Agent installation provider")
+	assert.Empty(t, digest)
 }
 
 func testManagedAgentInstallationIntent(t *testing.T, operationID string, desiredState managedAgentInstallationDesiredState, acknowledgedOperationID ...string) []byte {

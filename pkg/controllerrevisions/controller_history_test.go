@@ -17,7 +17,9 @@ func TestHashControllerRevision_Deterministic(t *testing.T) {
 	rev := &appsv1.ControllerRevision{
 		Data: runtime.RawExtension{Raw: []byte(`{"foo":"bar"}`)},
 	}
-	assert.Equal(t, HashControllerRevision(rev, nil), HashControllerRevision(rev, nil))
+	hash1 := HashControllerRevision(rev, nil)
+	hash2 := HashControllerRevision(rev, nil)
+	assert.Equal(t, hash1, hash2)
 }
 
 func TestHashControllerRevision_DifferentDataDifferentHash(t *testing.T) {

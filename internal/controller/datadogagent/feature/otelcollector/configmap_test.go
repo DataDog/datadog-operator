@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -39,7 +40,7 @@ func Test_buildOtelCollectorConfigMap(t *testing.T) {
 	otelCollectorFeature.customConfig.ConfigData = &defaultconfig.DefaultOtelCollectorConfig
 
 	configMap, err := otelCollectorFeature.buildOTelAgentCoreConfigMap()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, configMapWant, configMap)
 }
 
@@ -69,6 +70,6 @@ func Test_buildOtelCollectorConfigMapWithGateway(t *testing.T) {
 	otelCollectorFeature.otelGatewayEnabled = true
 
 	configMap, err := otelCollectorFeature.buildOTelAgentCoreConfigMap()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, configMapWant, configMap)
 }

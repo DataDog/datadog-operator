@@ -574,7 +574,10 @@ func TestValidateStatefulComponent(t *testing.T) {
 }
 
 func validationMessages(errs field.ErrorList) []string {
-	var messages []string
+	if len(errs) == 0 {
+		return nil
+	}
+	messages := make([]string, 0, len(errs))
 	for _, err := range errs {
 		messages = append(messages, err.Field+": "+err.Detail)
 	}

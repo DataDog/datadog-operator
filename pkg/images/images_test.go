@@ -95,12 +95,11 @@ func TestGetLatestClusterAgentImage(t *testing.T) {
 
 func Test_newImage(t *testing.T) {
 	type args struct {
-		registry string
-		name     string
-		tag      string
-		isJMX    bool
-		isFIPS   bool
-		isFull   bool
+		name   string
+		tag    string
+		isJMX  bool
+		isFIPS bool
+		isFull bool
 	}
 	tests := []struct {
 		name string

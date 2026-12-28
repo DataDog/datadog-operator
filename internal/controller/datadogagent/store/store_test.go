@@ -336,7 +336,6 @@ func TestStore_Apply(t *testing.T) {
 		deps map[kubernetes.ObjectKind]map[string]client.Object
 	}
 	type args struct {
-		ctx       context.Context
 		k8sClient client.Client
 	}
 	tests := []struct {
@@ -361,7 +360,6 @@ func TestStore_Apply(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().Build(),
 			},
 		},
@@ -375,7 +373,6 @@ func TestStore_Apply(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 			},
 		},
@@ -386,7 +383,7 @@ func TestStore_Apply(t *testing.T) {
 				deps:   tt.fields.deps,
 				logger: logf.Log.WithName(t.Name()),
 			}
-			got := ds.Apply(tt.args.ctx, tt.args.k8sClient)
+			got := ds.Apply(context.TODO(), tt.args.k8sClient)
 			assert.Equal(t, tt.want, got, "Store.Apply() = %v, want %v", got, tt.want)
 		})
 	}
@@ -419,7 +416,6 @@ func TestStore_Cleanup(t *testing.T) {
 		deps map[kubernetes.ObjectKind]map[string]client.Object
 	}
 	type args struct {
-		ctx       context.Context
 		k8sClient client.Client
 		ddaNs     string
 		ddaName   string
@@ -440,7 +436,6 @@ func TestStore_Cleanup(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     dummyNs,
 				ddaName:   dummyName,
@@ -457,7 +452,6 @@ func TestStore_Cleanup(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     dummyNs,
 				ddaName:   dummyName,
@@ -470,7 +464,6 @@ func TestStore_Cleanup(t *testing.T) {
 				deps: map[kubernetes.ObjectKind]map[string]client.Object{},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     dummyNs,
 				ddaName:   dummyName,
@@ -483,7 +476,6 @@ func TestStore_Cleanup(t *testing.T) {
 				deps: map[kubernetes.ObjectKind]map[string]client.Object{},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     "test",
 				ddaName:   dummyName,
@@ -502,7 +494,7 @@ func TestStore_Cleanup(t *testing.T) {
 					Namespace: tt.args.ddaNs,
 				},
 			}
-			got := ds.Cleanup(tt.args.ctx, tt.args.k8sClient, false)
+			got := ds.Cleanup(context.TODO(), tt.args.k8sClient, false)
 			assert.Equal(t, tt.want, got, "Store.Cleanup() = %v, want %v", got, tt.want)
 		})
 	}

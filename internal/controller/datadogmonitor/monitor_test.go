@@ -205,8 +205,8 @@ func Test_buildMonitor(t *testing.T) {
 	apiMonitorURThresholds := monitorUR.Options.GetThresholds()
 	warnVal, _ := strconv.ParseFloat(*dm.Spec.Options.Thresholds.Warning, 64)
 	critVal, _ := strconv.ParseFloat(*dm.Spec.Options.Thresholds.Critical, 64)
-	assert.Equal(t, warnVal, (&apiMonitorThresholds).GetWarning(), "discrepancy found in parameter: Threshold.Warning")
-	assert.Equal(t, critVal, (&apiMonitorURThresholds).GetCritical(), "discrepancy found in parameter: Threshold.Critical")
+	assert.InDelta(t, warnVal, (&apiMonitorThresholds).GetWarning(), 1e-9, "discrepancy found in parameter: Threshold.Warning")
+	assert.InDelta(t, critVal, (&apiMonitorURThresholds).GetCritical(), 1e-9, "discrepancy found in parameter: Threshold.Critical")
 
 	// Also make sure tags are sorted
 	assert.Equal(t, "env:staging", (monitor.GetTags())[0], "tags are not properly sorted")
@@ -269,7 +269,7 @@ func Test_getMonitor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			val, err := getMonitor(testAuth, client, mID, tt.etag)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, val)
 			assert.Equal(t, tt.wantIfNoneMatch, gotIfNoneMatch)
 			assert.Equal(t, "all", gotGroupStates)
@@ -310,8 +310,8 @@ func Test_validateMonitor(t *testing.T) {
 }
 
 func Test_createMonitor(t *testing.T) {
-	mId := 12345
-	expectedMonitor := genericMonitor(mId)
+	mID := 12345
+	expectedMonitor := genericMonitor(mID)
 
 	dm := &datadoghqv1alpha1.DatadogMonitor{
 		Spec: datadoghqv1alpha1.DatadogMonitorSpec{
@@ -341,7 +341,7 @@ func Test_createMonitor(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	monitor, err := createMonitor(testAuth, testLogger, client, dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	assert.Equal(t, dm.Spec.Query, monitor.GetQuery(), "discrepancy found in parameter: Query")
 	assert.Equal(t, string(dm.Spec.Type), string(monitor.GetType()), "discrepancy found in parameter: Type")
@@ -351,8 +351,8 @@ func Test_createMonitor(t *testing.T) {
 }
 
 func Test_updateMonitor(t *testing.T) {
-	mId := 12345
-	expectedMonitor := genericMonitor(mId)
+	mID := 12345
+	expectedMonitor := genericMonitor(mID)
 
 	dm := &datadoghqv1alpha1.DatadogMonitor{
 		Spec: datadoghqv1alpha1.DatadogMonitorSpec{
@@ -367,7 +367,7 @@ func Test_updateMonitor(t *testing.T) {
 			},
 		},
 		Status: datadoghqv1alpha1.DatadogMonitorStatus{
-			ID: mId,
+			ID: mID,
 		},
 	}
 
@@ -385,7 +385,7 @@ func Test_updateMonitor(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	monitor, err := updateMonitor(testAuth, testLogger, client, dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	assert.Equal(t, dm.Spec.Query, monitor.GetQuery(), "discrepancy found in parameter: Query")
 	assert.Equal(t, string(dm.Spec.Type), string(monitor.GetType()), "discrepancy found in parameter: Type")
@@ -396,7 +396,7 @@ func Test_updateMonitor(t *testing.T) {
 }
 
 func Test_deleteMonitor(t *testing.T) {
-	mId := 12345
+	mID := 12345
 
 	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -409,7 +409,7 @@ func Test_deleteMonitor(t *testing.T) {
 	client := datadogV1.NewMonitorsApi(apiClient)
 	testAuth := setupTestAuth(httpServer.URL)
 
-	err := deleteMonitor(testAuth, client, mId)
+	err := deleteMonitor(testAuth, client, mID)
 	assert.NoError(t, err)
 }
 
@@ -536,15 +536,15 @@ func Test_translateClientError(t *testing.T) {
 			result := translateClientError(test.error, test.httpResp, test.message)
 
 			if test.expectedErrorType != nil {
-				assert.ErrorIs(t, result, test.expectedErrorType)
+				require.ErrorIs(t, result, test.expectedErrorType)
 			}
 
 			if test.expectedErrorInterface != nil {
-				assert.ErrorAs(t, result, test.expectedErrorInterface)
+				require.ErrorAs(t, result, test.expectedErrorInterface)
 			}
 
 			if test.expectedErrorString != "" {
-				assert.EqualError(t, result, test.expectedErrorString)
+				require.EqualError(t, result, test.expectedErrorString)
 			}
 
 			assert.Equal(t, test.wantPermanent, ctrutils.IsPermanentAPIError(result))

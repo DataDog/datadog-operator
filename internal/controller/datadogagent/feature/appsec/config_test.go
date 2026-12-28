@@ -343,7 +343,7 @@ func TestGKEGatewayQAScenarios(t *testing.T) {
 			Mode:           "sidecar",
 		}
 
-		assert.NoError(t, cfg.Validate(), "gatewayClasses alone must not require external mode")
+		require.NoError(t, cfg.Validate(), "gatewayClasses alone must not require external mode")
 		assert.True(t, cfg.requiresGKESupport(), "gatewayClasses alone must require GKE support")
 	})
 

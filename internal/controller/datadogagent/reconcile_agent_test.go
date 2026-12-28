@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -738,14 +739,14 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 
 			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, "foo", tt.legacyLabelInUse)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 
 			nodeList := &corev1.NodeList{}
 			err = fakeClient.List(ctx, nodeList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Len(t, nodeList.Items, len(tt.wantNodeLabels))
 
 			for _, node := range nodeList.Items {
@@ -1135,11 +1136,11 @@ func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {
 			}
 
 			err := r.cleanupPodsForProfilesThatNoLongerApply(ctx, tt.profilesByNode, tt.ddaNamespace)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			podList := &corev1.PodList{}
 			err = fakeClient.List(ctx, podList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Len(t, podList.Items, len(tt.wantPods))
 			assert.Equal(t, tt.wantPods, podList.Items)
 		})
@@ -1252,7 +1253,7 @@ func Test_cleanupPodsForProfilesThatNoLongerApply_withPodCache(t *testing.T) {
 	cachedPods := make([]client.Object, 0, len(fullPods))
 	for _, pod := range fullPods {
 		cached, err := transform(pod.DeepCopyObject())
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		cachedPods = append(cachedPods, cached.(client.Object))
 	}
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
@@ -22,7 +23,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/finalizer"
 )
@@ -69,7 +69,7 @@ func Test_handleFinalizer(t *testing.T) {
 						DeletionTimestamp: &metaNow,
 					},
 					Spec: datadoghqv1alpha1.DatadogGenericResourceSpec{
-						Type: v1alpha1.Notebook,
+						Type: datadoghqv1alpha1.Notebook,
 					},
 				},
 			).
@@ -101,11 +101,12 @@ func Test_handleFinalizer(t *testing.T) {
 			reqLogger := ctrl.LoggerFrom(ctx)
 			testGcr := &datadoghqv1alpha1.DatadogGenericResource{}
 			err := r.client.Get(ctx, client.ObjectKey{Name: test.resourceName, Namespace: testNamespace}, testGcr)
+			require.NoError(t, err)
 
 			final := finalizer.NewFinalizer(reqLogger, r.client, r.deleteResource(reqLogger, context.Background(), &MockHandler{}), defaultRequeuePeriod, defaultErrRequeuePeriod)
 			_, err = final.HandleFinalizer(context.TODO(), testGcr, testGcr.Status.Id, datadogGenericResourceFinalizer)
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			if test.finalizerShouldExist {
 				assert.True(t, controllerutil.ContainsFinalizer(testGcr, datadogGenericResourceFinalizer))
 			} else {
@@ -128,7 +129,7 @@ func Test_handleFinalizer_deleteErrorPropagates(t *testing.T) {
 	metaNow := metav1.NewTime(time.Now())
 
 	defer resetMockHandlerState()
-	mockDeleteErr = errors.New("error deleting monitor: 400 Bad Request: monitor [12345] is referenced in composite monitors: [67890]")
+	errMockDelete = errors.New("error deleting monitor: 400 Bad Request: monitor [12345] is referenced in composite monitors: [67890]")
 
 	obj := &datadoghqv1alpha1.DatadogGenericResource{
 		TypeMeta: metav1.TypeMeta{
@@ -141,7 +142,7 @@ func Test_handleFinalizer_deleteErrorPropagates(t *testing.T) {
 			DeletionTimestamp: &metaNow,
 		},
 		Spec: datadoghqv1alpha1.DatadogGenericResourceSpec{
-			Type: v1alpha1.Notebook,
+			Type: datadoghqv1alpha1.Notebook,
 		},
 		Status: datadoghqv1alpha1.DatadogGenericResourceStatus{
 			Id: "12345",
@@ -161,14 +162,14 @@ func Test_handleFinalizer_deleteErrorPropagates(t *testing.T) {
 	reqLogger := ctrl.LoggerFrom(ctx)
 	testGcr := &datadoghqv1alpha1.DatadogGenericResource{}
 	getErr := r.client.Get(ctx, client.ObjectKey{Name: obj.Name, Namespace: testNamespace}, testGcr)
-	assert.NoError(t, getErr)
+	require.NoError(t, getErr)
 
 	final := finalizer.NewFinalizer(reqLogger, r.client, r.deleteResource(reqLogger, context.Background(), &MockHandler{}), defaultRequeuePeriod, defaultErrRequeuePeriod)
 	_, err := final.HandleFinalizer(context.TODO(), testGcr, testGcr.Status.Id, datadogGenericResourceFinalizer)
 
 	// The error must propagate up from the handler so the shared Finalizer
 	// skips RemoveFinalizer and requeues.
-	assert.Error(t, err)
+	require.Error(t, err)
 	// And the finalizer must still be present so the object stays in
 	// Terminating state until the underlying issue is resolved.
 	assert.True(t, controllerutil.ContainsFinalizer(testGcr, datadogGenericResourceFinalizer))
@@ -180,7 +181,7 @@ func Test_handleFinalizer_deleteWithoutStatusIDRemovesFinalizer(t *testing.T) {
 	metaNow := metav1.NewTime(time.Now())
 
 	defer resetMockHandlerState()
-	mockDeleteErr = errors.New("delete should not be called when status.id is empty")
+	errMockDelete = errors.New("delete should not be called when status.id is empty")
 
 	obj := &datadoghqv1alpha1.DatadogGenericResource{
 		TypeMeta: metav1.TypeMeta{
@@ -193,7 +194,7 @@ func Test_handleFinalizer_deleteWithoutStatusIDRemovesFinalizer(t *testing.T) {
 			DeletionTimestamp: &metaNow,
 		},
 		Spec: datadoghqv1alpha1.DatadogGenericResourceSpec{
-			Type: v1alpha1.Notebook,
+			Type: datadoghqv1alpha1.Notebook,
 		},
 	}
 
@@ -210,13 +211,13 @@ func Test_handleFinalizer_deleteWithoutStatusIDRemovesFinalizer(t *testing.T) {
 	reqLogger := ctrl.LoggerFrom(ctx)
 	testGcr := &datadoghqv1alpha1.DatadogGenericResource{}
 	getErr := r.client.Get(ctx, client.ObjectKey{Name: obj.Name, Namespace: testNamespace}, testGcr)
-	assert.NoError(t, getErr)
+	require.NoError(t, getErr)
 
 	final := finalizer.NewFinalizer(reqLogger, r.client, r.deleteResource(reqLogger, context.Background(), &MockHandler{}), defaultRequeuePeriod, defaultErrRequeuePeriod)
 	result, err := final.HandleFinalizer(context.TODO(), testGcr, testGcr.Status.Id, datadogGenericResourceFinalizer)
 
 	// Finalization should succeed because an empty status ID means there is no remote Datadog object to delete.
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	// Once the finalizer is cleared, reconciliation falls back to the normal post-delete requeue cadence.
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultRequeuePeriod}, result)
 	// The handler-level delete must be skipped entirely when there is no Datadog ID.
