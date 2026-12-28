@@ -872,8 +872,7 @@ func TestBuildResources_Indexer(t *testing.T) {
 					kind:               "StatefulSet",
 					minReplicas:        2,
 					averageUtilization: 70,
-					scaleUpWindow:      0,
-					scaleDownWindow:    300,
+					behavior:           wantIndexerBehavior(),
 				})
 				return want
 			},
@@ -1091,8 +1090,7 @@ func TestBuildResources_Searcher(t *testing.T) {
 					kind:               "StatefulSet",
 					minReplicas:        2,
 					averageUtilization: 50,
-					scaleUpWindow:      60,
-					scaleDownWindow:    300,
+					behavior:           wantStabilizationBehavior(60, 300),
 				})
 				return want
 			},
@@ -1434,10 +1432,9 @@ func TestBuildResources_Compactor(t *testing.T) {
 					component:          "compactor",
 					kind:               "Deployment",
 					minReplicas:        1,
-					averageUtilization: 80,
-					scaleUpWindow:      60,
+					averageUtilization: 75,
+					behavior:           wantCompactorBehavior(),
 				})
-				want.HPA.Spec.Behavior.ScaleDown = nil
 				return want
 			},
 		},
@@ -1454,6 +1451,73 @@ func TestBuildResources_Compactor(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.want(), resources.Component(CompactorComponentName), ignoreConfigChecksum); diff != "" {
 				t.Errorf("compactor mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestBuildResources_HPATolerance(t *testing.T) {
+	withoutTolerance := func(behavior *autoscalingv2.HorizontalPodAutoscalerBehavior) *autoscalingv2.HorizontalPodAutoscalerBehavior {
+		behavior.ScaleUp.Tolerance = nil
+		behavior.ScaleDown.Tolerance = nil
+		return behavior
+	}
+	searcherBehavior := func() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+		return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+			ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](30), Tolerance: ptr.To(resource.MustParse("50m"))},
+			ScaleDown: &autoscalingv2.HPAScalingRules{Tolerance: ptr.To(resource.MustParse("200m"))},
+		}
+	}
+
+	tests := []struct {
+		name          string
+		capabilities  Capabilities
+		wantIndexer   *autoscalingv2.HorizontalPodAutoscalerBehavior
+		wantSearcher  *autoscalingv2.HorizontalPodAutoscalerBehavior
+		wantCompactor *autoscalingv2.HorizontalPodAutoscalerBehavior
+	}{
+		{
+			name:          "Kubernetes 1.35+ keeps the tolerance",
+			capabilities:  Capabilities{HPATolerance: true},
+			wantIndexer:   wantIndexerBehavior(),
+			wantSearcher:  searcherBehavior(),
+			wantCompactor: wantCompactorBehavior(),
+		},
+		{
+			name:          "Kubernetes before 1.35 drops the tolerance",
+			capabilities:  Capabilities{},
+			wantIndexer:   withoutTolerance(wantIndexerBehavior()),
+			wantSearcher:  withoutTolerance(searcherBehavior()),
+			wantCompactor: withoutTolerance(wantCompactorBehavior()),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cluster := testCluster()
+			cluster.Spec.Components.Indexer.Autoscaling = &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{}
+			cluster.Spec.Components.Searcher.Autoscaling = &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{Behavior: searcherBehavior()}
+			cluster.Spec.Components.Compactor = &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
+				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
+			}
+			defaulted := byocdefaults.Apply(cluster)
+			original := defaulted.DeepCopy()
+
+			resources, err := BuildResources(defaulted, testImages(), tt.capabilities)
+			if err != nil {
+				t.Fatalf("BuildResources() unexpected error: %v", err)
+			}
+			if diff := cmp.Diff(tt.wantIndexer, resources.Component(IndexerComponentName).HPA.Spec.Behavior); diff != "" {
+				t.Errorf("indexer HPA behavior mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantSearcher, resources.Component(SearcherComponentName).HPA.Spec.Behavior); diff != "" {
+				t.Errorf("searcher HPA behavior mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantCompactor, resources.Component(CompactorComponentName).HPA.Spec.Behavior); diff != "" {
+				t.Errorf("compactor HPA behavior mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(original, defaulted); diff != "" {
+				t.Errorf("BuildResources() mutated the cluster (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -1487,7 +1551,7 @@ func testCluster() *datadoghqv1alpha1.DatadogBYOCCluster {
 }
 
 func buildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byocimage.ResolvedImages) (*Resources, error) {
-	return BuildResources(byocdefaults.Apply(cluster), images)
+	return BuildResources(byocdefaults.Apply(cluster), images, Capabilities{HPATolerance: true})
 }
 
 func testPomskyResources(cpu, memory string) *corev1.ResourceRequirements {
@@ -1797,8 +1861,7 @@ type wantAutoscalingOptions struct {
 	kind               string
 	minReplicas        int32
 	averageUtilization int32
-	scaleUpWindow      int32
-	scaleDownWindow    int32
+	behavior           *autoscalingv2.HorizontalPodAutoscalerBehavior
 }
 
 func wantAutoscaling(options wantAutoscalingOptions) *autoscalingv2.HorizontalPodAutoscaler {
@@ -1827,10 +1890,56 @@ func wantAutoscaling(options wantAutoscalingOptions) *autoscalingv2.HorizontalPo
 					Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: ptr.To(options.averageUtilization)},
 				},
 			}},
-			Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-				ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To(options.scaleUpWindow)},
-				ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To(options.scaleDownWindow)},
+			Behavior: options.behavior,
+		},
+	}
+}
+
+// wantIndexerBehavior returns the indexer autoscaling behavior of the CloudPrem Helm chart values on Kubernetes 1.35+.
+func wantIndexerBehavior() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](0),
+			Tolerance:                  ptr.To(resource.MustParse("0")),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies: []autoscalingv2.HPAScalingPolicy{
+				{Type: autoscalingv2.PercentScalingPolicy, Value: 50, PeriodSeconds: 30},
+				{Type: autoscalingv2.PodsScalingPolicy, Value: 4, PeriodSeconds: 30},
 			},
 		},
+		ScaleDown: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](300),
+			Tolerance:                  ptr.To(resource.MustParse("100m")),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies: []autoscalingv2.HPAScalingPolicy{
+				{Type: autoscalingv2.PercentScalingPolicy, Value: 25, PeriodSeconds: 60},
+				{Type: autoscalingv2.PodsScalingPolicy, Value: 3, PeriodSeconds: 60},
+			},
+		},
+	}
+}
+
+// wantCompactorBehavior returns the compactor autoscaling behavior of the CloudPrem Helm chart values on Kubernetes 1.35+.
+func wantCompactorBehavior() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](0),
+			Tolerance:                  ptr.To(resource.MustParse("0")),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies:                   []autoscalingv2.HPAScalingPolicy{{Type: autoscalingv2.PercentScalingPolicy, Value: 100, PeriodSeconds: 15}},
+		},
+		ScaleDown: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](300),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies:                   []autoscalingv2.HPAScalingPolicy{{Type: autoscalingv2.PercentScalingPolicy, Value: 100, PeriodSeconds: 15}},
+		},
+	}
+}
+
+// wantStabilizationBehavior returns a behavior that only sets the stabilization windows.
+func wantStabilizationBehavior(scaleUpWindow, scaleDownWindow int32) *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To(scaleUpWindow)},
+		ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To(scaleDownWindow)},
 	}
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/version"
 )
 
 func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
@@ -276,4 +277,27 @@ func newApiGroupPointer(apiGroup v1.APIGroup) *v1.APIGroup {
 
 func newApiResourceListPointer(apiResourceList v1.APIResourceList) *v1.APIResourceList {
 	return &apiResourceList
+}
+
+func Test_SupportsHPATolerance(t *testing.T) {
+	tests := []struct {
+		name        string
+		platform    *PlatformInfo
+		wantSupport bool
+	}{
+		{name: "nil platform info", platform: nil, wantSupport: false},
+		{name: "unknown version", platform: &PlatformInfo{}, wantSupport: false},
+		{name: "empty version", platform: &PlatformInfo{versionInfo: &version.Info{}}, wantSupport: false},
+		{name: "1.32", platform: &PlatformInfo{versionInfo: &version.Info{GitVersion: "v1.32.4"}}, wantSupport: false},
+		{name: "1.34 with provider suffix", platform: &PlatformInfo{versionInfo: &version.Info{GitVersion: "v1.34.2-eks-1234567"}}, wantSupport: false},
+		{name: "1.35", platform: &PlatformInfo{versionInfo: &version.Info{GitVersion: "v1.35.0"}}, wantSupport: true},
+		{name: "1.35 with provider suffix", platform: &PlatformInfo{versionInfo: &version.Info{GitVersion: "v1.35.1-gke.1000"}}, wantSupport: true},
+		{name: "1.36", platform: &PlatformInfo{versionInfo: &version.Info{GitVersion: "v1.36.0"}}, wantSupport: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantSupport, tt.platform.SupportsHPATolerance())
+		})
+	}
 }

@@ -573,6 +573,29 @@ func TestApplyIndexerDefaults(t *testing.T) {
 		},
 	}
 
+	autoscaling := tests[0]
+	autoscaling.name = "autoscaling"
+	autoscaling.indexer = &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
+		Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
+	}
+	autoscaling.want = tests[0].want.DeepCopy()
+	autoscaling.want.Autoscaling = &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
+		MinReplicas: ptr.To[int32](2),
+		MaxReplicas: ptr.To[int32](10),
+		Metrics: []autoscalingv2.MetricSpec{{
+			Type: autoscalingv2.ResourceMetricSourceType,
+			Resource: &autoscalingv2.ResourceMetricSource{
+				Name: corev1.ResourceCPU,
+				Target: autoscalingv2.MetricTarget{
+					Type:               autoscalingv2.UtilizationMetricType,
+					AverageUtilization: ptr.To[int32](70),
+				},
+			},
+		}},
+		Behavior: wantIndexerBehavior(),
+	}
+	tests = append(tests, autoscaling)
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			applyIndexerDefaults(tt.indexer)
@@ -781,13 +804,11 @@ func TestApplyCompactorDefaults(t *testing.T) {
 							Name: corev1.ResourceCPU,
 							Target: autoscalingv2.MetricTarget{
 								Type:               autoscalingv2.UtilizationMetricType,
-								AverageUtilization: ptr.To[int32](80),
+								AverageUtilization: ptr.To[int32](75),
 							},
 						},
 					}},
-					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-						ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](60)},
-					},
+					Behavior: wantCompactorBehavior(),
 				},
 			},
 		},
@@ -815,8 +836,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 		autoscaling        *datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec
 		minReplicas        int32
 		averageUtilization int32
-		scaleUpWindow      int32
-		scaleDownWindow    *int32
+		behavior           *autoscalingv2.HorizontalPodAutoscalerBehavior
 		want               *datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec
 	}{
 		{
@@ -824,8 +844,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			autoscaling:        &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
 			minReplicas:        2,
 			averageUtilization: 70,
-			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			behavior:           stabilizationBehavior(0, 300),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 				MinReplicas: ptr.To[int32](2),
 				MaxReplicas: ptr.To[int32](10),
@@ -852,8 +871,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
-			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			behavior:           stabilizationBehavior(0, 300),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 				MinReplicas: ptr.To[int32](20),
 				MaxReplicas: ptr.To[int32](20),
@@ -880,8 +898,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
-			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			behavior:           stabilizationBehavior(0, 300),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 				MinReplicas: ptr.To[int32](1),
 				MaxReplicas: ptr.To[int32](1),
@@ -908,8 +925,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
-			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			behavior:           stabilizationBehavior(0, 300),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 				MinReplicas: ptr.To[int32](3),
 				MaxReplicas: ptr.To[int32](10),
@@ -936,8 +952,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
-			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			behavior:           stabilizationBehavior(0, 300),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
 				MinReplicas: ptr.To[int32](2),
 				MaxReplicas: ptr.To[int32](5),
@@ -958,13 +973,13 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			},
 		},
 		{
-			name:               "no scale-down window",
+			name:               "scaling policies",
 			autoscaling:        &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{},
-			minReplicas:        1,
-			averageUtilization: 80,
-			scaleUpWindow:      60,
+			minReplicas:        2,
+			averageUtilization: 70,
+			behavior:           indexerAutoscalingBehavior(),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](1),
+				MinReplicas: ptr.To[int32](2),
 				MaxReplicas: ptr.To[int32](10),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
@@ -972,13 +987,11 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](80),
+							AverageUtilization: ptr.To[int32](70),
 						},
 					},
 				}},
-				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](60)},
-				},
+				Behavior: wantIndexerBehavior(),
 			},
 		},
 		{
@@ -986,18 +999,58 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			autoscaling:        custom.DeepCopy(),
 			minReplicas:        2,
 			averageUtilization: 70,
-			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			behavior:           stabilizationBehavior(0, 300),
 			want:               custom.DeepCopy(),
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			applyAutoscalingDefaults(tt.autoscaling, tt.minReplicas, tt.averageUtilization, tt.scaleUpWindow, tt.scaleDownWindow)
+			applyAutoscalingDefaults(tt.autoscaling, tt.minReplicas, tt.averageUtilization, tt.behavior)
 			if diff := cmp.Diff(tt.want, tt.autoscaling); diff != "" {
 				t.Errorf("applyAutoscalingDefaults() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// wantIndexerBehavior returns the indexer autoscaling behavior of the CloudPrem Helm chart values.
+func wantIndexerBehavior() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](0),
+			Tolerance:                  ptr.To(resource.MustParse("0")),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies: []autoscalingv2.HPAScalingPolicy{
+				{Type: autoscalingv2.PercentScalingPolicy, Value: 50, PeriodSeconds: 30},
+				{Type: autoscalingv2.PodsScalingPolicy, Value: 4, PeriodSeconds: 30},
+			},
+		},
+		ScaleDown: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](300),
+			Tolerance:                  ptr.To(resource.MustParse("100m")),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies: []autoscalingv2.HPAScalingPolicy{
+				{Type: autoscalingv2.PercentScalingPolicy, Value: 25, PeriodSeconds: 60},
+				{Type: autoscalingv2.PodsScalingPolicy, Value: 3, PeriodSeconds: 60},
+			},
+		},
+	}
+}
+
+// wantCompactorBehavior returns the compactor autoscaling behavior of the CloudPrem Helm chart values.
+func wantCompactorBehavior() *autoscalingv2.HorizontalPodAutoscalerBehavior {
+	return &autoscalingv2.HorizontalPodAutoscalerBehavior{
+		ScaleUp: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](0),
+			Tolerance:                  ptr.To(resource.MustParse("0")),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies:                   []autoscalingv2.HPAScalingPolicy{{Type: autoscalingv2.PercentScalingPolicy, Value: 100, PeriodSeconds: 15}},
+		},
+		ScaleDown: &autoscalingv2.HPAScalingRules{
+			StabilizationWindowSeconds: ptr.To[int32](300),
+			SelectPolicy:               ptr.To(autoscalingv2.MaxChangePolicySelect),
+			Policies:                   []autoscalingv2.HPAScalingPolicy{{Type: autoscalingv2.PercentScalingPolicy, Value: 100, PeriodSeconds: 15}},
+		},
 	}
 }

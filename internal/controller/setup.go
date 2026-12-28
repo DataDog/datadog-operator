@@ -19,6 +19,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagentinternal"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster"
+	byocresources "github.com/DataDog/datadog-operator/internal/controller/datadogbyoccluster/resources"
 	ddgr "github.com/DataDog/datadog-operator/internal/controller/datadoggenericresource"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogobservabilitypipelinesworker"
 	"github.com/DataDog/datadog-operator/pkg/config"
@@ -208,16 +209,17 @@ func startDatadogGenericResource(logger logr.Logger, mgr manager.Manager, pInfo 
 	return genericResourceReconciler.SetupWithManager(mgr)
 }
 
-func startDatadogBYOCCluster(logger logr.Logger, mgr manager.Manager, _ kubernetes.PlatformInfo, options SetupOptions) error {
+func startDatadogBYOCCluster(logger logr.Logger, mgr manager.Manager, pInfo kubernetes.PlatformInfo, options SetupOptions) error {
 	if !options.DatadogBYOCClusterEnabled {
 		logger.Info("Feature disabled, not starting the controller", "controller", byocClusterControllerName)
 		return nil
 	}
 
 	return (&datadogbyoccluster.Reconciler{
-		Client:    mgr.GetClient(),
-		APIReader: mgr.GetAPIReader(),
-		Scheme:    mgr.GetScheme(),
+		Client:       mgr.GetClient(),
+		APIReader:    mgr.GetAPIReader(),
+		Scheme:       mgr.GetScheme(),
+		Capabilities: byocresources.Capabilities{HPATolerance: pInfo.SupportsHPATolerance()},
 	}).SetupWithManager(mgr)
 }
 
