@@ -59,29 +59,17 @@ func (f *autodiscoveryFeature) ManageDependencies(_ feature.ResourceManagers) er
 
 // ManageClusterAgent appends extra ignore entries to DD_IGNORE_AUTOCONF for the Cluster Agent.
 func (f *autodiscoveryFeature) ManageClusterAgent(managers feature.PodTemplateManagers) error {
-	if len(f.extraIgnore) == 0 {
-		return nil
-	}
-	env := &corev1.EnvVar{Name: DDIgnoreAutoConf, Value: strings.Join(f.extraIgnore, " ")}
-	return managers.EnvVar().AddEnvVarToContainerWithMergeFunc(apicommon.ClusterAgentContainerName, env, merger.AppendToValueEnvVarMergeFunction)
+	return f.addIgnoreAutoConf(managers, apicommon.ClusterAgentContainerName)
 }
 
 // ManageSingleContainerNodeAgent appends extra ignore entries for single-container strategy.
 func (f *autodiscoveryFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplateManagers) error {
-	if len(f.extraIgnore) == 0 {
-		return nil
-	}
-	env := &corev1.EnvVar{Name: DDIgnoreAutoConf, Value: strings.Join(f.extraIgnore, " ")}
-	return managers.EnvVar().AddEnvVarToContainerWithMergeFunc(apicommon.UnprivilegedSingleAgentContainerName, env, merger.AppendToValueEnvVarMergeFunction)
+	return f.addIgnoreAutoConf(managers, apicommon.UnprivilegedSingleAgentContainerName)
 }
 
 // ManageNodeAgent appends extra ignore entries for the core agent container.
 func (f *autodiscoveryFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
-	if len(f.extraIgnore) == 0 {
-		return nil
-	}
-	env := &corev1.EnvVar{Name: DDIgnoreAutoConf, Value: strings.Join(f.extraIgnore, " ")}
-	return managers.EnvVar().AddEnvVarToContainerWithMergeFunc(apicommon.CoreAgentContainerName, env, merger.AppendToValueEnvVarMergeFunction)
+	return f.addIgnoreAutoConf(managers, apicommon.CoreAgentContainerName)
 }
 
 // ManageClusterChecksRunner does nothing for this feature.
@@ -92,4 +80,10 @@ func (f *autodiscoveryFeature) ManageClusterChecksRunner(feature.PodTemplateMana
 // ManageOtelAgentGateway does nothing for this feature.
 func (f *autodiscoveryFeature) ManageOtelAgentGateway(feature.PodTemplateManagers) error {
 	return nil
+}
+
+// addIgnoreAutoConf appends the extra ignore entries to DD_IGNORE_AUTOCONF in the given container.
+func (f *autodiscoveryFeature) addIgnoreAutoConf(managers feature.PodTemplateManagers, containerName apicommon.AgentContainerName) error {
+	env := &corev1.EnvVar{Name: DDIgnoreAutoConf, Value: strings.Join(f.extraIgnore, " ")}
+	return managers.EnvVar().AddEnvVarToContainerWithMergeFunc(containerName, env, merger.AppendToValueEnvVarMergeFunction)
 }

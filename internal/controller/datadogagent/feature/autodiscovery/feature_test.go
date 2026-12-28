@@ -23,11 +23,18 @@ import (
 func Test_autodiscoveryFeature_Configure_NoExtras(t *testing.T) {
 	dda := testutils.NewDatadogAgentBuilder().Build()
 	// No extras set
+	emptyExtrasDDA := testutils.NewDatadogAgentBuilder().Build()
+	emptyExtrasDDA.Spec.Features.Autodiscovery = &v2alpha1.AutodiscoveryConfig{ExtraIgnoreAutoConfig: []string{}}
 
 	tests := test.FeatureTestSuite{
 		{
 			Name:          "autodiscovery not configured when no extras",
 			DDA:           dda,
+			WantConfigure: false,
+		},
+		{
+			Name:          "autodiscovery not configured when extras list is empty",
+			DDA:           emptyExtrasDDA,
 			WantConfigure: false,
 		},
 	}
@@ -148,6 +155,28 @@ func Test_autodiscoveryFeature_EnvVars_MergeExisting(t *testing.T) {
 
 	// Inject extras into tests that build their own DDA
 	tests[2].DDA.Spec.Features.Autodiscovery = &v2alpha1.AutodiscoveryConfig{ExtraIgnoreAutoConfig: []string{"redis", "postgres"}}
+
+	tests.Run(t, buildAutodiscoveryFeature)
+}
+
+func Test_autodiscoveryFeature_OtherComponentsUnchanged(t *testing.T) {
+	dda := testutils.NewDatadogAgentBuilder().Build()
+	dda.Spec.Features.Autodiscovery = &v2alpha1.AutodiscoveryConfig{ExtraIgnoreAutoConfig: []string{"redis"}}
+
+	wantNoEnvVars := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+		mgr := mgrInterface.(*fake.PodTemplateManagers)
+		assert.Empty(t, mgr.EnvVarMgr.EnvVarsByC)
+	}
+
+	tests := test.FeatureTestSuite{
+		{
+			Name:                "DD_IGNORE_AUTOCONF not set on Cluster Checks Runner and OTel Agent Gateway",
+			DDA:                 dda,
+			WantConfigure:       true,
+			ClusterChecksRunner: test.NewDefaultComponentTest().WithWantFunc(wantNoEnvVars),
+			OtelAgentGateway:    test.NewDefaultComponentTest().WithWantFunc(wantNoEnvVars),
+		},
+	}
 
 	tests.Run(t, buildAutodiscoveryFeature)
 }
