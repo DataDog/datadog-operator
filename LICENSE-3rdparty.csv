@@ -104,6 +104,7 @@ core,github.com/beorn7/perks/quantile,MIT
 core,github.com/blang/semver/v4,MIT
 core,github.com/cenkalti/backoff,MIT
 core,github.com/cenkalti/backoff/v5,MIT
+core,github.com/cenkalti/backoff/v7,MIT
 core,github.com/cespare/xxhash/v2,MIT
 core,github.com/chai2010/gettext-go,BSD-3-Clause
 core,github.com/cihub/seelog,BSD-3-Clause
