@@ -104,6 +104,7 @@ core,github.com/beorn7/perks/quantile,MIT
 core,github.com/blang/semver/v4,MIT
 core,github.com/cenkalti/backoff,MIT
 core,github.com/cenkalti/backoff/v5,MIT
+core,github.com/cenkalti/backoff/v7,MIT
 core,github.com/cespare/xxhash/v2,MIT
 core,github.com/chai2010/gettext-go,BSD-3-Clause
 core,github.com/cihub/seelog,BSD-3-Clause
@@ -130,6 +131,8 @@ core,github.com/go-gorp/gorp/v3,MIT
 core,github.com/go-logr/logr,Apache-2.0
 core,github.com/go-logr/stdr,Apache-2.0
 core,github.com/go-logr/zapr,Apache-2.0
+core,github.com/go-openapi/core/json,Apache-2.0
+core,github.com/go-openapi/go-yaml,Apache-2.0
 core,github.com/go-openapi/jsonpointer,Apache-2.0
 core,github.com/go-openapi/jsonreference,Apache-2.0
 core,github.com/go-openapi/swag,Apache-2.0
@@ -219,6 +222,7 @@ core,github.com/prometheus/client_model/go,Apache-2.0
 core,github.com/prometheus/common,Apache-2.0
 core,github.com/prometheus/procfs,Apache-2.0
 core,github.com/puzpuzpuz/xsync/v3,Apache-2.0
+core,github.com/puzpuzpuz/xsync/v4,Apache-2.0
 core,github.com/richardartoul/molecule,MIT
 core,github.com/richardartoul/molecule/src/codec,Apache-2.0
 core,github.com/richardartoul/molecule/src/protowire,BSD-3-Clause
