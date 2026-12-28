@@ -6,6 +6,7 @@
 package secrets
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -48,9 +49,7 @@ func (c *cachedDecryptor) Decrypt(encrypted []string) (map[string]string, error)
 	defer c.fetchMu.Unlock()
 	// Another call may have fetched these while this one waited.
 	fetched, missing := c.lookup(missing)
-	for k, v := range fetched {
-		out[k] = v
-	}
+	maps.Copy(out, fetched)
 	if len(missing) == 0 {
 		return out, nil
 	}
