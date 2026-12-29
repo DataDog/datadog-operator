@@ -737,7 +737,7 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 				client: fakeClient,
 			}
 
-			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, "foo", tt.legacyLabelInUse)
+			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, "foo", tt.legacyLabelInUse, nil)
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
@@ -756,6 +756,53 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_labelNodesWithProfiles_ReusesPrefetchedNodes(t *testing.T) {
+	sch := runtime.NewScheme()
+	_ = corev1.AddToScheme(sch)
+	ctx := context.Background()
+
+	nodes := []corev1.Node{
+		{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "node-steady",
+				Labels: map[string]string{agentprofile.NodeLabelKey("foo"): "p1"},
+			},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "node-update",
+				Labels: map[string]string{"existing": "val"},
+			},
+		},
+	}
+
+	getCalls := 0
+	fakeClient := fake.NewClientBuilder().
+		WithScheme(sch).
+		WithObjects(&nodes[0], &nodes[1]).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				getCalls++
+				return c.Get(ctx, key, obj, opts...)
+			},
+		}).
+		Build()
+
+	r := &Reconciler{client: fakeClient}
+	profilesByNode := map[string]types.NamespacedName{
+		"node-steady": {Namespace: "foo", Name: "p1"},
+		"node-update": {Namespace: "foo", Name: "p2"},
+	}
+
+	err := r.labelNodesWithProfiles(ctx, profilesByNode, "foo", false, nodes)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, getCalls, "expected zero client.Get calls when all nodes are in prefetched slice")
+
+	updated := &corev1.Node{}
+	assert.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-update"}, updated))
+	assert.Equal(t, map[string]string{"existing": "val", agentprofile.NodeLabelKey("foo"): "p2"}, updated.Labels)
 }
 
 func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {
