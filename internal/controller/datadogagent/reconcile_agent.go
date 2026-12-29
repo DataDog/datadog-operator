@@ -25,13 +25,10 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
-// labelNodesWithProfiles updates profile assignments only for this Agent namespace.
-// legacyLabelInUse keeps the legacy shared label on nodes while DaemonSets still
-// select with it (see agentprofile.LegacyProfileLabelInUse). nodes is the
-// already-listed node slice; any node missing from it is fetched individually.
-func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode map[string]types.NamespacedName, namespace string, legacyLabelInUse bool, nodes []corev1.Node) error {
-	profileLabelKey := agentprofile.NodeLabelKey(namespace)
-
+// labelNodesWithProfiles sets the "agent.datadoghq.com/datadogagentprofile" label only in
+// the nodes where a profile is applied. nodes is the already-listed node slice; any node
+// missing from it is fetched individually.
+func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode map[string]types.NamespacedName, nodes []corev1.Node) error {
 	var nodeByName map[string]*corev1.Node
 	if len(nodes) > 0 {
 		nodeByName = make(map[string]*corev1.Node, len(nodes))
@@ -67,23 +64,19 @@ func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode 
 		// If the profile is the default one and the label exists in the node,
 		// it should be removed.
 		if isDefaultProfile {
-			if _, profileLabelExists := node.Labels[profileLabelKey]; profileLabelExists {
-				labelsToRemove[profileLabelKey] = true
+			if _, profileLabelExists := node.Labels[constants.ProfileLabelKey]; profileLabelExists {
+				labelsToRemove[constants.ProfileLabelKey] = true
 			}
 		} else {
 			// If the profile is not the default one and the label does not exist in
 			// the node, it should be added. If the label value is outdated, it
 			// should be updated.
-			if profileLabelValue := node.Labels[profileLabelKey]; profileLabelValue != profileNamespacedName.Name {
-				labelsToAddOrChange[profileLabelKey] = profileNamespacedName.Name
+			if profileLabelValue := node.Labels[constants.ProfileLabelKey]; profileLabelValue != profileNamespacedName.Name {
+				labelsToAddOrChange[constants.ProfileLabelKey] = profileNamespacedName.Name
 			}
 		}
 
-		// Remove the legacy shared assignment labels during migration, once no
-		// DaemonSet selects nodes with it.
-		if _, profileLabelExists := node.Labels[constants.ProfileLabelKey]; profileLabelExists && !legacyLabelInUse {
-			labelsToRemove[constants.ProfileLabelKey] = true
-		}
+		// Remove old profile label key if it is present
 		if _, oldProfileLabelExists := node.Labels[agentprofile.OldProfileLabelKey]; oldProfileLabelExists {
 			labelsToRemove[agentprofile.OldProfileLabelKey] = true
 		}

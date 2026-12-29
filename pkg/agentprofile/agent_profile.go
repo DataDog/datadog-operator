@@ -68,7 +68,6 @@ func AssignNodesToProfile(profile metav1.ObjectMeta, profileRequirements []*labe
 	}
 
 	csEnabled := CreateStrategyEnabled()
-	profileLabelKey := NodeLabelKey(profile.Namespace)
 	if csEnabled && csInfo[profileNSName] == nil {
 		csInfo[profileNSName] = &CreateStrategyInfo{}
 	}
@@ -80,10 +79,8 @@ func AssignNodesToProfile(profile metav1.ObjectMeta, profileRequirements []*labe
 		}
 		profilesByNode[node.Name] = profileNSName
 		if csEnabled {
-			// Nodes assigned before the namespace-scoped label existed already
-			// run the profile pod, so the create strategy must not throttle them.
-			needsLabel := node.Labels[profileLabelKey] != profile.Name &&
-				node.Labels[constants.ProfileLabelKey] != profile.Name
+			profileLabelValue, labelExists := node.Labels[constants.ProfileLabelKey]
+			needsLabel := !labelExists || profileLabelValue != profile.Name
 			if needsLabel {
 				csInfo[profileNSName].nodesNeedingLabel = append(csInfo[profileNSName].nodesNeedingLabel, node.Name)
 			} else {
@@ -142,15 +139,9 @@ func DefaultProfile() v1alpha1.DatadogAgentProfile {
 	}
 }
 
-// NodeLabelKey returns the profile assignment label for an Agent namespace.
-// The namespace is part of the DNS prefix so even a 63-character namespace fits.
-func NodeLabelKey(namespace string) string {
-	return namespace + "." + constants.ProfileLabelKey
-}
-
-func AffinityOverride(profile *v1alpha1.DatadogAgentProfile, namespace string) *v1.Affinity {
+func AffinityOverride(profile *v1alpha1.DatadogAgentProfile) *v1.Affinity {
 	if IsDefaultProfile(profile.Namespace, profile.Name) {
-		return affinityOverrideForDefaultProfile(namespace)
+		return affinityOverrideForDefaultProfile()
 	}
 
 	affinity := &v1.Affinity{
@@ -165,7 +156,7 @@ func AffinityOverride(profile *v1alpha1.DatadogAgentProfile, namespace string) *
 		RequiredDuringSchedulingIgnoredDuringExecution: &v1.NodeSelector{
 			NodeSelectorTerms: []v1.NodeSelectorTerm{
 				{
-					MatchExpressions: append(profile.Spec.ProfileAffinity.ProfileNodeAffinity, profileLabelKeyNSR(profile.Name, namespace)),
+					MatchExpressions: append(profile.Spec.ProfileAffinity.ProfileNodeAffinity, profileLabelKeyNSR(profile.Name)),
 				},
 			},
 		},
@@ -175,10 +166,11 @@ func AffinityOverride(profile *v1alpha1.DatadogAgentProfile, namespace string) *
 }
 
 // profileLabelKeyNSR returns the NodeSelectorRequirement for a profile to be
-// applied to nodes assigned to it in the Agent namespace.
-func profileLabelKeyNSR(profileName, namespace string) v1.NodeSelectorRequirement {
+// applied to nodes with the following label:
+// agent.datadoghq.com/datadogagentprofile:<profile-name>
+func profileLabelKeyNSR(profileName string) v1.NodeSelectorRequirement {
 	return v1.NodeSelectorRequirement{
-		Key:      NodeLabelKey(namespace),
+		Key:      constants.ProfileLabelKey,
 		Operator: v1.NodeSelectorOpIn,
 		Values:   []string{profileName},
 	}
@@ -186,8 +178,8 @@ func profileLabelKeyNSR(profileName, namespace string) v1.NodeSelectorRequiremen
 
 // affinityOverrideForDefaultProfile returns the affinity override that should
 // be applied to the default profile. The default profile should be applied to
-// all nodes without a profile assignment in the Agent namespace.
-func affinityOverrideForDefaultProfile(namespace string) *v1.Affinity {
+// all nodes that don't have the agent.datadoghq.com/datadogagentprofile label.
+func affinityOverrideForDefaultProfile() *v1.Affinity {
 	return &v1.Affinity{
 		NodeAffinity: &v1.NodeAffinity{
 			RequiredDuringSchedulingIgnoredDuringExecution: &v1.NodeSelector{
@@ -195,7 +187,7 @@ func affinityOverrideForDefaultProfile(namespace string) *v1.Affinity {
 					{
 						MatchExpressions: []v1.NodeSelectorRequirement{
 							{
-								Key:      NodeLabelKey(namespace),
+								Key:      constants.ProfileLabelKey,
 								Operator: v1.NodeSelectorOpDoesNotExist,
 							},
 						},
