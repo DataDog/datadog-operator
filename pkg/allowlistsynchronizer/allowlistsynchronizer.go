@@ -23,8 +23,9 @@ import (
 const DefaultWorkloadAllowlistVersion = "v1.0.8"
 
 // previousWorkloadAllowlistVersion remains synchronized while the new default
-// propagates across GKE node versions, so Agent pods stay admitted on clusters
-// that only have the previous version.
+// propagates across GKE node versions. On clusters that only have it, pods stay
+// admitted only for Agents below 7.86 or DatadogAgents pinned to v1.0.7: an
+// unpinned 7.86+ Agent mounts host-passwd, which only v1.0.8 allows.
 const previousWorkloadAllowlistVersion = "v1.0.7"
 
 // DefaultCSIWorkloadAllowlistVersion is the default version of the Datadog CSI
