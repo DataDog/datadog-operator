@@ -175,7 +175,7 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 			}
 			continue
 		}
-		if reason := invalidName(obj, group.Name); reason != "" {
+		if reason := invalidName(obj, ddaSpec, group.Name); reason != "" {
 			skip(group, reason)
 			continue
 		}
@@ -212,8 +212,8 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 	}
 	switch {
 	case len(core.Checks) == 0:
-	case invalidName(obj, core.Name) != "":
-		skip(core, invalidName(obj, core.Name))
+	case invalidName(obj, ddaSpec, core.Name) != "":
+		skip(core, invalidName(obj, ddaSpec, core.Name))
 	case !utils.IsAboveMinVersion(groupVersion(ddaSpec, core), groupsMinVersion, nil):
 		skip(core, fmt.Sprintf("requires a runner image 7.86 or later, got %s", groupVersion(ddaSpec, core)))
 	default:
@@ -235,12 +235,12 @@ func annotationGroups(obj metav1.Object) ([]Group, error) {
 }
 
 // invalidName returns why a group name can't name its Deployment, or "" when it can.
-func invalidName(obj metav1.Object, name string) string {
+func invalidName(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, name string) string {
 	if msgs := k8svalidation.IsDNS1123Label(name); len(msgs) > 0 {
 		return strings.Join(msgs, "; ")
 	}
 	// The Deployment name is also used as a label value, which can't exceed 63 characters.
-	if deployment := GetClusterChecksRunnerGroupName(obj, name); len(deployment) > k8svalidation.LabelValueMaxLength {
+	if deployment := GetClusterChecksRunnerGroupName(obj, ddaSpec, name); len(deployment) > k8svalidation.LabelValueMaxLength {
 		return fmt.Sprintf("Deployment name %q is longer than %d characters", deployment, k8svalidation.LabelValueMaxLength)
 	}
 	return ""

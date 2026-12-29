@@ -159,7 +159,7 @@ func (r *Reconciler) latestClusterChecksRunnerGroupStatuses(ctx context.Context,
 // pod template.
 func (r *Reconciler) clusterChecksRunnerGroupAvailable(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, groupName string) (bool, error) {
 	deployment := &appsv1.Deployment{}
-	key := types.NamespacedName{Namespace: ddai.Namespace, Name: componentccr.GetClusterChecksRunnerGroupName(ddai, groupName)}
+	key := types.NamespacedName{Namespace: ddai.Namespace, Name: componentccr.GetClusterChecksRunnerGroupName(ddai, &ddai.Spec, groupName)}
 	if err := r.client.Get(ctx, key, deployment); err != nil {
 		return false, client.IgnoreNotFound(err)
 	}
@@ -232,8 +232,8 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 	return r.createOrUpdateDeployment(ctx, ddai, deployment, params.Status, noopComponentUpdateStatus)
 }
 
-// runnerOverrideForGroup returns the component-level override without the fields each group owns: its Deployment name
-// and replica count.
+// runnerOverrideForGroup returns the component-level override without the fields that differ for each group: its
+// Deployment name, which the Operator derives from the override's, and its replica count.
 func runnerOverrideForGroup(runnerOverride *datadoghqv2alpha1.DatadogAgentComponentOverride) *datadoghqv2alpha1.DatadogAgentComponentOverride {
 	if runnerOverride == nil {
 		return nil
@@ -244,7 +244,7 @@ func runnerOverrideForGroup(runnerOverride *datadoghqv2alpha1.DatadogAgentCompon
 	return runnerOverride
 }
 
-// groupOverride returns the group's override without a Deployment name, which the Operator derives from the group name.
+// groupOverride returns the group's override without a Deployment name, which the Operator derives.
 func groupOverride(groupOverride *datadoghqv2alpha1.DatadogAgentComponentOverride) *datadoghqv2alpha1.DatadogAgentComponentOverride {
 	if groupOverride == nil || groupOverride.Name == nil {
 		return groupOverride
@@ -254,6 +254,8 @@ func groupOverride(groupOverride *datadoghqv2alpha1.DatadogAgentComponentOverrid
 	return groupOverride
 }
 
+// cleanupOrphanedClusterChecksRunnerGroups deletes the Deployments of groups no longer declared, and the previous
+// Deployment of a renamed group once the new one has an available runner, so the group's checks always have a runner.
 func (r *Reconciler) cleanupOrphanedClusterChecksRunnerGroups(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, groups []componentccr.Group) error {
 	wanted := make(map[string]struct{}, len(groups))
 	for _, group := range groups {
@@ -277,7 +279,16 @@ func (r *Reconciler) cleanupOrphanedClusterChecksRunnerGroups(ctx context.Contex
 			continue
 		}
 		if _, stillWanted := wanted[groupName]; stillWanted {
-			continue
+			if deployment.Name == componentccr.GetClusterChecksRunnerGroupName(ddai, &ddai.Spec, groupName) {
+				continue
+			}
+			available, err := r.clusterChecksRunnerGroupAvailable(ctx, ddai, groupName)
+			if err != nil {
+				return err
+			}
+			if !available {
+				continue
+			}
 		}
 		if _, err := r.deleteDeploymentWithEvent(ctx, ddai, deployment); err != nil {
 			return err

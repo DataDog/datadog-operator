@@ -334,7 +334,7 @@ func TestReconcileClusterChecksRunnerGroups_ComponentOverrideApplied(t *testing.
 
 func TestClusterChecksRunnerGroupsAgentNotReadyToleration(t *testing.T) {
 	groups := []componentccr.Group{{Name: "ksm", Checks: []string{"kubernetes_state_core"}}}
-	name := componentccr.GetClusterChecksRunnerGroupName(newTestDDAI("foo", groups, false), "ksm")
+	name := "foo-cluster-checks-runner-ksm"
 
 	deployments := reconcileGroups(t, newTestDDAI("foo", groups, false), true, ReconcilerOptions{UntaintControllerEnabled: true})
 	assert.Contains(t, deployments[name].Spec.Template.Spec.Tolerations, untaint.AgentNotReadyEqualToleration())
@@ -353,7 +353,7 @@ func TestReconcileClusterChecksRunnerGroupsRequiresAgent786(t *testing.T) {
 	assert.Empty(t, reconcileGroups(t, ddai, true))
 }
 
-func TestReconcileClusterChecksRunnerGroupsDoNotInheritNameOrReplicas(t *testing.T) {
+func TestReconcileClusterChecksRunnerGroupsNameAndReplicas(t *testing.T) {
 	groups := []componentccr.Group{
 		{Name: "http", Checks: []string{"http_check"}},
 		{Name: "redis", Checks: []string{"redisdb"}, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Name: new("renamed"), Replicas: new(int32(3))}},
@@ -365,11 +365,34 @@ func TestReconcileClusterChecksRunnerGroupsDoNotInheritNameOrReplicas(t *testing
 
 	deployments := reconcileGroups(t, ddai, true)
 	require.Len(t, deployments, 2)
-	require.Contains(t, deployments, "foo-cluster-checks-runner-http")
-	require.Contains(t, deployments, "foo-cluster-checks-runner-redis")
-	assert.Nil(t, deployments["foo-cluster-checks-runner-http"].Spec.Replicas)
-	assert.Equal(t, int32(3), *deployments["foo-cluster-checks-runner-redis"].Spec.Replicas)
+	require.Contains(t, deployments, "custom-runners-http")
+	require.Contains(t, deployments, "custom-runners-redis", "a group's own name override is ignored")
+	assert.Equal(t, "custom-runners-http", deployments["custom-runners-http"].Spec.Selector.MatchLabels[kubernetes.AppKubernetesInstanceLabelKey])
+	assert.Nil(t, deployments["custom-runners-http"].Spec.Replicas)
+	assert.Equal(t, int32(3), *deployments["custom-runners-redis"].Spec.Replicas)
 	assert.Equal(t, int32(6), *runnerOverride.Replicas, "the DDAI's own override must not be mutated")
+}
+
+func TestReconcileClusterChecksRunnerGroupsRename(t *testing.T) {
+	ctx := context.Background()
+	ddai := newTestDDAI("foo", nil, true)
+	r := newTestReconciler(testScheme())
+	require.NoError(t, reconcileGroupsWith(r, ddai, true))
+	require.Contains(t, listDeployments(t, r), "foo-cluster-checks-runner-core")
+
+	ddai.Spec.Override[datadoghqv2alpha1.ClusterChecksRunnerComponentName].Name = new("custom-runners")
+	require.NoError(t, reconcileGroupsWith(r, ddai, true))
+	deployments := listDeployments(t, r)
+	require.Contains(t, deployments, "custom-runners-core")
+	require.Contains(t, deployments, "foo-cluster-checks-runner-core", "the previous Deployment stays until the new one has an available runner")
+
+	renamed := deployments["custom-runners-core"]
+	renamed.Status = appsv1.DeploymentStatus{ObservedGeneration: renamed.Generation, Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}
+	require.NoError(t, r.client.Status().Update(ctx, &renamed))
+	require.NoError(t, reconcileGroupsWith(r, ddai, true))
+	deployments = listDeployments(t, r)
+	assert.NotContains(t, deployments, "foo-cluster-checks-runner-core")
+	assert.Contains(t, deployments, "custom-runners-core")
 }
 
 func TestReconcileClusterChecksRunnerGroupsDisabledRunners(t *testing.T) {
@@ -510,7 +533,7 @@ func TestReconcileClusterChecksRunnerGroupsServiceAccount(t *testing.T) {
 func newGroupDeployment(ddai *datadoghqv1alpha1.DatadogAgentInternal, groupName string, generation int64, status appsv1.DeploymentStatus) *appsv1.Deployment {
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:       componentccr.GetClusterChecksRunnerGroupName(ddai, groupName),
+			Name:       componentccr.GetClusterChecksRunnerGroupName(ddai, &ddai.Spec, groupName),
 			Namespace:  ddai.Namespace,
 			Generation: generation,
 		},

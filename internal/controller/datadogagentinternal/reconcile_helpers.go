@@ -235,7 +235,7 @@ func (r *Reconciler) cleanupOldCCRDeployments(ctx context.Context, ddai *v1alpha
 		kubernetes.AppKubernetesManageByLabelKey:   "datadog-operator",
 		kubernetes.AppKubernetesPartOfLabelKey:     object.NewPartOfLabelValue(ddai).String(),
 	}
-	deploymentName := getDeploymentNameFromCCR(ddai)
+	deploymentName := componentccr.GetClusterChecksRunnerDeploymentName(ddai, &ddai.Spec)
 	deploymentList := appsv1.DeploymentList{}
 	if err := r.client.List(ctx, &deploymentList, matchLabels); err != nil {
 		return err
@@ -251,18 +251,6 @@ func (r *Reconciler) cleanupOldCCRDeployments(ctx context.Context, ddai *v1alpha
 		}
 	}
 	return nil
-}
-
-// getDeploymentNameFromCCR returns the expected CCR deployment name based on
-// the DDAI name and clusterChecksRunner name override
-func getDeploymentNameFromCCR(ddai *v1alpha1.DatadogAgentInternal) string {
-	deploymentName := componentccr.GetClusterChecksRunnerName(ddai)
-	if componentOverride, ok := ddai.Spec.Override[datadoghqv2alpha1.ClusterChecksRunnerComponentName]; ok {
-		if componentOverride.Name != nil && *componentOverride.Name != "" {
-			deploymentName = *componentOverride.Name
-		}
-	}
-	return deploymentName
 }
 
 // cleanupOldOtelAgentGatewayDeployments deletes OTel Agent Gateway deployments when
