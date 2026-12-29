@@ -23,12 +23,8 @@ import (
 const DefaultWorkloadAllowlistVersion = "v1.0.8"
 
 // previousWorkloadAllowlistVersion remains synchronized while the new default
-// propagates across GKE node versions. Google rolls out a newly published
-// allowlist gradually, so a cluster can briefly see only the previous version.
-// Without it, the default synchronizer would request only v1.0.8 and Autopilot
-// would reject every Agent pod on such clusters, including older Agents that do
-// not need v1.0.8. Mirrors previousCSIWorkloadAllowlistVersion. Remove it (or
-// move it forward) once the default is available on all supported GKE versions.
+// propagates across GKE node versions, so Agent pods stay admitted on clusters
+// that only have the previous version.
 const previousWorkloadAllowlistVersion = "v1.0.7"
 
 // DefaultCSIWorkloadAllowlistVersion is the default version of the Datadog CSI
@@ -108,6 +104,7 @@ func resolveWorkloadAllowlistVersionWithDefault(version, defaultVersion string) 
 }
 
 func applyAllowlistSynchronizerResource(k8sClient client.Client, version, partOfLabel string, commonLabels map[string]string) error {
+	// The default also syncs the previous allowlist, like the CSI driver synchronizer.
 	allowlistPaths := make([]string, 0, 2)
 	if version == DefaultWorkloadAllowlistVersion && version != previousWorkloadAllowlistVersion {
 		allowlistPaths = append(allowlistPaths, workloadAllowlistPath(previousWorkloadAllowlistVersion))
