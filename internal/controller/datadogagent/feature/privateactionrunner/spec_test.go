@@ -550,6 +550,100 @@ func TestPrivateActionRunnerDoesNotReadUnneededCustomConfigurations(t *testing.T
 	assert.False(t, req.ClusterAgent.IsEnabled())
 }
 
+func TestPrivateActionRunnerProfileDDAISkipsClusterEnrollmentSettings(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		labels      map[string]string
+		disabled    *bool
+		features    *v2alpha1.DatadogFeatures
+		custom      v2alpha1.CustomConfig
+		wantNode    bool
+		wantErrText string
+	}{
+		{
+			name:     "profile DDAI with PAR feature and Cluster Agent ConfigMap",
+			labels:   map[string]string{constants.ProfileLabelKey: "96cpu"},
+			disabled: new(true),
+			features: &v2alpha1.DatadogFeatures{PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}},
+			custom:   v2alpha1.CustomConfig{ConfigMap: &v2alpha1.ConfigMapConfig{Name: "missing-cluster-config"}},
+			wantNode: true,
+		},
+		{
+			name:     "profile DDAI without Cluster Agent disabled override still skips read",
+			labels:   map[string]string{constants.ProfileLabelKey: "96cpu"},
+			features: &v2alpha1.DatadogFeatures{PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}},
+			custom:   v2alpha1.CustomConfig{ConfigMap: &v2alpha1.ConfigMapConfig{Name: "missing-cluster-config"}},
+			wantNode: true,
+		},
+		{
+			name:     "profile DDAI with PAR feature and invalid Cluster Agent configData",
+			labels:   map[string]string{constants.ProfileLabelKey: "96cpu"},
+			disabled: new(true),
+			features: &v2alpha1.DatadogFeatures{PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}},
+			custom:   v2alpha1.CustomConfig{ConfigData: new("private_action_runner: [")},
+			wantNode: true,
+		},
+		{
+			name:     "profile DDAI with Kubernetes Actions and Cluster Agent ConfigMap",
+			labels:   map[string]string{constants.ProfileLabelKey: "96cpu"},
+			disabled: new(true),
+			features: &v2alpha1.DatadogFeatures{KubernetesActions: &v2alpha1.KubernetesActionsFeatureConfig{Enabled: new(true)}},
+			custom:   v2alpha1.CustomConfig{ConfigMap: &v2alpha1.ConfigMapConfig{Name: "missing-cluster-config"}},
+		},
+		{
+			name:        "default DDAI with disabled Cluster Agent still validates custom ConfigMap",
+			disabled:    new(true),
+			features:    &v2alpha1.DatadogFeatures{PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}},
+			custom:      v2alpha1.CustomConfig{ConfigMap: &v2alpha1.ConfigMapConfig{Name: "missing-cluster-config"}},
+			wantNode:    true,
+			wantErrText: "a Kubernetes reader is required for custom configuration ConfigMap missing-cluster-config",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := &v2alpha1.DatadogAgent{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "default-96cpu",
+					Namespace: "default",
+					Labels:    tt.labels,
+				},
+				Spec: v2alpha1.DatadogAgentSpec{
+					Features: tt.features,
+					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+						v2alpha1.ClusterAgentComponentName: {
+							Disabled: tt.disabled,
+							CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+								v2alpha1.ClusterAgentConfigFile: tt.custom,
+							},
+						},
+					},
+				},
+			}
+			// No Kubernetes reader: profile DDAIs never manage Cluster Agent resources or RBAC.
+			f := buildPrivateActionRunnerFeature(nil).(*privateActionRunnerFeature)
+			req := f.Configure(dda, &dda.Spec, nil)
+			assert.Equal(t, tt.wantNode, req.Agent.IsEnabled())
+			assert.True(t, req.ClusterAgent.IsEnabled())
+			if tt.wantErrText != "" {
+				require.ErrorContains(t, f.configErr, tt.wantErrText)
+				return
+			}
+			require.NoError(t, f.configErr)
+
+			managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{
+				{Name: string(apicommon.CoreAgentContainerName)},
+				{Name: string(apicommon.PrivateActionRunnerContainerName)},
+			}}})
+			require.NoError(t, f.ManageNodeAgent(managers))
+			if tt.wantNode {
+				assert.Contains(t, managers.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName], &corev1.EnvVar{Name: DDPAREnabled, Value: "true"})
+				assert.NotEmpty(t, managers.VolumeMountMgr.VolumeMountsByC[apicommon.PrivateActionRunnerContainerName])
+			} else {
+				assert.Empty(t, managers.VolumeMountMgr.VolumeMountsByC[apicommon.PrivateActionRunnerContainerName])
+			}
+		})
+	}
+}
+
 func TestPrivateActionRunnerDisabledClusterAgentWarning(t *testing.T) {
 	const warning = "Warning: Private Action Runner is enabled on the Cluster Agent, but override.clusterAgent.disabled is true; the Cluster Agent will not be deployed"
 	enabled := &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}
