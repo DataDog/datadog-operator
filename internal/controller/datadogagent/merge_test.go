@@ -9,19 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apiextensions-apiserver/pkg/controller/openapi/builder"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/managedfields"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/structured-merge-diff/v6/typed"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
+	"github.com/DataDog/datadog-operator/pkg/agentprofile"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 )
 
 func Test_ssaMergeCRD(t *testing.T) {
@@ -211,15 +218,15 @@ func Test_ssaMergeCRD(t *testing.T) {
 		fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(&tt.ddai, crd).Build()
 		eventBroadcaster := record.NewBroadcaster()
 		recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_ssaMergeCRD"})
-		fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
+		crdMerger, err := newCRDMerger(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
 		require.NoError(t, err)
 
 		t.Run(tt.name, func(t *testing.T) {
 			r := &Reconciler{
-				client:       fakeClient,
-				scheme:       sch,
-				recorder:     recorder,
-				fieldManager: fieldManager,
+				client:    fakeClient,
+				scheme:    sch,
+				recorder:  recorder,
+				crdMerger: crdMerger,
 			}
 
 			crd := &apiextensionsv1.CustomResourceDefinition{}
@@ -312,14 +319,14 @@ func Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields(t *testing.T) {
 	fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(&ddai, crd).Build()
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields"})
-	fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
+	crdMerger, err := newCRDMerger(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
 	require.NoError(t, err)
 
 	r := &Reconciler{
-		client:       fakeClient,
-		scheme:       sch,
-		recorder:     recorder,
-		fieldManager: fieldManager,
+		client:    fakeClient,
+		scheme:    sch,
+		recorder:  recorder,
+		crdMerger: crdMerger,
 	}
 
 	ctx, checkLogs := tracedLogContext(t)
@@ -552,5 +559,205 @@ func Test_objectIdentityKV(t *testing.T) {
 			"ddai_profile", "profile-a",
 			"ddai_datadogAgent", "dda-name",
 		}, kv)
+	})
+}
+
+func Test_applyProfilesToDDAISpec_MatchesFieldManagerApply(t *testing.T) {
+	sch := k8sruntime.NewScheme()
+	_ = scheme.AddToScheme(sch)
+	_ = v1alpha1.AddToScheme(sch)
+	_ = v2alpha1.AddToScheme(sch)
+	_ = corev1.AddToScheme(sch)
+	_ = apiextensionsv1.AddToScheme(sch)
+
+	crd, err := getDDAICRDFromConfig(sch)
+	require.NoError(t, err)
+
+	fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(crd).Build()
+	merger, err := newCRDMerger(t.Context(), fakeClient, sch, getDDAIGVK())
+	require.NoError(t, err)
+
+	// Build a reference managedfields.FieldManager from the same CRD schema to compare outputs.
+	s, err := builder.BuildOpenAPIV3(crd, getDDAIGVK().Version, builder.Options{})
+	require.NoError(t, err)
+	tc, err := managedfields.NewTypeConverter(s.Components.Schemas, false)
+	require.NoError(t, err)
+	refFM, err := managedfields.NewDefaultCRDFieldManager(tc, sch, sch, sch, getDDAIGVK(), getDDAIGVK().GroupVersion(), "", nil)
+	require.NoError(t, err)
+
+	baseDDAI := &v1alpha1.DatadogAgentInternal{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "datadog",
+			Namespace: "default",
+			Labels:    map[string]string{apicommon.DatadogAgentNameLabelKey: "datadog"},
+		},
+		Spec: v2alpha1.DatadogAgentSpec{
+			Global: &v2alpha1.GlobalConfig{
+				ClusterName:  new("test-cluster"),
+				CommonLabels: map[string]string{"team": "platform", "env": "prod"},
+			},
+			Features: &v2alpha1.DatadogFeatures{
+				APM: &v2alpha1.APMFeatureConfig{Enabled: new(true)},
+			},
+			Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {
+					Env: []corev1.EnvVar{
+						{Name: "EXISTING", Value: "base"},
+						{Name: "SHARED", Value: "from-base"},
+					},
+					Labels: map[string]string{"base": "label"},
+				},
+			},
+		},
+	}
+
+	defaultProfile := agentprofile.DefaultProfile()
+	userProfile := &v1alpha1.DatadogAgentProfile{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "gpu-pool",
+			Namespace: "default",
+		},
+		Spec: v1alpha1.DatadogAgentProfileSpec{
+			ProfileAffinity: &v1alpha1.ProfileAffinity{
+				ProfileNodeAffinity: []corev1.NodeSelectorRequirement{
+					{Key: "pool", Operator: corev1.NodeSelectorOpIn, Values: []string{"gpu"}},
+				},
+			},
+			Config: &v2alpha1.DatadogAgentSpec{
+				Features: &v2alpha1.DatadogFeatures{
+					GPU: &v2alpha1.GPUFeatureConfig{Enabled: new(true)},
+				},
+				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.NodeAgentComponentName: {
+						PriorityClassName: new("system-node-critical"),
+						Labels:            map[string]string{"pool": "gpu"},
+						Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
+							apicommon.CoreAgentContainerName: {
+								Env: []corev1.EnvVar{
+									{Name: "SHARED", Value: "from-profile"},
+									{Name: "NEW", Value: "added"},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	userProfileBefore := userProfile.DeepCopy()
+
+	r := &Reconciler{
+		client:    fakeClient,
+		scheme:    sch,
+		crdMerger: merger,
+	}
+
+	got, err := r.applyProfilesToDDAISpec(t.Context(), baseDDAI, baseDDAI, []*v1alpha1.DatadogAgentProfile{&defaultProfile, userProfile.DeepCopy()})
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+
+	// Verify each merged DDAI matches managedfields.FieldManager.Apply identically (ignoring unused ManagedFields).
+	for i, profile := range []*v1alpha1.DatadogAgentProfile{&defaultProfile, userProfileBefore} {
+		orig := baseDDAI.DeepCopy()
+		patch := baseDDAI.DeepCopy()
+		setProfileSpec(patch, profile.DeepCopy())
+		require.NoError(t, setProfileDDAIMeta(patch, profile))
+		orig.GetObjectKind().SetGroupVersionKind(getDDAIGVK())
+		patch.GetObjectKind().SetGroupVersionKind(getDDAIGVK())
+
+		refObj, err := refFM.Apply(orig, patch, "datadog-operator", true)
+		require.NoError(t, err)
+		want := refObj.(*v1alpha1.DatadogAgentInternal)
+		want.ManagedFields = nil
+		_, err = comparison.SetMD5GenerationAnnotation(&want.ObjectMeta, want.Spec, constants.MD5DDAIDeploymentAnnotationKey)
+		require.NoError(t, err)
+
+		assert.True(t, apiequality.Semantic.DeepEqual(want, got[i]), "mismatch for profile %s", profile.Name)
+		assert.Equal(t, want.Annotations, got[i].Annotations, "annotation/hash mismatch for profile %s", profile.Name)
+	}
+}
+
+type stubTypeConverter struct {
+	managedfields.TypeConverter
+	typedToObj    k8sruntime.Object
+	typedToObjErr error
+}
+
+func (s stubTypeConverter) TypedToObject(value *typed.TypedValue) (k8sruntime.Object, error) {
+	if s.typedToObjErr != nil {
+		return nil, s.typedToObjErr
+	}
+	if s.typedToObj != nil {
+		return s.typedToObj, nil
+	}
+	return s.TypeConverter.TypedToObject(value)
+}
+
+func Test_crdMerger_merge_Errors(t *testing.T) {
+	sch := k8sruntime.NewScheme()
+	require.NoError(t, v1alpha1.AddToScheme(sch))
+	require.NoError(t, apiextensionsv1.AddToScheme(sch))
+
+	crd, err := getDDAICRDFromConfig(sch)
+	require.NoError(t, err)
+	fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(crd).Build()
+
+	merger, err := newCRDMerger(t.Context(), fakeClient, sch, getDDAIGVK())
+	require.NoError(t, err)
+
+	validDDAI := func() *v1alpha1.DatadogAgentInternal {
+		obj := &v1alpha1.DatadogAgentInternal{
+			ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"},
+		}
+		obj.SetGroupVersionKind(getDDAIGVK())
+		return obj
+	}
+
+	t.Run("base conversion error", func(t *testing.T) {
+		_, err := merger.merge(&corev1.Pod{}, validDDAI())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to convert base object")
+	})
+
+	t.Run("patch ObjectToTyped error", func(t *testing.T) {
+		badPatch := &unstructured.Unstructured{
+			Object: map[string]any{
+				"apiVersion": "datadoghq.com/v1alpha1",
+				"kind":       "DatadogAgentInternal",
+				"metadata":   map[string]any{"name": "foo"},
+				"spec":       map[string]any{"unknownField": true},
+			},
+		}
+		_, err := merger.merge(validDDAI(), badPatch)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to convert patch object to typed value")
+	})
+
+	t.Run("TypedToObject error", func(t *testing.T) {
+		m := &crdMerger{
+			typeConverter: stubTypeConverter{
+				TypeConverter: merger.typeConverter,
+				typedToObjErr: errors.New("boom"),
+			},
+			scheme: sch,
+			gvk:    getDDAIGVK(),
+		}
+		_, err := m.merge(validDDAI(), validDDAI())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to convert merged value to object")
+	})
+
+	t.Run("merged object conversion error", func(t *testing.T) {
+		m := &crdMerger{
+			typeConverter: stubTypeConverter{
+				TypeConverter: merger.typeConverter,
+				typedToObj:    &corev1.Pod{},
+			},
+			scheme: sch,
+			gvk:    getDDAIGVK(),
+		}
+		_, err := m.merge(validDDAI(), validDDAI())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to convert merged object to")
 	})
 }

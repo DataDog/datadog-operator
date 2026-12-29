@@ -24,17 +24,29 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/structured-merge-diff/v6/typed"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
 const (
-	defaultOperatorManager = "datadog-operator"
-	ddaiCRDName            = "datadogagentinternals.datadoghq.com"
+	ddaiCRDName = "datadogagentinternals.datadoghq.com"
 )
 
-func newFieldManager(ctx context.Context, client client.Client, scheme *runtime.Scheme, objGVK schema.GroupVersionKind) (*managedfields.FieldManager, error) {
+// crdMerger merges two custom resource objects in memory using the CRD's
+// OpenAPI v3 schema. Unlike managedfields.FieldManager, it ignores
+// metadata.managedFields. Profile merges build base and profile DDAIs in memory
+// without managedFields, so this is safe today; if a caller ever needs
+// managedFields pruning or conflict detection, use managedfields.FieldManager
+// instead.
+type crdMerger struct {
+	typeConverter managedfields.TypeConverter
+	scheme        *runtime.Scheme
+	gvk           schema.GroupVersionKind
+}
+
+func newCRDMerger(ctx context.Context, client client.Client, scheme *runtime.Scheme, objGVK schema.GroupVersionKind) (*crdMerger, error) {
 	crd := &apiextensionsv1.CustomResourceDefinition{}
 	if err := client.Get(ctx, types.NamespacedName{Name: ddaiCRDName}, crd); err != nil {
 		return nil, fmt.Errorf("failed to get CRD %s: %w", ddaiCRDName, err)
@@ -50,32 +62,49 @@ func newFieldManager(ctx context.Context, client client.Client, scheme *runtime.
 		return nil, fmt.Errorf("failed to create type converter: %w", err)
 	}
 
-	fm, err := managedfields.NewDefaultCRDFieldManager(
-		typeConverter,         // typeConverter
-		scheme,                // objectConverter
-		scheme,                // objectDefaulter
-		scheme,                // objectCreater
-		objGVK,                // kind
-		objGVK.GroupVersion(), // hub
-		"",                    // subresource
-		nil,                   // resetFields
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create field manager: %w", err)
-	}
-
-	return fm, nil
+	return &crdMerger{
+		typeConverter: typeConverter,
+		scheme:        scheme,
+		gvk:           objGVK,
+	}, nil
 }
 
-// ssaMergeCRD merges two custom resource objects using server-side apply without applying the result in k8s
+// merge applies patch on top of base using the CRD schema, without ManagedFields tracking.
+func (m *crdMerger) merge(base, patch runtime.Object) (runtime.Object, error) {
+	versionedBase, err := m.scheme.ConvertToVersion(base, m.gvk.GroupVersion())
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert base object: %w", err)
+	}
+	typedBase, err := m.typeConverter.ObjectToTyped(versionedBase, typed.AllowDuplicates)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert base object to typed value: %w", err)
+	}
+	typedPatch, err := m.typeConverter.ObjectToTyped(patch)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert patch object to typed value: %w", err)
+	}
+	merged, err := typedBase.Merge(typedPatch)
+	if err != nil {
+		return nil, fmt.Errorf("failed to merge objects: %w", err)
+	}
+	unstructuredObj, err := m.typeConverter.TypedToObject(merged)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert merged value to object: %w", err)
+	}
+	result, err := m.scheme.UnsafeConvertToVersion(unstructuredObj, m.gvk.GroupVersion())
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert merged object to %s: %w", m.gvk.GroupVersion(), err)
+	}
+	m.scheme.Default(result)
+	return result, nil
+}
+
+// ssaMergeCRD merges two custom resource objects using server-side apply semantics without applying the result in k8s.
 func (r *Reconciler) ssaMergeCRD(ctx context.Context, original, modified runtime.Object) (runtime.Object, error) {
-	// Server side apply
-	// `datadog-operator` is the manager for managed fields
-	// Set force=true to override conflicts
-	newObj, err := r.fieldManager.Apply(original, modified, defaultOperatorManager, true)
+	newObj, err := r.crdMerger.merge(original, modified)
 	if err != nil {
 		// Backward-compatibility: if the installed CRD schema is older than the operator code,
-		// managedfields apply fails with "field not declared in schema".
+		// schema conversion fails with "field not declared in schema".
 		//
 		// This merge is used to compute a desired object (not directly applied); when
 		// the apiserver CRD is outdated, these unknown fields are pruned anyway.
@@ -94,7 +123,7 @@ func (r *Reconciler) ssaMergeCRD(ctx context.Context, original, modified runtime
 		}
 
 		var retryErr error
-		newObj, retryErr = r.fieldManager.Apply(orig, mod, defaultOperatorManager, true)
+		newObj, retryErr = r.crdMerger.merge(orig, mod)
 		if retryErr != nil {
 			// If we still fail, return the original error to avoid masking other issues.
 			return nil, fmt.Errorf("failed to apply merge: %w", err)

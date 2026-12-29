@@ -364,15 +364,15 @@ func Test_computeProfileMerge(t *testing.T) {
 		fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(&tt.ddai, crd).Build()
 		eventBroadcaster := record.NewBroadcaster()
 		recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_computeProfileMerge"})
-		fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
+		crdMerger, err := newCRDMerger(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
 		require.NoError(t, err)
 
 		t.Run(tt.name, func(t *testing.T) {
 			r := &Reconciler{
-				client:       fakeClient,
-				scheme:       sch,
-				recorder:     recorder,
-				fieldManager: fieldManager,
+				client:    fakeClient,
+				scheme:    sch,
+				recorder:  recorder,
+				crdMerger: crdMerger,
 			}
 
 			crd := &apiextensionsv1.CustomResourceDefinition{}
@@ -447,12 +447,12 @@ func Test_computeProfileMergeEnforcesAutopilotRegistry(t *testing.T) {
 			crd, err := getDDAICRDFromConfig(sch)
 			require.NoError(t, err)
 			fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(ddai, crd).Build()
-			fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
+			crdMerger, err := newCRDMerger(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
 			require.NoError(t, err)
 			r := &Reconciler{
-				client:       fakeClient,
-				scheme:       sch,
-				fieldManager: fieldManager,
+				client:    fakeClient,
+				scheme:    sch,
+				crdMerger: crdMerger,
 			}
 
 			mergedDDAI, err := r.computeProfileMerge(context.Background(), ddai, profile)
@@ -546,12 +546,12 @@ func Test_computeProfileMergeHostProfiler(t *testing.T) {
 			crd, err := getDDAICRDFromConfig(sch)
 			require.NoError(t, err)
 			fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(ddai, crd).Build()
-			fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
+			crdMerger, err := newCRDMerger(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
 			require.NoError(t, err)
 			r := &Reconciler{
-				client:       fakeClient,
-				scheme:       sch,
-				fieldManager: fieldManager,
+				client:    fakeClient,
+				scheme:    sch,
+				crdMerger: crdMerger,
 			}
 
 			mergedDDAI, err := r.computeProfileMerge(context.Background(), ddai, profile)
