@@ -31,9 +31,9 @@ type securityContextManagerImpl struct {
 }
 
 func (impl *securityContextManagerImpl) AddCapabilitiesToContainer(capabilities []corev1.Capability, containerName common.AgentContainerName) {
-	for i, container := range impl.podTmpl.Spec.Containers {
-		if container.Name == string(containerName) {
-			if container.SecurityContext == nil {
+	for i := range impl.podTmpl.Spec.Containers {
+		if impl.podTmpl.Spec.Containers[i].Name == string(containerName) {
+			if impl.podTmpl.Spec.Containers[i].SecurityContext == nil {
 				impl.podTmpl.Spec.Containers[i].SecurityContext = &corev1.SecurityContext{}
 			}
 			if impl.podTmpl.Spec.Containers[i].SecurityContext.Capabilities == nil {

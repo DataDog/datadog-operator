@@ -84,8 +84,8 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 	// profilesByNode maps node name to profile
 	// it is pre-populated with the default profile
 	profilesByNode := make(map[string]types.NamespacedName, len(nodeList))
-	for _, node := range nodeList {
-		profilesByNode[node.Name] = types.NamespacedName{Namespace: "", Name: "default"}
+	for i := range nodeList {
+		profilesByNode[nodeList[i].Name] = types.NamespacedName{Namespace: "", Name: "default"}
 	}
 
 	// csInfo holds create strategy data per profile
@@ -147,7 +147,7 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 
 	r.markCrossNamespaceProfiles(ctx, dsNSName.Namespace, now)
 
-	if err := r.labelNodesWithProfiles(ctx, profilesByNode); err != nil {
+	if err := r.labelNodesWithProfiles(ctx, profilesByNode, nodeList); err != nil {
 		return appliedProfiles, fmt.Errorf("unable to label nodes with profiles: %w", err)
 	}
 
