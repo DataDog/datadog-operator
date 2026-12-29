@@ -386,6 +386,16 @@ func TestReconcileClusterChecksRunnerGroupsRename(t *testing.T) {
 	require.Contains(t, deployments, "custom-runners-core")
 	require.Contains(t, deployments, "foo-cluster-checks-runner-core", "the previous Deployment stays until the new one has an available runner")
 
+	fakeClient := r.client
+	r.client = interceptor.NewClient(fakeClient.(client.WithWatch), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("read error")
+		},
+	})
+	require.Error(t, r.cleanupOrphanedClusterChecksRunnerGroups(ctx, ddai, []componentccr.Group{{Name: componentccr.CoreGroupName}}))
+	r.client = fakeClient
+	require.Contains(t, listDeployments(t, r), "foo-cluster-checks-runner-core", "a read error keeps the previous Deployment")
+
 	renamed := deployments["custom-runners-core"]
 	renamed.Status = appsv1.DeploymentStatus{ObservedGeneration: renamed.Generation, Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}
 	require.NoError(t, r.client.Status().Update(ctx, &renamed))
