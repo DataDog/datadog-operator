@@ -9,10 +9,15 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr/funcr"
+	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,6 +32,7 @@ import (
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -603,4 +609,40 @@ func TestPrivateActionRunnerDisabledClusterAgentWarning(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPrivateActionRunnerDisabledClusterAgentWarningRateLimited(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	baseLogger := zapr.NewLogger(zap.New(core))
+	limiter := loglimit.NewLimiter(10*time.Minute, 128)
+
+	dda := &v2alpha1.DatadogAgent{
+		ObjectMeta: metav1.ObjectMeta{Name: "datadog", Namespace: "default", Generation: 1},
+		Spec: v2alpha1.DatadogAgentSpec{
+			Features: &v2alpha1.DatadogFeatures{
+				PrivateActionRunner: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)},
+			},
+			Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterAgentComponentName: {Disabled: new(true)},
+			},
+		},
+	}
+
+	reconcile := func() {
+		opts := &feature.Options{
+			Logger: loglimit.Attach(baseLogger, limiter, loglimit.ScopeFromObject(dda)),
+		}
+		buildPrivateActionRunnerFeature(opts).Configure(dda, &dda.Spec, nil)
+	}
+
+	reconcile()
+	reconcile()
+	dda.Generation = 2
+	reconcile()
+
+	require.Equal(t, 3, logs.Len())
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[0].Level)
+	assert.Contains(t, logs.All()[0].Message, "Warning: Private Action Runner is enabled on the Cluster Agent")
+	assert.Equal(t, zapcore.DebugLevel, logs.All()[1].Level)
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[2].Level)
 }
