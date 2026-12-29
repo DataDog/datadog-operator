@@ -6,6 +6,7 @@
 package datadogagentinternal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,8 @@ import (
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilerrors "k8s.io/apimachinery/pkg/util/errors"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -31,62 +34,91 @@ import (
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
-	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/object"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
 const (
 	podAutoscalerKind = "DatadogPodAutoscaler"
 
-	coreGroupMinReplicas int32 = 1
-	// coreGroupMaxReplicas is the most replicas Operator sizing gives the group. The group claims at most three checks,
-	// so more runners would mostly stay idle.
-	coreGroupMaxReplicas int32 = 3
+	groupMinReplicas          int32 = 1
+	groupMaxReplicas          int32 = 3
+	groupTargetCPUUtilization int32 = 70
 )
 
-// coreGroupCPURequest is the runners' CPU request when the user sets none. Without a request there are no CPU or
-// replica recommendations. Vertical scaling adjusts it afterwards.
-var coreGroupCPURequest = resource.MustParse("200m")
+// groupCPURequest is the runners' CPU request when the user sets none. Without a request there are no CPU or replica
+// recommendations. Vertical scaling adjusts it afterwards.
+var groupCPURequest = resource.MustParse("200m")
 
-// coreGroupAutoscaled returns whether a DatadogPodAutoscaler scales the core group. The error reports why it doesn't
-// when the annotation asks for it.
-func (r *Reconciler) coreGroupAutoscaled(ddai *v1alpha1.DatadogAgentInternal, groups []componentccr.Group) (bool, error) {
-	if !featureutils.HasFeatureEnableAnnotation(ddai, datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling) {
-		return false, nil
+// groupAutoscaling returns the group's settings with defaults applied.
+func groupAutoscaling(group componentccr.Group) componentccr.GroupAutoscaling {
+	settings := ptr.Deref(group.Autoscaling, componentccr.GroupAutoscaling{})
+	settings.Enabled = cmp.Or(settings.Enabled, new(true))
+	settings.MinReplicas = cmp.Or(settings.MinReplicas, new(groupMinReplicas))
+	settings.MaxReplicas = cmp.Or(settings.MaxReplicas, new(groupMaxReplicas))
+	settings.TargetCPUUtilization = cmp.Or(settings.TargetCPUUtilization, new(groupTargetCPUUtilization))
+	return settings
+}
+
+// groupNotAutoscaled returns why a DatadogPodAutoscaler doesn't scale the group, or nil when it does.
+func (r *Reconciler) groupNotAutoscaled(ddai *v1alpha1.DatadogAgentInternal, group componentccr.Group) error {
+	settings := groupAutoscaling(group)
+	if !*settings.Enabled {
+		return errors.New("autoscaling.enabled is false")
 	}
-	if !slices.ContainsFunc(groups, func(group componentccr.Group) bool { return group.Name == componentccr.CoreGroupName }) {
-		return false, errors.New("the core group is not deployed")
+	if *settings.MinReplicas < 1 || *settings.MaxReplicas < *settings.MinReplicas {
+		return fmt.Errorf("invalid replica range %d to %d", *settings.MinReplicas, *settings.MaxReplicas)
+	}
+	if *settings.TargetCPUUtilization < 1 || *settings.TargetCPUUtilization > 100 {
+		return fmt.Errorf("invalid targetCPUUtilization %d", *settings.TargetCPUUtilization)
+	}
+	if group.Autoscaling == nil {
+		// Being on by default must not override a fixed count, compete with another autoscaler or stop the Cluster Agent,
+		// which exits when workload autoscaling is on and it finds no cluster name.
+		if group.Override != nil && group.Override.Replicas != nil {
+			return errors.New("the group has a fixed replica count")
+		}
+		if group.Name == componentccr.CoreGroupName && !coreGroupSizingEnabled(ddai) {
+			return errors.New("core group sizing is off")
+		}
+		if !hasClusterName(ddai) {
+			return errors.New("spec.global.clusterName is not set")
+		}
 	}
 	if version := v1alpha2.GroupVersion.String(); !r.platformInfo.IsVersionSupported(podAutoscalerKind, version) {
-		return false, fmt.Errorf("the %s %s CRD was not installed when the Operator started", version, podAutoscalerKind)
+		return fmt.Errorf("the %s %s CRD was not installed when the Operator started", version, podAutoscalerKind)
 	}
 
 	features := ddai.Spec.Features
 	// The Cluster Agent only rebalances checks when no node Agent runs them, so new runners would stay idle.
 	if !apiutils.BoolValue(features.ClusterChecks.UseClusterChecksRunners) {
-		return false, errors.New("features.clusterChecks.useClusterChecksRunners is false")
+		return errors.New("features.clusterChecks.useClusterChecksRunners is false")
 	}
 	if features.Autoscaling != nil && features.Autoscaling.Workload != nil && features.Autoscaling.Workload.Enabled != nil && !*features.Autoscaling.Workload.Enabled {
-		return false, errors.New("features.autoscaling.workload.enabled is false")
+		return errors.New("features.autoscaling.workload.enabled is false")
 	}
 	if features.AdmissionController == nil || !apiutils.BoolValue(features.AdmissionController.Enabled) {
-		return false, errors.New("the admission controller is disabled")
+		return errors.New("the admission controller is disabled")
 	}
 	if features.RemoteConfiguration == nil || !apiutils.BoolValue(features.RemoteConfiguration.Enabled) {
-		return false, errors.New("features.remoteConfiguration.enabled is false")
+		return errors.New("features.remoteConfiguration.enabled is false")
 	}
 	// Datadog computes recommendations from the DatadogPodAutoscalers the orchestrator check collects.
 	if features.OrchestratorExplorer == nil || !apiutils.BoolValue(features.OrchestratorExplorer.Enabled) {
-		return false, errors.New("features.orchestratorExplorer.enabled is false")
+		return errors.New("features.orchestratorExplorer.enabled is false")
 	}
-	return true, nil
+	return nil
 }
 
-// enableCoreGroupAutoscaling turns on workload autoscaling in the Cluster Agent when a DatadogPodAutoscaler scales the
-// core group. The spec must already be defaulted.
-func (r *Reconciler) enableCoreGroupAutoscaling(ddai *v1alpha1.DatadogAgentInternal) {
+func hasClusterName(ddai *v1alpha1.DatadogAgentInternal) bool {
+	return ddai.Spec.Global != nil && apiutils.StringValue(ddai.Spec.Global.ClusterName) != ""
+}
+
+// enableGroupAutoscaling turns on workload autoscaling in the Cluster Agent when a DatadogPodAutoscaler scales a group.
+// The spec must already be defaulted.
+func (r *Reconciler) enableGroupAutoscaling(ddai *v1alpha1.DatadogAgentInternal) {
 	groups, _ := componentccr.Groups(ddai, &ddai.Spec)
-	if autoscaled, _ := r.coreGroupAutoscaled(ddai, groups); !autoscaled {
+	if !slices.ContainsFunc(groups, func(group componentccr.Group) bool { return r.groupNotAutoscaled(ddai, group) == nil }) {
 		return
 	}
 	features := ddai.Spec.Features
@@ -114,12 +146,13 @@ func setDefaultCPURequest(podSpec *corev1.PodSpec) {
 		if container.Resources.Requests == nil {
 			container.Resources.Requests = corev1.ResourceList{}
 		}
-		container.Resources.Requests[corev1.ResourceCPU] = coreGroupCPURequest
+		container.Resources.Requests[corev1.ResourceCPU] = groupCPURequest
 	}
 }
 
-func newCoreGroupAutoscaler(ddai *v1alpha1.DatadogAgentInternal) *v1alpha2.DatadogPodAutoscaler {
-	name := componentccr.GetClusterChecksRunnerGroupName(ddai, componentccr.CoreGroupName)
+func newGroupAutoscaler(ddai *v1alpha1.DatadogAgentInternal, group componentccr.Group) *v1alpha2.DatadogPodAutoscaler {
+	name := componentccr.GetClusterChecksRunnerGroupName(ddai, group.Name)
+	settings := groupAutoscaling(group)
 	container := string(apicommon.ClusterChecksRunnersContainerName)
 	return &v1alpha2.DatadogPodAutoscaler{
 		ObjectMeta: metav1.ObjectMeta{
@@ -147,7 +180,7 @@ func newCoreGroupAutoscaler(ddai *v1alpha1.DatadogAgentInternal) *v1alpha2.Datad
 					Container: container,
 					Value: apicommon.DatadogPodAutoscalerObjectiveValue{
 						Type:        apicommon.DatadogPodAutoscalerUtilizationObjectiveValueType,
-						Utilization: new(int32(70)),
+						Utilization: settings.TargetCPUUtilization,
 					},
 				},
 			}},
@@ -160,8 +193,8 @@ func newCoreGroupAutoscaler(ddai *v1alpha1.DatadogAgentInternal) *v1alpha2.Datad
 				},
 			},
 			Constraints: &apicommon.DatadogPodAutoscalerConstraints{
-				MinReplicas: new(coreGroupMinReplicas),
-				MaxReplicas: new(coreGroupMaxReplicas),
+				MinReplicas: settings.MinReplicas,
+				MaxReplicas: settings.MaxReplicas,
 				Containers: []apicommon.DatadogPodAutoscalerContainerConstraints{
 					{Name: "*", Enabled: new(false)},
 					{
@@ -190,10 +223,10 @@ func onePodPer(seconds int32) *apicommon.DatadogPodAutoscalerScalingPolicy {
 	}
 }
 
-// reconcileCoreGroupAutoscaler creates the core group's DatadogPodAutoscaler or restores its spec. It leaves alone one
-// the DDAI doesn't own.
-func (r *Reconciler) reconcileCoreGroupAutoscaler(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) error {
-	desired := newCoreGroupAutoscaler(ddai)
+// reconcileGroupAutoscaler creates the group's DatadogPodAutoscaler or restores its spec. It leaves alone one the DDAI
+// doesn't own.
+func (r *Reconciler) reconcileGroupAutoscaler(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, group componentccr.Group) error {
+	desired := newGroupAutoscaler(ddai, group)
 	if err := controllerutil.SetControllerReference(ddai, desired, r.scheme); err != nil {
 		return err
 	}
@@ -206,7 +239,7 @@ func (r *Reconciler) reconcileCoreGroupAutoscaler(ctx context.Context, ddai *v1a
 			return fmt.Errorf("getting the DatadogPodAutoscaler: %w", err)
 		}
 		logger.Info("Creating DatadogPodAutoscaler")
-		if ddai.Spec.Global == nil || apiutils.StringValue(ddai.Spec.Global.ClusterName) == "" {
+		if !hasClusterName(ddai) {
 			logger.Info("WARNING: spec.global.clusterName is not set. The Cluster Agent exits when workload autoscaling is on and it can't detect the cluster name")
 		}
 		if err := r.client.Create(ctx, desired); err != nil {
@@ -234,25 +267,30 @@ func (r *Reconciler) reconcileCoreGroupAutoscaler(ctx context.Context, ddai *v1a
 	return nil
 }
 
-// deleteCoreGroupAutoscaler deletes the core group's DatadogPodAutoscaler if the DDAI owns it.
-func (r *Reconciler) deleteCoreGroupAutoscaler(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) error {
+// cleanupGroupAutoscalers deletes the DatadogPodAutoscalers the DDAI owns whose name isn't in wanted.
+func (r *Reconciler) cleanupGroupAutoscalers(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, wanted map[string]struct{}) error {
 	if !r.platformInfo.IsResourceSupported(podAutoscalerKind) {
 		return nil
 	}
-	name := componentccr.GetClusterChecksRunnerGroupName(ddai, componentccr.CoreGroupName)
-	current := &v1alpha2.DatadogPodAutoscaler{}
-	if err := r.apiReader.Get(ctx, client.ObjectKey{Namespace: ddai.Namespace, Name: name}, current); err != nil {
-		// This runs with the annotation off too, so losing the CRD or access to it must not block the group.
+	list := &v1alpha2.DatadogPodAutoscalerList{}
+	labels := client.MatchingLabels{kubernetes.AppKubernetesPartOfLabelKey: object.NewPartOfLabelValue(ddai).String()}
+	if err := r.apiReader.List(ctx, list, client.InNamespace(ddai.Namespace), labels); err != nil {
+		// This runs without autoscaled groups too, so losing the CRD or access to it must not block the groups.
 		if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) || apimeta.IsNoMatchError(err) {
 			return nil
 		}
-		return fmt.Errorf("getting the DatadogPodAutoscaler to delete: %w", err)
+		return fmt.Errorf("listing the DatadogPodAutoscalers to delete: %w", err)
 	}
-	if !metav1.IsControlledBy(current, ddai) {
-		return nil
+	var errs []error
+	for i := range list.Items {
+		current := &list.Items[i]
+		if _, ok := wanted[current.Name]; ok || !metav1.IsControlledBy(current, ddai) {
+			continue
+		}
+		ctrl.LoggerFrom(ctx).Info("Deleting DatadogPodAutoscaler", "object.kind", podAutoscalerKind, "object.namespace", current.Namespace, "object.name", current.Name)
+		errs = append(errs, client.IgnoreNotFound(r.client.Delete(ctx, current)))
 	}
-	ctrl.LoggerFrom(ctx).Info("Deleting DatadogPodAutoscaler", "object.kind", podAutoscalerKind, "object.namespace", current.Namespace, "object.name", current.Name)
-	return client.IgnoreNotFound(r.client.Delete(ctx, current))
+	return utilerrors.NewAggregate(errs)
 }
 
 // deploymentScaled returns whether the Deployment exists with at least one replica. The Cluster Agent doesn't scale a

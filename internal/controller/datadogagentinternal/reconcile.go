@@ -53,7 +53,7 @@ func (r *Reconciler) internalReconcile(ctx context.Context, instance *v1alpha1.D
 	instanceCopy := instance.DeepCopy()
 	defaults.DefaultDatadogAgentSpec(&instanceCopy.Spec)
 	defaults.DefaultProviderSpecificConfig(&instanceCopy.Spec, instance.GetAnnotations()[kubernetes.ProviderAnnotationKey])
-	r.enableCoreGroupAutoscaling(instanceCopy)
+	r.enableGroupAutoscaling(instanceCopy)
 
 	// 4. Delegate to the main reconcile function.
 	return r.reconcileInstance(ctx, instanceCopy)

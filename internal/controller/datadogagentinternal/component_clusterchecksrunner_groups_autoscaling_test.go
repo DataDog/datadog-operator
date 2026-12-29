@@ -53,17 +53,27 @@ func podAutoscalerPlatformInfo(versions ...string) kubernetes.PlatformInfo {
 	return kubernetes.NewPlatformInfo(nil, []*metav1.APIGroup{group}, lists)
 }
 
-func newRunnersDDAI(groups []componentccr.Group) *datadoghqv1alpha1.DatadogAgentInternal {
+func newAutoscaledDDAI(groups ...componentccr.Group) *datadoghqv1alpha1.DatadogAgentInternal {
 	ddai := newTestDDAI("foo", groups, true)
+	ddai.UID = "ddai-uid"
+	ddai.Spec.Global.ClusterName = new("test-cluster")
 	ddai.Spec.Features.ClusterChecks.UseClusterChecksRunners = new(true)
 	return ddai
 }
 
-func newAutoscaledDDAI() *datadoghqv1alpha1.DatadogAgentInternal {
-	ddai := newRunnersDDAI(nil)
-	ddai.UID = "ddai-uid"
-	ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
-	return ddai
+func coreGroup(override *datadoghqv2alpha1.DatadogAgentComponentOverride, autoscaled bool) componentccr.Group {
+	return componentccr.Group{Name: componentccr.CoreGroupName, Override: override, Autoscaling: &componentccr.GroupAutoscaling{Enabled: new(autoscaled)}}
+}
+
+func autoscalerNames(t *testing.T, r *Reconciler) []string {
+	t.Helper()
+	list := &v1alpha2.DatadogPodAutoscalerList{}
+	require.NoError(t, r.client.List(context.Background(), list))
+	names := []string{}
+	for _, dpa := range list.Items {
+		names = append(names, dpa.Name)
+	}
+	return names
 }
 
 func coreAutoscaler(t *testing.T, r *Reconciler) *v1alpha2.DatadogPodAutoscaler {
@@ -106,29 +116,25 @@ func TestReconcileCoreGroupAutoscaler(t *testing.T) {
 }
 
 func TestCoreGroupAutoscalerOwnsReplicas(t *testing.T) {
-	for name, groups := range map[string][]componentccr.Group{
+	for name, override := range map[string]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 		"sized by the Operator":    nil,
-		"configured replica count": {{Name: componentccr.CoreGroupName, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(3))}}},
+		"configured replica count": {Replicas: new(int32(3))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newAutoscalingTestReconciler(t, 40_000)
-			ddai := func(env string) *datadoghqv1alpha1.DatadogAgentInternal {
-				ddai := withRunnerEnv(newRunnersDDAI(groups), env)
-				ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
-				return ddai
+			ddai := func(env string, autoscaled bool) *datadoghqv1alpha1.DatadogAgentInternal {
+				return withRunnerEnv(newAutoscaledDDAI(coreGroup(override, autoscaled)), env)
 			}
-			require.NoError(t, reconcileGroupsWith(r, ddai("a"), true))
+			require.NoError(t, reconcileGroupsWith(r, ddai("a", true), true))
 			require.Equal(t, new(int32(3)), coreDeployment(t, r).Spec.Replicas)
 
 			scaleCoreDeployment(t, r, 2)
-			require.NoError(t, reconcileGroupsWith(r, ddai("b"), true))
+			require.NoError(t, reconcileGroupsWith(r, ddai("b", true), true))
 			deployment := coreDeployment(t, r)
 			assert.Equal(t, "b", runnerEnvValue(deployment), "the Deployment was updated")
 			assert.Equal(t, new(int32(2)), deployment.Spec.Replicas)
 
-			off := ddai("b")
-			delete(off.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling)
-			require.NoError(t, reconcileGroupsWith(r, off, true))
+			require.NoError(t, reconcileGroupsWith(r, ddai("b", false), true))
 			assert.Nil(t, coreAutoscaler(t, r))
 			assert.Equal(t, new(int32(3)), coreDeployment(t, r).Spec.Replicas, "the Operator takes the count back")
 		})
@@ -136,23 +142,19 @@ func TestCoreGroupAutoscalerOwnsReplicas(t *testing.T) {
 }
 
 func TestCoreGroupAutoscalerLeavesZero(t *testing.T) {
-	replicas := func(count int32) []componentccr.Group {
-		return []componentccr.Group{{Name: componentccr.CoreGroupName, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(count)}}}
-	}
 	for name, tt := range map[string]struct {
-		groups    []componentccr.Group
+		override  *datadoghqv2alpha1.DatadogAgentComponentOverride
 		sizingOff bool
 		want      int32
 	}{
 		"sized by the Operator": {want: 3},
 		"sizing off":            {sizingOff: true, want: 1},
-		"configured count":      {groups: replicas(2), want: 2},
-		"configured zero":       {groups: replicas(0), want: 0},
+		"configured count":      {override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(2))}, want: 2},
+		"configured zero":       {override: &datadoghqv2alpha1.DatadogAgentComponentOverride{Replicas: new(int32(0))}, want: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newAutoscalingTestReconciler(t, 40_000)
-			ddai := newRunnersDDAI(tt.groups)
-			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
+			ddai := newAutoscaledDDAI(coreGroup(tt.override, true))
 			if tt.sizingOff {
 				ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreGroupSizing] = "false"
 			}
@@ -206,19 +208,12 @@ func TestCoreGroupAutoscalingCPURequest(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newAutoscalingTestReconciler(t, 0)
-			var groups []componentccr.Group
-			if tt.group != nil {
-				groups = []componentccr.Group{{Name: componentccr.CoreGroupName, Override: tt.group}}
-			}
-			ddai := newRunnersDDAI(groups)
-			if tt.runner != nil {
-				if ddai.Spec.Override == nil {
-					ddai.Spec.Override = map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{}
-				}
-				ddai.Spec.Override[datadoghqv2alpha1.ClusterChecksRunnerComponentName] = tt.runner
-			}
-			assertResources := func(want corev1.ResourceRequirements) {
+			assertResources := func(want corev1.ResourceRequirements, autoscaled bool) {
 				t.Helper()
+				ddai := newAutoscaledDDAI(coreGroup(tt.group, autoscaled))
+				if tt.runner != nil {
+					ddai.Spec.Override[datadoghqv2alpha1.ClusterChecksRunnerComponentName] = tt.runner
+				}
 				require.NoError(t, reconcileGroupsWith(r, ddai, true))
 				containers := coreDeployment(t, r).Spec.Template.Spec.Containers
 				require.Len(t, containers, 1)
@@ -226,24 +221,45 @@ func TestCoreGroupAutoscalingCPURequest(t *testing.T) {
 				assert.True(t, apiequality.Semantic.DeepEqual(want, got), "want %v, got %v", want, got)
 			}
 
-			assertResources(tt.off)
-			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling] = "true"
-			assertResources(tt.want)
-			delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling)
-			assertResources(tt.off)
+			assertResources(tt.off, false)
+			assertResources(tt.want, true)
+			assertResources(tt.off, false)
 		})
 	}
 }
 
-func TestCoreGroupAutoscalerDeletedWithTheGroup(t *testing.T) {
+func TestGroupAutoscalerSettings(t *testing.T) {
 	r := newAutoscalingTestReconciler(t, 0)
-	ddai := newAutoscaledDDAI()
-	require.NoError(t, reconcileGroupsWith(r, ddai, true))
-	require.NotNil(t, coreAutoscaler(t, r))
+	require.NoError(t, reconcileGroupsWith(r, newAutoscaledDDAI(
+		componentccr.Group{Name: componentccr.CoreGroupName, Autoscaling: &componentccr.GroupAutoscaling{MinReplicas: new(int32(2)), MaxReplicas: new(int32(5)), TargetCPUUtilization: new(int32(50))}},
+		componentccr.Group{Name: "db", Checks: []string{"postgres"}, Autoscaling: &componentccr.GroupAutoscaling{Enabled: new(false)}},
+	), true))
 
-	delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreChecksRunnerDefault)
-	require.NoError(t, reconcileGroupsWith(r, ddai, true))
-	assert.Nil(t, coreAutoscaler(t, r))
+	assert.Equal(t, []string{coreAutoscalerName}, autoscalerNames(t, r))
+	spec := coreAutoscaler(t, r).Spec
+	assert.Equal(t, new(int32(2)), spec.Constraints.MinReplicas)
+	assert.Equal(t, new(int32(5)), spec.Constraints.MaxReplicas)
+	assert.Equal(t, new(int32(50)), spec.Objectives[0].ContainerResource.Value.Utilization)
+}
+
+func TestGroupAutoscalersFollowTheGroups(t *testing.T) {
+	r := newAutoscalingTestReconciler(t, 0)
+	group := func(name string) componentccr.Group {
+		return componentccr.Group{Name: name, Checks: []string{"postgres"}}
+	}
+	require.NoError(t, reconcileGroupsWith(r, newAutoscaledDDAI(group("db")), true))
+	assert.Equal(t, []string{coreAutoscalerName, "foo-cluster-checks-runner-db"}, autoscalerNames(t, r))
+
+	require.NoError(t, reconcileGroupsWith(r, newAutoscaledDDAI(group("sql")), true))
+	assert.Equal(t, []string{coreAutoscalerName, "foo-cluster-checks-runner-sql"}, autoscalerNames(t, r))
+
+	require.NoError(t, reconcileGroupsWith(r, newTestDDAI("foo", nil, false), true))
+	assert.Len(t, autoscalerNames(t, r), 2, "another owner's DatadogPodAutoscalers are kept")
+
+	none := newAutoscaledDDAI()
+	delete(none.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreChecksRunnerDefault)
+	require.NoError(t, reconcileGroupsWith(r, none, true))
+	assert.Empty(t, autoscalerNames(t, r))
 	assert.Empty(t, listDeployments(t, r))
 }
 
@@ -256,27 +272,26 @@ func TestCoreGroupAutoscalerNotOwned(t *testing.T) {
 	require.ErrorContains(t, reconcileGroupsWith(r, ddai, true), "not managed by the Operator")
 	assert.Empty(t, coreAutoscaler(t, r).Spec.TargetRef.Name)
 
-	delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling)
-	require.NoError(t, reconcileGroupsWith(r, ddai, true))
+	require.NoError(t, reconcileGroupsWith(r, newAutoscaledDDAI(coreGroup(nil, false)), true))
 	assert.NotNil(t, coreAutoscaler(t, r))
 }
 
 func TestCoreGroupAutoscalerDeleteErrors(t *testing.T) {
 	forbidden := apierrors.NewForbidden(schema.GroupResource{Group: "datadoghq.com", Resource: "datadogpodautoscalers"}, coreAutoscalerName, nil)
 	for name, tt := range map[string]struct {
-		getErr         error
+		listErr        error
 		wantErr        bool
 		wantDeployment bool
 	}{
-		"forbidden doesn't block the group":                 {getErr: forbidden, wantDeployment: true},
-		"a removed CRD doesn't block the group":             {getErr: &apimeta.NoKindMatchError{}, wantDeployment: true},
-		"another error leaves the group's Deployment alone": {getErr: errors.New("unavailable"), wantErr: true},
+		"forbidden doesn't block the group":                 {listErr: forbidden, wantDeployment: true},
+		"a removed CRD doesn't block the group":             {listErr: &apimeta.NoKindMatchError{}, wantDeployment: true},
+		"another error leaves the group's Deployment alone": {listErr: errors.New("unavailable"), wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newAutoscalingTestReconciler(t, 0)
 			r.apiReader = interceptor.NewClient(r.client.(client.WithWatch), interceptor.Funcs{
-				Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-					return tt.getErr
+				List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+					return tt.listErr
 				},
 			})
 			err := reconcileGroupsWith(r, newTestDDAI("foo", nil, true), true)
@@ -286,14 +301,33 @@ func TestCoreGroupAutoscalerDeleteErrors(t *testing.T) {
 	}
 }
 
-func TestCoreGroupAutoscalingPrerequisites(t *testing.T) {
+func TestGroupAutoscalingPrerequisites(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(*Reconciler, *datadoghqv1alpha1.DatadogAgentInternal)
 		want   bool
 	}{
 		"met": {change: func(*Reconciler, *datadoghqv1alpha1.DatadogAgentInternal) {}, want: true},
-		"annotation unset": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
-			delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreRunnerGroupAutoscaling)
+		"no cluster name": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Spec.Global.ClusterName = nil
+		}},
+		"core sizing off": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalCoreGroupSizing] = "false"
+		}},
+		"fixed replica count": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalClusterChecksRunnerGroups] = `[{"name":"core","override":{"replicas":2}}]`
+		}},
+		"enabled explicitly without a cluster name and with a fixed replica count": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Spec.Global.ClusterName = nil
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalClusterChecksRunnerGroups] = `[{"name":"core","override":{"replicas":2},"autoscaling":{"enabled":true}}]`
+		}, want: true},
+		"no minimum": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalClusterChecksRunnerGroups] = `[{"name":"core","autoscaling":{"minReplicas":0}}]`
+		}},
+		"minimum above the default maximum": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalClusterChecksRunnerGroups] = `[{"name":"core","autoscaling":{"minReplicas":4}}]`
+		}},
+		"target above 100": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
+			ddai.Annotations[datadoghqv2alpha1.AnnotationExperimentalClusterChecksRunnerGroups] = `[{"name":"core","autoscaling":{"targetCPUUtilization":101}}]`
 		}},
 		"core group off": {change: func(_ *Reconciler, ddai *datadoghqv1alpha1.DatadogAgentInternal) {
 			delete(ddai.Annotations, datadoghqv2alpha1.AnnotationExperimentalCoreChecksRunnerDefault)
@@ -328,15 +362,13 @@ func TestCoreGroupAutoscalingPrerequisites(t *testing.T) {
 			ddai := newAutoscaledDDAI()
 			tt.change(r, ddai)
 
-			r.enableCoreGroupAutoscaling(ddai)
+			r.enableGroupAutoscaling(ddai)
 			autoscaling := ddai.Spec.Features.Autoscaling
 			enabled := autoscaling != nil && autoscaling.Workload != nil && *autoscaling.Workload.Enabled
 			assert.Equal(t, tt.want, enabled)
 
 			require.NoError(t, reconcileGroupsWith(r, ddai, true))
-			dpas := &v1alpha2.DatadogPodAutoscalerList{}
-			require.NoError(t, r.client.List(context.Background(), dpas))
-			assert.Equal(t, tt.want, len(dpas.Items) == 1)
+			assert.Equal(t, tt.want, len(autoscalerNames(t, r)) == 1)
 		})
 	}
 }

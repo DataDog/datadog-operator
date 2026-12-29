@@ -53,29 +53,33 @@ func (r *Reconciler) ReconcileClusterChecksRunnerGroups(ctx context.Context, par
 		}
 	}
 
-	coreAutoscaled, err := r.coreGroupAutoscaled(ddai, groups)
-	if err != nil {
-		ctrl.LoggerFrom(ctx).Error(err, "not autoscaling the core cluster checks runner group")
-		r.recorder.Eventf(ddai, corev1.EventTypeWarning, "CoreRunnerGroupNotAutoscaled", "The core cluster checks runner group is not autoscaled: %v", err)
+	autoscaled := map[string]struct{}{}
+	for _, group := range groups {
+		if err := r.groupNotAutoscaled(ddai, group); err == nil {
+			autoscaled[componentccr.GetClusterChecksRunnerGroupName(ddai, group.Name)] = struct{}{}
+		} else if group.Autoscaling != nil && *groupAutoscaling(group).Enabled {
+			ctrl.LoggerFrom(ctx).Error(err, "not autoscaling the cluster checks runner group", "clusterChecksRunnerGroup", group.Name)
+			r.recorder.Eventf(ddai, corev1.EventTypeWarning, "RunnerGroupNotAutoscaled", "Cluster checks runner group %q is not autoscaled: %v", group.Name, err)
+		} else {
+			ctrl.LoggerFrom(ctx).V(1).Info("not autoscaling the cluster checks runner group", "clusterChecksRunnerGroup", group.Name, "reason", err.Error())
+		}
 	}
 
 	var result reconcile.Result
 	var errs []error
-	var deleteErr error
-	if !coreAutoscaled {
-		if deleteErr = r.deleteCoreGroupAutoscaler(ctx, ddai); deleteErr != nil {
-			errs = append(errs, deleteErr)
-		}
+	cleanupErr := r.cleanupGroupAutoscalers(ctx, ddai, autoscaled)
+	if cleanupErr != nil {
+		errs = append(errs, cleanupErr)
 	}
 	for _, group := range groups {
-		// The autoscaler would undo the Operator's sizing.
-		if deleteErr != nil && group.Name == componentccr.CoreGroupName {
+		_, isAutoscaled := autoscaled[componentccr.GetClusterChecksRunnerGroupName(ddai, group.Name)]
+		// A leftover autoscaler would undo the Operator's replica count.
+		if cleanupErr != nil && !isAutoscaled {
 			continue
 		}
-		autoscaled := coreAutoscaled && group.Name == componentccr.CoreGroupName
-		res, err := r.reconcileClusterChecksRunnerGroup(ctx, params, group, autoscaled)
-		if err == nil && autoscaled {
-			err = r.reconcileCoreGroupAutoscaler(ctx, ddai)
+		res, err := r.reconcileClusterChecksRunnerGroup(ctx, params, group, isAutoscaled)
+		if err == nil && isAutoscaled {
+			err = r.reconcileGroupAutoscaler(ctx, ddai, group)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cluster checks runner group %q: %w", group.Name, err))
@@ -238,7 +242,7 @@ func (r *Reconciler) reconcileClusterChecksRunnerGroup(ctx context.Context, para
 		}
 	}
 	if autoscaled && !keepReplicas && deployment.Spec.Replicas == nil {
-		deployment.Spec.Replicas = new(coreGroupMinReplicas)
+		deployment.Spec.Replicas = groupAutoscaling(group).MinReplicas
 	}
 
 	// The DDA-to-DDAI conversion only stamps the token checksum on the runner override when the default runners are on.
