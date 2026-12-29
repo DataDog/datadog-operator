@@ -84,19 +84,12 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 	// profilesByNode maps node name to profile
 	// it is pre-populated with the default profile
 	profilesByNode := make(map[string]types.NamespacedName, len(nodeList))
-	for _, node := range nodeList {
-		profilesByNode[node.Name] = types.NamespacedName{Namespace: "", Name: "default"}
+	for i := range nodeList {
+		profilesByNode[nodeList[i].Name] = types.NamespacedName{Namespace: "", Name: "default"}
 	}
 
 	// csInfo holds create strategy data per profile
 	csInfo := make(map[types.NamespacedName]*agentprofile.CreateStrategyInfo)
-
-	// During the migration to namespace-scoped node labels, nodes keep the
-	// legacy shared label until no DaemonSet selects with it.
-	legacyLabelInUse, err := agentprofile.LegacyProfileLabelInUse(ctx, r.client)
-	if err != nil {
-		return appliedProfiles, fmt.Errorf("unable to check legacy profile label usage: %w", err)
-	}
 
 	for _, profile := range sortedProfiles {
 		originalStatus := profile.Status.DeepCopy()
@@ -154,7 +147,7 @@ func (r *Reconciler) reconcileProfiles(ctx context.Context, dsNSName types.Names
 
 	r.markCrossNamespaceProfiles(ctx, dsNSName.Namespace, now)
 
-	if err := r.labelNodesWithProfiles(ctx, profilesByNode, dsNSName.Namespace, legacyLabelInUse); err != nil {
+	if err := r.labelNodesWithProfiles(ctx, profilesByNode, nodeList); err != nil {
 		return appliedProfiles, fmt.Errorf("unable to label nodes with profiles: %w", err)
 	}
 
@@ -372,7 +365,7 @@ func setProfileDDAIAffinity(ddai *v1alpha1.DatadogAgentInternal, profile *v1alph
 	if !ok || override == nil {
 		override = &v2alpha1.DatadogAgentComponentOverride{}
 	}
-	return common.MergeAffinities(override.Affinity, agentprofile.AffinityOverride(profile, ddai.Namespace))
+	return common.MergeAffinities(override.Affinity, agentprofile.AffinityOverride(profile))
 }
 
 func setProfileDDAIMeta(ddai *v1alpha1.DatadogAgentInternal, profile *v1alpha1.DatadogAgentProfile) error {
