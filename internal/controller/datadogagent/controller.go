@@ -121,12 +121,13 @@ type ReconcilerOptions struct {
 
 // Reconciler is the internal reconciler for Datadog Agent
 type Reconciler struct {
-	options      ReconcilerOptions
-	client       client.Client
-	platformInfo kubernetes.PlatformInfo
-	scheme       *runtime.Scheme
-	recorder     record.EventRecorder
-	fieldManager *crdMerger
+	options           ReconcilerOptions
+	client            client.Client
+	platformInfo      kubernetes.PlatformInfo
+	scheme            *runtime.Scheme
+	recorder          record.EventRecorder
+	fieldManager      *crdMerger
+	profileMergeCache profileMergeCache
 }
 
 // NewReconciler returns a reconciler for DatadogAgent

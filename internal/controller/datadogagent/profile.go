@@ -240,25 +240,30 @@ func (r *Reconciler) getProfileDaemonSet(ctx context.Context, profile *v1alpha1.
 }
 
 func (r *Reconciler) applyProfilesToDDAISpec(ctx context.Context, baseDDAI, defaultDDAI *v1alpha1.DatadogAgentInternal, profiles []*v1alpha1.DatadogAgentProfile) ([]*v1alpha1.DatadogAgentInternal, error) {
-	ddais := []*v1alpha1.DatadogAgentInternal{}
+	batch := r.profileMergeCache.begin(r.fieldManager, baseDDAI, defaultDDAI, len(profiles))
+	ddais := make([]*v1alpha1.DatadogAgentInternal, 0, len(profiles))
 
 	// For all profiles, create DDAI objects
 	// Note: profiles includes the default profile to allow the default affinity to be set
 	for _, profile := range profiles {
+		isDefault := agentprofile.IsDefaultProfile(profile.Namespace, profile.Name)
 		// User profiles are merged from the original base DDAI. The synthetic
 		// default profile is merged from defaultDDAI so it includes shared config
 		// accepted from profiles, for example APM SSI Cluster Agent config.
 		sourceDDAI := baseDDAI
-		if agentprofile.IsDefaultProfile(profile.Namespace, profile.Name) {
+		if isDefault {
 			sourceDDAI = defaultDDAI
 		}
-		mergedDDAI, err := r.computeProfileMerge(ctx, sourceDDAI, profile)
+		mergedDDAI, err := batch.getOrMerge(profile, isDefault, func() (*v1alpha1.DatadogAgentInternal, error) {
+			return r.computeProfileMerge(ctx, sourceDDAI, profile)
+		})
 		if err != nil {
 			return nil, err
 		}
 		ddais = append(ddais, mergedDDAI)
 	}
 
+	batch.commit()
 	return ddais, nil
 }
 
@@ -317,7 +322,7 @@ func setProfileSpec(ddai *v1alpha1.DatadogAgentInternal, profile *v1alpha1.Datad
 			maps.Copy(commonLabels, ddai.Spec.Global.CommonLabels)
 		}
 
-		ddai.Spec = *profile.Spec.Config
+		profile.Spec.Config.DeepCopyInto(&ddai.Spec)
 
 		// Restore commonLabels into the replaced spec.
 		if len(commonLabels) > 0 {
