@@ -404,16 +404,23 @@ func (o *otelCollectorFeature) ManageNodeAgent(managers feature.PodTemplateManag
 
 	// Exclude infraattributes and prometheus when gateway is enabled to avoid duplication.
 	// Users must explicitly add infraattributes and prometheus if needed.
+	// Keep the datadog extension, as the Helm chart does, so the DaemonSet collectors
+	// report their metadata, including their gateway destination, to Fleet Automation.
 	// DD_OTELCOLLECTOR_GATEWAY_DAEMONSET makes the converter add cumulativetodelta to
 	// metrics pipelines exporting to the gateway.
 	if o.otelGatewayEnabled {
 		managers.EnvVar().AddEnvVarToContainers([]apicommon.AgentContainerName{apicommon.OtelAgent}, &corev1.EnvVar{
 			Name:  DDOtelCollectorConverterFeatures,
-			Value: "health_check,zpages,pprof,ddflare,cumulativetodelta",
+			Value: "health_check,zpages,pprof,ddflare,datadog,cumulativetodelta",
 		})
 		managers.EnvVar().AddEnvVarToContainers([]apicommon.AgentContainerName{apicommon.OtelAgent}, &corev1.EnvVar{
 			Name:  DDOtelCollectorGatewayDaemonSet,
 			Value: "true",
+		})
+		// Fleet Automation gateway topology: the gateway Service this DaemonSet forwards to.
+		managers.EnvVar().AddEnvVarToContainers([]apicommon.AgentContainerName{apicommon.OtelAgent}, &corev1.EnvVar{
+			Name:  DDOtelCollectorGatewayDestination,
+			Value: o.owner.GetNamespace() + "/" + constants.GetOTelAgentGatewayServiceName(o.owner.GetName()),
 		})
 	}
 

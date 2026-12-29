@@ -235,6 +235,13 @@ func (f *otelAgentGatewayFeature) ManageOtelAgentGateway(managers feature.PodTem
 		managers.Port().AddPortToContainer(apicommon.OtelAgent, port)
 	}
 
+	// Fleet Automation gateway topology: report the Service fronting this gateway, which the
+	// DaemonSet reports as its gateway destination.
+	managers.EnvVar().AddEnvVarToContainer(apicommon.OtelAgent, &corev1.EnvVar{
+		Name:  DDOtelCollectorGatewayService,
+		Value: f.owner.GetNamespace() + "/" + f.localServiceName,
+	})
+
 	// Apply FeatureGates as command argument
 	if f.featureGates != nil && *f.featureGates != "" {
 		podSpec := &managers.PodTemplateSpec().Spec

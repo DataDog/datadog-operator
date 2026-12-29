@@ -11,6 +11,7 @@ const (
 	DDOtelCollectorCoreConfigExtensionTimeout = "DD_OTELCOLLECTOR_EXTENSION_TIMEOUT"
 	DDOtelCollectorConverterFeatures          = "DD_OTELCOLLECTOR_CONVERTER_FEATURES"
 	DDOtelCollectorGatewayDaemonSet           = "DD_OTELCOLLECTOR_GATEWAY_DAEMONSET"
+	DDOtelCollectorGatewayDestination         = "DD_OTELCOLLECTOR_GATEWAY_DESTINATION"
 	DDOtelCollectorInstallationMethod         = "DD_OTELCOLLECTOR_INSTALLATION_METHOD"
 	DDOtelStandalone                          = "DD_OTEL_STANDALONE"
 )

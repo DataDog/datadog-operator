@@ -41,6 +41,7 @@ type expectedEnvVars struct {
 	extensionURL         expectedEnvVar
 	converter_features   expectedEnvVar
 	gateway_daemonset    expectedEnvVar
+	gateway_destination  expectedEnvVar
 	installation_method  expectedEnvVar
 }
 
@@ -272,11 +273,15 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					extensionURL:     expectedEnvVar{},
 					converter_features: expectedEnvVar{
 						present: true,
-						value:   "health_check,zpages,pprof,ddflare,cumulativetodelta",
+						value:   "health_check,zpages,pprof,ddflare,datadog,cumulativetodelta",
 					},
 					gateway_daemonset: expectedEnvVar{
 						present: true,
 						value:   "true",
+					},
+					gateway_destination: expectedEnvVar{
+						present: true,
+						value:   "/-otel-agent-gateway",
 					},
 					installation_method: expectedEnvVar{
 						present: true,
@@ -316,11 +321,15 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					extensionURL:     expectedEnvVar{},
 					converter_features: expectedEnvVar{
 						present: true,
-						value:   "health_check,zpages,pprof,ddflare,cumulativetodelta",
+						value:   "health_check,zpages,pprof,ddflare,datadog,cumulativetodelta",
 					},
 					gateway_daemonset: expectedEnvVar{
 						present: true,
 						value:   "true",
+					},
+					gateway_destination: expectedEnvVar{
+						present: true,
+						value:   "/-otel-agent-gateway",
 					},
 					installation_method: expectedEnvVar{
 						present: true,
@@ -721,6 +730,13 @@ func testExpectedAgent(
 				})
 			}
 
+			if expectedEnvVars.gateway_destination.present {
+				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
+					Name:  DDOtelCollectorGatewayDestination,
+					Value: expectedEnvVars.gateway_destination.value,
+				})
+			}
+
 			if expectedEnvVars.installation_method.present {
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  DDOtelCollectorInstallationMethod,
@@ -818,4 +834,52 @@ func testExpectedDepsCreatedCM(t testing.TB, store store.StoreClient) {
 
 	_, found = store.Get(kubernetes.ServicesKind, "", "-agent")
 	assert.False(t, found)
+}
+
+func Test_otelCollectorFeature_GatewayTopologyEnvVars(t *testing.T) {
+	tests := []struct {
+		name            string
+		gatewayEnabled  bool
+		wantDestination string
+	}{
+		{
+			name:            "gateway enabled: DaemonSet reports the gateway Service as its destination",
+			gatewayEnabled:  true,
+			wantDestination: "monitoring/datadog-otel-agent-gateway",
+		},
+		{
+			name:           "gateway disabled: no gateway destination",
+			gatewayEnabled: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda := testutils.NewInitializedDatadogAgentBuilder("monitoring", "datadog").
+				WithOTelCollectorEnabled(true).
+				WithOTelAgentGatewayEnabled(tt.gatewayEnabled).
+				Build()
+			feat := buildOtelCollectorFeature(nil)
+			feat.Configure(dda, &dda.Spec, nil)
+
+			mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: string(apicommon.OtelAgent)}}},
+			})
+			assert.NoError(t, feat.ManageNodeAgent(mgr))
+
+			var destination *corev1.EnvVar
+			for _, env := range mgr.EnvVarMgr.EnvVarsByC[apicommon.OtelAgent] {
+				if env.Name == DDOtelCollectorGatewayDestination {
+					destination = env
+				}
+			}
+			if tt.wantDestination == "" {
+				assert.Nil(t, destination)
+				return
+			}
+			if assert.NotNil(t, destination) {
+				assert.Equal(t, tt.wantDestination, destination.Value)
+			}
+		})
+	}
 }
