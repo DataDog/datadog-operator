@@ -5,6 +5,8 @@
 
 package privateactionrunner
 
+import "github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+
 const (
 	PrivateActionRunnerConfigPath = "/etc/datadog-agent/privateactionrunner.yaml"
 
@@ -14,7 +16,7 @@ const (
 	privateActionRunnerRunPath         = "/opt/datadog-agent/run"
 	privateActionRunnerSocketPath      = privateActionRunnerRunPath + "/dd-procmgrd.sock"
 	privateActionRunnerRunVolumeName   = "private-action-runner-run"
-	privateActionRunnerGracePeriod     = int64(190)
+	privateActionRunnerGracePeriod     = common.NodeAgentExtendedTerminationGracePeriodSeconds
 
 	// packetCaptureMinVersion is the first Agent whose system-probe serves the
 	// capture-only socket.
