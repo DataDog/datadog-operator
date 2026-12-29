@@ -31,7 +31,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
 	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/condition"
-	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
@@ -57,7 +56,7 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 	// a DatadogAgentProfile that targets Windows nodes). A default DDAI must never be Windows-ified
 	// — that would turn the cluster-wide node agent Windows-only and strand Linux nodes — so a
 	// provider=windows annotation set directly on the DatadogAgent is intentionally ignored.
-	windowsProfile := provider == kubernetes.WindowsProvider && isDDAILabeledWithProfile(ddai)
+	windowsProfile := provider == kubernetes.WindowsProvider && common.IsProfileDDAI(ddai)
 
 	// Start by creating the Default Agent daemonset
 	daemonset = componentagent.NewDefaultAgentDaemonset(ddai, requiredComponents.Agent, component.GetAgentName(ddai))
@@ -273,13 +272,4 @@ func (r *Reconciler) deleteV2DaemonSet(ctx context.Context, ddai *datadoghqv1alp
 func deleteStatusWithAgent(newStatus *datadoghqv1alpha1.DatadogAgentInternalStatus) {
 	newStatus.Agent = nil
 	condition.DeleteDatadogAgentInternalStatusCondition(newStatus, common.AgentReconcileConditionType)
-}
-
-// isDDAILabeledWithProfile returns true if the DDAI is labeled with a non-default profile.
-func isDDAILabeledWithProfile(ddai *datadoghqv1alpha1.DatadogAgentInternal) bool {
-	labels := ddai.GetLabels()
-	if labels == nil {
-		return false
-	}
-	return labels[constants.ProfileLabelKey] != ""
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -547,21 +548,27 @@ func TestPrivateActionRunnerDisabledClusterAgentWarning(t *testing.T) {
 	const warning = "Warning: Private Action Runner is enabled on the Cluster Agent, but override.clusterAgent.disabled is true; the Cluster Agent will not be deployed"
 	enabled := &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true)}
 	disabledOverride := &v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}
+	profileLabels := map[string]string{constants.ProfileLabelKey: "96cpu"}
 	for _, tt := range []struct {
-		name              string
-		par               *v2alpha1.PrivateActionRunnerFeatureConfig
-		annotations       map[string]string
-		kubernetesActions bool
-		override          *v2alpha1.DatadogAgentComponentOverride
-		wantWarning       bool
+		name               string
+		par                *v2alpha1.PrivateActionRunnerFeatureConfig
+		labels             map[string]string
+		annotations        map[string]string
+		kubernetesActions  bool
+		override           *v2alpha1.DatadogAgentComponentOverride
+		wantWarning        bool
+		wantClusterEnabled bool
 	}{
-		{name: "feature enabled and Cluster Agent disabled", par: enabled, override: disabledOverride, wantWarning: true},
-		{name: "component enabled over shared disable", par: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(false), ClusterAgent: &v2alpha1.PrivateActionRunnerComponentConfig{Enabled: new(true)}}, override: disabledOverride, wantWarning: true},
-		{name: "legacy annotation enabled and Cluster Agent disabled", annotations: map[string]string{featureutils.EnableClusterAgentPrivateActionRunnerAnnotation: "true"}, override: disabledOverride, wantWarning: true},
-		{name: "Kubernetes Actions enabled and Cluster Agent disabled", kubernetesActions: true, override: disabledOverride, wantWarning: true},
-		{name: "feature enabled without component override", par: enabled},
-		{name: "component override leaves disablement unset", par: enabled, override: &v2alpha1.DatadogAgentComponentOverride{}},
-		{name: "Cluster Agent explicitly enabled", par: enabled, override: &v2alpha1.DatadogAgentComponentOverride{Disabled: new(false)}},
+		{name: "feature enabled and Cluster Agent disabled", par: enabled, override: disabledOverride, wantWarning: true, wantClusterEnabled: true},
+		{name: "component enabled over shared disable", par: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(false), ClusterAgent: &v2alpha1.PrivateActionRunnerComponentConfig{Enabled: new(true)}}, override: disabledOverride, wantWarning: true, wantClusterEnabled: true},
+		{name: "legacy annotation enabled and Cluster Agent disabled", annotations: map[string]string{featureutils.EnableClusterAgentPrivateActionRunnerAnnotation: "true"}, override: disabledOverride, wantWarning: true, wantClusterEnabled: true},
+		{name: "Kubernetes Actions enabled and Cluster Agent disabled", kubernetesActions: true, override: disabledOverride, wantWarning: true, wantClusterEnabled: true},
+		{name: "profile DDAI with feature enabled and Cluster Agent disabled", par: enabled, labels: profileLabels, override: disabledOverride, wantClusterEnabled: true},
+		{name: "profile DDAI with legacy annotation and Cluster Agent disabled", labels: profileLabels, annotations: map[string]string{featureutils.EnableClusterAgentPrivateActionRunnerAnnotation: "true"}, override: disabledOverride, wantClusterEnabled: true},
+		{name: "profile DDAI with Kubernetes Actions and Cluster Agent disabled", labels: profileLabels, kubernetesActions: true, override: disabledOverride, wantClusterEnabled: true},
+		{name: "feature enabled without component override", par: enabled, wantClusterEnabled: true},
+		{name: "component override leaves disablement unset", par: enabled, override: &v2alpha1.DatadogAgentComponentOverride{}, wantClusterEnabled: true},
+		{name: "Cluster Agent explicitly enabled", par: enabled, override: &v2alpha1.DatadogAgentComponentOverride{Disabled: new(false)}, wantClusterEnabled: true},
 		{name: "PAR disabled", par: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(false)}, override: disabledOverride},
 		{name: "PAR disabled on Cluster Agent only", par: &v2alpha1.PrivateActionRunnerFeatureConfig{Enabled: new(true), ClusterAgent: &v2alpha1.PrivateActionRunnerComponentConfig{Enabled: new(false)}}, override: disabledOverride},
 		{name: "only node PAR enabled", annotations: map[string]string{featureutils.EnablePrivateActionRunnerAnnotation: "true"}, override: disabledOverride},
@@ -575,7 +582,7 @@ func TestPrivateActionRunnerDisabledClusterAgentWarning(t *testing.T) {
 				}
 			}, funcr.Options{})
 			dda := &v2alpha1.DatadogAgent{
-				ObjectMeta: metav1.ObjectMeta{Annotations: tt.annotations},
+				ObjectMeta: metav1.ObjectMeta{Labels: tt.labels, Annotations: tt.annotations},
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{PrivateActionRunner: tt.par},
 				},
@@ -588,9 +595,9 @@ func TestPrivateActionRunnerDisabledClusterAgentWarning(t *testing.T) {
 			}
 			f := buildPrivateActionRunnerFeature(&feature.Options{Logger: logger})
 			req := f.Configure(dda, &dda.Spec, nil)
+			assert.Equal(t, tt.wantClusterEnabled, req.ClusterAgent.IsEnabled(), "the warning must preserve feature requirements; component overrides are applied later")
 			if tt.wantWarning {
 				assert.Len(t, warnings, 1)
-				assert.True(t, req.ClusterAgent.IsEnabled(), "the warning must preserve feature requirements; component overrides are applied later")
 			} else {
 				assert.Empty(t, warnings)
 			}

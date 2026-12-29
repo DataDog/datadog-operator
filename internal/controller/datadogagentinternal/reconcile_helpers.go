@@ -14,6 +14,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	componentotel "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/otelagentgateway"
@@ -121,7 +122,7 @@ func (r *Reconciler) cleanupExtraneousResources(ctx context.Context, instance *v
 
 	// Only cleanup DCA and CCR deployments for the default (non-profile) DDAI
 	// Profile DDAIs do not manage any component except the Agent DaemonSet
-	if !isDDAILabeledWithProfile(instance) {
+	if !common.IsProfileDDAI(instance) {
 		if err := r.cleanupOldDCADeployments(ctx, instance); err != nil {
 			errs = append(errs, err)
 			logger.Error(err, "Error cleaning up old DCA Deployments")

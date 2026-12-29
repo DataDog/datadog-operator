@@ -14,6 +14,7 @@ import (
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/images"
 )
 
@@ -156,6 +157,62 @@ func TestGetComponentVersion(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+func TestIsProfileDDAI(t *testing.T) {
+	tests := []struct {
+		name string
+		obj  metav1.Object
+		want bool
+	}{
+		{
+			name: "nil object",
+			obj:  nil,
+			want: false,
+		},
+		{
+			name: "DDAI without labels",
+			obj:  &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{Name: "default"}},
+			want: false,
+		},
+		{
+			name: "DDAI with empty profile label",
+			obj: &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{
+				Name:   "default",
+				Labels: map[string]string{constants.ProfileLabelKey: ""},
+			}},
+			want: false,
+		},
+		{
+			name: "DDAI with non-empty profile label",
+			obj: &v1alpha1.DatadogAgentInternal{ObjectMeta: metav1.ObjectMeta{
+				Name:   "default-96cpu",
+				Labels: map[string]string{constants.ProfileLabelKey: "96cpu"},
+			}},
+			want: true,
+		},
+		{
+			name: "DDA with non-empty profile label",
+			obj: &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{
+				Name:   "default-96cpu",
+				Labels: map[string]string{constants.ProfileLabelKey: "96cpu"},
+			}},
+			want: true,
+		},
+		{
+			name: "Node with profile label is not a profile DDAI",
+			obj: &corev1.Node{ObjectMeta: metav1.ObjectMeta{
+				Name:   "node-1",
+				Labels: map[string]string{constants.ProfileLabelKey: "96cpu"},
+			}},
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, IsProfileDDAI(tt.obj))
 		})
 	}
 }
