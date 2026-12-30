@@ -10,8 +10,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
-	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/utils"
@@ -29,7 +29,7 @@ func JemallocEnvVars(dda metav1.Object, image *v2alpha1.AgentImageConfig) []core
 		return nil
 	}
 	// Windows profiles are transformed after defaults are built.
-	if dda.GetLabels()[constants.ProfileLabelKey] != "" && dda.GetAnnotations()[kubernetes.ProviderAnnotationKey] == kubernetes.WindowsProvider {
+	if common.IsProfileDDAI(dda) && dda.GetAnnotations()[kubernetes.ProviderAnnotationKey] == kubernetes.WindowsProvider {
 		return nil
 	}
 	version := images.FromString(images.OverrideAgentImage(images.GetLatestAgentImage(), image)).Version()
