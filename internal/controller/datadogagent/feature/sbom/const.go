@@ -16,6 +16,5 @@ const (
 	dockerDirVolumePath     = "/var/lib/docker"
 	dockerDirMountPath      = "/host/var/lib/docker"
 
-	agentAppArmorAnnotationKey   = "container.apparmor.security.beta.kubernetes.io/agent"
 	agentAppArmorAnnotationValue = "unconfined"
 )

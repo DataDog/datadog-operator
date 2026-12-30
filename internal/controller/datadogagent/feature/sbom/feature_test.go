@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func Test_sbomFeature_Configure(t *testing.T) {
@@ -431,6 +432,8 @@ func Test_sbomFeature_Configure(t *testing.T) {
 
 var storageVolumes = []string{containerdDirVolumeName, criDirVolumeName, dockerDirVolumeName}
 
+const agentAppArmorAnnotationKey = common.AppArmorAnnotationKey + "/" + string(apicommon.CoreAgentContainerName)
+
 // storageVolumeNames returns the names of the container runtime storage
 // volumes among the volumes of mgr.
 func storageVolumeNames(mgr *fake.PodTemplateManagers) []string {
@@ -470,18 +473,105 @@ func assertContainerImageSettings(t testing.TB, mgr *fake.PodTemplateManagers, s
 }
 
 // TestManageSingleContainerNodeAgent checks that ManageSingleContainerNodeAgent
-// leaves the runtime storage volumes and the AppArmor annotation out of the
-// pod template.
+// gives the SBOM settings to the single container, which runs the core agent,
+// in a pod template that holds that container alone.
 func TestManageSingleContainerNodeAgent(t *testing.T) {
-	f := &sbomFeature{
-		enabled:                                 true,
-		containerImageEnabled:                   true,
-		containerImageUncompressedLayersSupport: true,
-		containerImageUseMount:                  true,
-		containerImageMountStorage:              true,
+	single := apicommon.UnprivilegedSingleAgentContainerName
+	render := func(t *testing.T, f *sbomFeature) (corev1.Container, map[string]string, map[string]string) {
+		tpl := corev1.PodTemplateSpec{
+			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
+			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: string(single)}}},
+		}
+		require.NoError(t, f.ManageSingleContainerNodeAgent(feature.NewPodTemplateManagers(&tpl)))
+		require.Len(t, tpl.Spec.Containers, 1)
+		c := tpl.Spec.Containers[0]
+		env := map[string]string{}
+		for _, e := range c.Env {
+			env[e.Name] = e.Value
+		}
+		return c, env, tpl.Annotations
 	}
-	mgr := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
-	require.NoError(t, f.ManageSingleContainerNodeAgent(mgr))
-	assert.Empty(t, storageVolumeNames(mgr))
-	assert.NotContains(t, mgr.AnnotationMgr.Annotations, agentAppArmorAnnotationKey)
+	mountPaths := func(c corev1.Container) []string {
+		var paths []string
+		for _, m := range c.VolumeMounts {
+			paths = append(paths, m.MountPath)
+		}
+		return paths
+	}
+
+	t.Run("uncompressed layers and host", func(t *testing.T) {
+		c, env, annotations := render(t, &sbomFeature{
+			enabled:                                 true,
+			containerImageEnabled:                   true,
+			containerImageAnalyzers:                 []string{"os"},
+			containerImageUncompressedLayersSupport: true,
+			containerImageUseMount:                  map[apicommon.AgentContainerName]bool{single: true},
+			hostEnabled:                             true,
+			hostAnalyzers:                           []string{"os", "languages"},
+		})
+		for _, name := range []string{DDSBOMEnabled, DDSBOMContainerImageEnabled, DDSBOMContainerUseMount, DDSBOMHostEnabled} {
+			assert.Equal(t, "true", env[name], name)
+		}
+		assert.Equal(t, "os", env[DDSBOMContainerImageAnalyzers])
+		assert.Equal(t, "os languages", env[DDSBOMHostAnalyzers])
+		assert.Equal(t, common.HostRootMountPath, env[common.DDHostRootEnvVar])
+		assert.ElementsMatch(t, []string{common.HostRootMountPath, containerdDirMountPath, criDirMountPath, dockerDirMountPath}, mountPaths(c))
+		require.NotNil(t, c.SecurityContext)
+		require.NotNil(t, c.SecurityContext.Capabilities)
+		assert.Contains(t, c.SecurityContext.Capabilities.Add, corev1.Capability("SYS_ADMIN"))
+		assert.Equal(t, map[string]string{common.AppArmorAnnotationKey + "/" + string(single): agentAppArmorAnnotationValue}, annotations)
+	})
+
+	t.Run("in-place scan", func(t *testing.T) {
+		c, _, annotations := render(t, &sbomFeature{
+			enabled:                    true,
+			containerImageEnabled:      true,
+			containerImageMountStorage: map[apicommon.AgentContainerName]bool{single: true},
+		})
+		assert.ElementsMatch(t, []string{containerdDirMountPath, criDirMountPath, dockerDirMountPath}, mountPaths(c))
+		assert.Empty(t, annotations)
+	})
+
+	t.Run("overlayfs direct scan", func(t *testing.T) {
+		c, env, _ := render(t, &sbomFeature{
+			enabled:                           true,
+			containerImageEnabled:             true,
+			containerImageOverlayFSDirectScan: true,
+		})
+		assert.Equal(t, "true", env[DDSBOMContainerOverlayFSDirectScan])
+		assert.ElementsMatch(t, []string{containerdDirMountPath, criDirMountPath, dockerDirMountPath}, mountPaths(c))
+	})
+}
+
+// TestSingleContainerImageOverride checks that the 7.87 gate of each container
+// follows the experimental image override of that container, a floating tag
+// getting both the storage mounts and the mount scan.
+func TestSingleContainerImageOverride(t *testing.T) {
+	dda := &v2alpha1.DatadogAgent{
+		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
+			"experimental.agent.datadoghq.com/image-override-config": `{"unprivileged-single-agent":{"tag":"7.88.0"}}`,
+		}},
+		Spec: v2alpha1.DatadogAgentSpec{
+			Features: &v2alpha1.DatadogFeatures{SBOM: &v2alpha1.SBOMFeatureConfig{
+				Enabled:        ptr.To(true),
+				ContainerImage: &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true)},
+			}},
+			Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {Image: &v2alpha1.AgentImageConfig{Tag: "7.86.2"}},
+			},
+		},
+	}
+	f := buildSBOMFeature(&feature.Options{}).(*sbomFeature)
+	f.Configure(dda, &dda.Spec, nil)
+	assert.False(t, f.containerImageMountStorage[apicommon.CoreAgentContainerName], "agent on 7.86.2")
+	assert.True(t, f.containerImageMountStorage[apicommon.UnprivilegedSingleAgentContainerName], "single container on 7.88.0")
+	assert.True(t, f.containerImageUseMount[apicommon.CoreAgentContainerName], "agent on 7.86.2")
+	assert.False(t, f.containerImageUseMount[apicommon.UnprivilegedSingleAgentContainerName], "single container on 7.88.0")
+
+	floating := dda.DeepCopy()
+	floating.Annotations["experimental.agent.datadoghq.com/image-override-config"] = `{"unprivileged-single-agent":{"tag":"latest"}}`
+	f = buildSBOMFeature(&feature.Options{}).(*sbomFeature)
+	f.Configure(floating, &floating.Spec, nil)
+	assert.True(t, f.containerImageMountStorage[apicommon.UnprivilegedSingleAgentContainerName], "single container on latest")
+	assert.True(t, f.containerImageUseMount[apicommon.UnprivilegedSingleAgentContainerName], "single container on latest")
 }

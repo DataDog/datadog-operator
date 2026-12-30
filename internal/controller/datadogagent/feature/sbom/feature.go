@@ -53,11 +53,16 @@ type sbomFeature struct {
 	containerImageAnalyzers                 []string
 	containerImageUncompressedLayersSupport bool
 	containerImageOverlayFSDirectScan       bool
-	containerImageUseMount                  bool
-	containerImageMountStorage              bool
 	hostEnabled                             bool
 	hostAnalyzers                           []string
 	enrichmentUsageEnabled                  bool
+
+	// containerImageUseMount and containerImageMountStorage hold, by the name
+	// of the container that runs the core agent, whether its Agent mounts each
+	// image and whether it scans images in place, which mounts the runtime
+	// storage unless host SBOM mounts the host root.
+	containerImageUseMount     map[apicommon.AgentContainerName]bool
+	containerImageMountStorage map[apicommon.AgentContainerName]bool
 }
 
 // ID returns the ID of the Feature
@@ -106,8 +111,12 @@ func (f *sbomFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgen
 			// with a warning, where the other guess would stop the mount scan
 			// of an older Agent. It also gets the runtime storage mounts,
 			// which an older Agent leaves unused.
-			f.containerImageUseMount = !agentScansImagesInPlace(dda, ddaSpec, false)
-			f.containerImageMountStorage = agentScansImagesInPlace(dda, ddaSpec, true)
+			f.containerImageUseMount = map[apicommon.AgentContainerName]bool{}
+			f.containerImageMountStorage = map[apicommon.AgentContainerName]bool{}
+			for _, c := range []apicommon.AgentContainerName{apicommon.CoreAgentContainerName, apicommon.UnprivilegedSingleAgentContainerName} {
+				f.containerImageUseMount[c] = !agentScansImagesInPlace(dda, ddaSpec, c, false)
+				f.containerImageMountStorage[c] = agentScansImagesInPlace(dda, ddaSpec, c, true)
+			}
 		}
 		if sbomConfig.Host != nil && apiutils.BoolValue(sbomConfig.Host.Enabled) {
 			f.hostEnabled = true
@@ -133,12 +142,12 @@ func (f *sbomFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgen
 	return reqComp
 }
 
-// agentScansImagesInPlace reports whether the agent container, after the
+// agentScansImagesInPlace reports whether the Agent of container, after the
 // experimental image override, scans container images in place by default,
 // and returns unknown for a version the Operator cannot parse, such as the
 // floating tags 7 and latest.
-func agentScansImagesInPlace(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, unknown bool) bool {
-	version := experimental.ResolveComponentContainerVersion(dda, ddaSpec, v2alpha1.NodeAgentComponentName, apicommon.CoreAgentContainerName)
+func agentScansImagesInPlace(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, container apicommon.AgentContainerName, unknown bool) bool {
+	version := experimental.ResolveComponentContainerVersion(dda, ddaSpec, v2alpha1.NodeAgentComponentName, container)
 	return utils.IsAboveMinVersion(version, inPlaceScanMinVersion, &unknown)
 }
 
@@ -187,31 +196,29 @@ func (f *sbomFeature) ManageClusterAgent(managers feature.PodTemplateManagers) e
 }
 
 func (f *sbomFeature) ManageSingleContainerNodeAgent(managers feature.PodTemplateManagers) error {
-	return f.manageNodeAgent(managers, true)
+	return f.manageNodeAgent(managers, apicommon.UnprivilegedSingleAgentContainerName)
 }
 
 // ManageNodeAgent allows a feature to configure the Node Agent's corev1.PodTemplateSpec
 // It should do nothing if the feature doesn't need to configure it.
 func (f *sbomFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error {
-	return f.manageNodeAgent(managers, false)
+	return f.manageNodeAgent(managers, apicommon.CoreAgentContainerName)
 }
 
-// manageNodeAgent configures the node Agent's pod template. The settings
-// target the agent container, which the single container of
-// singleContainer mode replaces, so that mode skips the runtime storage
-// volumes and the AppArmor annotation, which only the agent container uses.
-func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, singleContainer bool) error {
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+// manageNodeAgent configures the node Agent's pod template, whose core agent
+// runs in coreAgentContainer.
+func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, coreAgentContainer apicommon.AgentContainerName) error {
+	managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 		Name:  DDSBOMEnabled,
 		Value: apiutils.BoolToString(&f.enabled),
 	})
 
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 		Name:  DDSBOMContainerImageEnabled,
 		Value: apiutils.BoolToString(&f.containerImageEnabled),
 	})
 	if len(f.containerImageAnalyzers) > 0 {
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+		managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 			Name:  DDSBOMContainerImageAnalyzers,
 			Value: strings.Join(f.containerImageAnalyzers, " "),
 		})
@@ -243,21 +250,19 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 	}
 
 	if f.containerImageOverlayFSDirectScan {
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+		managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 			Name:  DDSBOMContainerOverlayFSDirectScan,
 			Value: "true",
 		})
 	} else if f.containerImageUncompressedLayersSupport {
-		if f.containerImageUseMount {
-			managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+		if f.containerImageUseMount[coreAgentContainer] {
+			managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 				Name:  DDSBOMContainerUseMount,
 				Value: "true",
 			})
 			// An Agent before 7.87 mounts each image, which the default
 			// AppArmor profile denies.
-			if !singleContainer {
-				managers.Annotation().AddAnnotation(agentAppArmorAnnotationKey, agentAppArmorAnnotationValue)
-			}
+			managers.Annotation().AddAnnotation(common.AppArmorAnnotationKey+"/"+string(coreAgentContainer), agentAppArmorAnnotationValue)
 		}
 
 		// SYS_ADMIN lets an Agent before 7.87 mount each image, and Agent
@@ -266,15 +271,15 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		// (DataDog/datadog-agent#62810).
 		managers.SecurityContext().AddCapabilitiesToContainer(
 			[]corev1.Capability{"SYS_ADMIN"},
-			apicommon.CoreAgentContainerName,
+			coreAgentContainer,
 		)
 	}
 
 	// With host SBOM, the Agent finds the runtime storage under the host root
 	// it mounts.
 	mountStorage := f.containerImageUncompressedLayersSupport || f.containerImageOverlayFSDirectScan ||
-		(f.containerImageMountStorage && !f.hostEnabled)
-	if mountStorage && !singleContainer {
+		(f.containerImageMountStorage[coreAgentContainer] && !f.hostEnabled)
+	if mountStorage {
 		volMgr := managers.Volume()
 		volMountMgr := managers.VolumeMount()
 		for _, dir := range []struct{ name, path, mountPath string }{
@@ -283,24 +288,24 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 			{dockerDirVolumeName, dockerDirVolumePath, dockerDirMountPath},
 		} {
 			vol, volMount := volume.GetVolumes(dir.name, dir.path, dir.mountPath, true)
-			volMountMgr.AddVolumeMountToContainer(&volMount, apicommon.CoreAgentContainerName)
+			volMountMgr.AddVolumeMountToContainer(&volMount, coreAgentContainer)
 			volMgr.AddVolume(&vol)
 		}
 	}
 
-	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+	managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 		Name:  DDSBOMHostEnabled,
 		Value: apiutils.BoolToString(&f.hostEnabled),
 	})
 	if len(f.hostAnalyzers) > 0 {
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+		managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 			Name:  DDSBOMHostAnalyzers,
 			Value: strings.Join(f.hostAnalyzers, " "),
 		})
 	}
 
 	if f.hostEnabled {
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, &corev1.EnvVar{
+		managers.EnvVar().AddEnvVarToContainer(coreAgentContainer, &corev1.EnvVar{
 			Name:  common.DDHostRootEnvVar,
 			Value: common.HostRootMountPath,
 		})
@@ -309,14 +314,14 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		volMountMgr := managers.VolumeMount()
 
 		hostRootVol, hostRootVolMount := volume.GetVolumes(common.HostRootVolumeName, common.HostRootHostPath, common.HostRootMountPath, true)
-		volMountMgr.AddVolumeMountToContainer(&hostRootVolMount, apicommon.CoreAgentContainerName)
+		volMountMgr.AddVolumeMountToContainer(&hostRootVolMount, coreAgentContainer)
 		volMgr.AddVolume(&hostRootVol)
 	}
 
 	if f.enrichmentUsageEnabled {
 		managers.EnvVar().AddEnvVarToContainers(
 			[]apicommon.AgentContainerName{
-				apicommon.CoreAgentContainerName,
+				coreAgentContainer,
 				apicommon.SystemProbeContainerName,
 			},
 			&corev1.EnvVar{
