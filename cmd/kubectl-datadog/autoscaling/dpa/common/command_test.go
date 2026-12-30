@@ -541,11 +541,11 @@ func TestWaitForConfirmationKeepsPartialReads(t *testing.T) {
 		return withCondition(newDPA("ns", name, nil, nil), active, corev1.ConditionFalse, LocallyPausedReason, pausedMsg)
 	}
 	changes := func(names ...string) []change {
-		var changes []change
+		res := make([]change, 0, len(names))
 		for _, name := range names {
-			changes = append(changes, change{dpa: *newDPA("ns", name, nil, nil), value: Set("true")})
+			res = append(res, change{dpa: *newDPA("ns", name, nil, nil), value: Set("true")})
 		}
-		return changes
+		return res
 	}
 
 	t.Run("a late error does not discard earlier reads", func(t *testing.T) {
