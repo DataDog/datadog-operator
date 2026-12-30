@@ -4,3 +4,4 @@
 /.go
 /vendor
 /hack
+/go.work.sum
