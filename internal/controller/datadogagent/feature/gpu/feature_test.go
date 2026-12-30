@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/go-logr/logr"
 	"github.com/go-logr/logr/funcr"
 	"github.com/google/go-cmp/cmp"
@@ -15,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -41,7 +40,7 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				GPU: &v2alpha1.GPUFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 			Global: &v2alpha1.GlobalConfig{
@@ -52,34 +51,34 @@ func Test_GPUMonitoringFeature_Configure(t *testing.T) {
 		},
 	}
 	ddaGPUMonitoringEnabled := ddaGPUMonitoringDisabled.DeepCopy()
-	ddaGPUMonitoringEnabled.Spec.Features.GPU.Enabled = ptr.To(true)
-	ddaGPUMonitoringEnabled.Spec.Features.GPU.PrivilegedMode = ptr.To(true)
+	ddaGPUMonitoringEnabled.Spec.Features.GPU.Enabled = new(true)
+	ddaGPUMonitoringEnabled.Spec.Features.GPU.PrivilegedMode = new(true)
 
 	ddaGPUMonitoringEnabledAlternativeRuntimeClass := ddaGPUMonitoringEnabled.DeepCopy()
-	ddaGPUMonitoringEnabledAlternativeRuntimeClass.Spec.Features.GPU.PodRuntimeClassName = ptr.To(alternativeRuntimeClass)
+	ddaGPUMonitoringEnabledAlternativeRuntimeClass.Spec.Features.GPU.PodRuntimeClassName = new(alternativeRuntimeClass)
 
 	ddaGPUMonitoringEnabledANoRuntimeClass := ddaGPUMonitoringEnabled.DeepCopy()
-	ddaGPUMonitoringEnabledANoRuntimeClass.Spec.Features.GPU.PodRuntimeClassName = ptr.To("")
+	ddaGPUMonitoringEnabledANoRuntimeClass.Spec.Features.GPU.PodRuntimeClassName = new("")
 
 	ddaGPUCoreCheckOnly := ddaGPUMonitoringDisabled.DeepCopy()
-	ddaGPUCoreCheckOnly.Spec.Features.GPU.Enabled = ptr.To(true)
-	ddaGPUCoreCheckOnly.Spec.Features.GPU.PrivilegedMode = ptr.To(false)
+	ddaGPUCoreCheckOnly.Spec.Features.GPU.Enabled = new(true)
+	ddaGPUCoreCheckOnly.Spec.Features.GPU.PrivilegedMode = new(false)
 
 	ddaGPUInvalidConfig := ddaGPUMonitoringDisabled.DeepCopy()
-	ddaGPUInvalidConfig.Spec.Features.GPU.Enabled = ptr.To(false)
-	ddaGPUInvalidConfig.Spec.Features.GPU.PrivilegedMode = ptr.To(true)
+	ddaGPUInvalidConfig.Spec.Features.GPU.Enabled = new(false)
+	ddaGPUInvalidConfig.Spec.Features.GPU.PrivilegedMode = new(true)
 
 	ddaGPUCgroupPermissionsEnabled := ddaGPUMonitoringEnabled.DeepCopy()
-	ddaGPUCgroupPermissionsEnabled.Spec.Features.GPU.PatchCgroupPermissions = ptr.To(true)
+	ddaGPUCgroupPermissionsEnabled.Spec.Features.GPU.PatchCgroupPermissions = new(true)
 
 	ddaGPUDriverEventsEnabled := ddaGPUMonitoringEnabled.DeepCopy()
-	ddaGPUDriverEventsEnabled.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(true)}
+	ddaGPUDriverEventsEnabled.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: new(true)}
 
 	ddaGPUDriverEventsDisabled := ddaGPUMonitoringEnabled.DeepCopy()
-	ddaGPUDriverEventsDisabled.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(false)}
+	ddaGPUDriverEventsDisabled.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: new(false)}
 
 	ddaGPUDriverEventsNoPrivilegedMode := ddaGPUCoreCheckOnly.DeepCopy()
-	ddaGPUDriverEventsNoPrivilegedMode.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(true)}
+	ddaGPUDriverEventsNoPrivilegedMode.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: new(true)}
 
 	GPUMonitoringAgentNodeWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers, expectedRuntimeClass string) {
 		mgr := mgrInterface.(*fake.PodTemplateManagers)
@@ -765,7 +764,7 @@ func Test_GPUMonitoringFeature_EBPFProbesOverride(t *testing.T) {
 func Test_GPUMonitoringFeature_AMD(t *testing.T) {
 	newDDA := func(vendor *v2alpha1.GPUVendor, runtimeClass *string, agentTag string) *v2alpha1.DatadogAgent {
 		gpu := &v2alpha1.GPUFeatureConfig{
-			Enabled:             ptr.To(true),
+			Enabled:             new(true),
 			PodRuntimeClassName: runtimeClass,
 		}
 		gpu.Vendor = vendor
@@ -853,25 +852,25 @@ func Test_GPUMonitoringFeature_AMD(t *testing.T) {
 		},
 		{
 			Name:          "amd enabled with the nvidia runtime class keeps it",
-			DDA:           newDDA(amdOn, ptr.To(defaultGPURuntimeClass), "7.86.0"),
+			DDA:           newDDA(amdOn, new(defaultGPURuntimeClass), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(true, defaultGPURuntimeClass, false)),
 		},
 		{
 			Name:          "amd enabled with an empty runtime class adds amd env vars and sets no runtime class",
-			DDA:           newDDA(amdOn, ptr.To(""), "7.86.0"),
+			DDA:           newDDA(amdOn, new(""), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(true, "", false)),
 		},
 		{
 			Name:          "amd enabled with the amd runtime class adds amd env vars and keeps it",
-			DDA:           newDDA(amdOn, ptr.To("amd"), "7.86.0"),
+			DDA:           newDDA(amdOn, new("amd"), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(true, "amd", false)),
 		},
 		{
 			Name:          "amd enabled with a custom runtime class keeps it",
-			DDA:           newDDA(amdOn, ptr.To(alternativeRuntimeClass), "7.86.0"),
+			DDA:           newDDA(amdOn, new(alternativeRuntimeClass), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(true, alternativeRuntimeClass, false)),
 		},
@@ -884,19 +883,19 @@ func Test_GPUMonitoringFeature_AMD(t *testing.T) {
 		},
 		{
 			Name:          "amd unset with the amd runtime class skips amd env vars",
-			DDA:           newDDA(nil, ptr.To("amd"), "7.86.0"),
+			DDA:           newDDA(nil, new("amd"), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, "amd", true)),
 		},
 		{
 			Name:          "amd unset with an empty runtime class skips amd env vars",
-			DDA:           newDDA(nil, ptr.To(""), "7.86.0"),
+			DDA:           newDDA(nil, new(""), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, "", true)),
 		},
 		{
 			Name:          "vendor nvidia with the amd runtime class skips amd env vars",
-			DDA:           newDDA(ptr.To(v2alpha1.GPUVendorNVIDIA), ptr.To("amd"), "7.86.0"),
+			DDA:           newDDA(ptr.To(v2alpha1.GPUVendorNVIDIA), new("amd"), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, "amd", true)),
 		},
@@ -921,26 +920,26 @@ func Test_GPUMonitoringFeature_AMD(t *testing.T) {
 		},
 		{
 			Name:          "unknown vendor falls back to nvidia with the nvidia runtime class",
-			DDA:           newDDA(ptr.To(v2alpha1.GPUVendor("amdd")), ptr.To(defaultGPURuntimeClass), "7.86.0"),
+			DDA:           newDDA(ptr.To(v2alpha1.GPUVendor("amdd")), new(defaultGPURuntimeClass), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, defaultGPURuntimeClass, true)),
 		},
 		{
 			Name:          "unknown vendor falls back to nvidia with the amd runtime class",
-			DDA:           newDDA(ptr.To(v2alpha1.GPUVendor("amdd")), ptr.To("amd"), "7.86.0"),
+			DDA:           newDDA(ptr.To(v2alpha1.GPUVendor("amdd")), new("amd"), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, "amd", true)),
 		},
 		{
 			Name:          "unknown vendor falls back to nvidia with an empty runtime class",
-			DDA:           newDDA(ptr.To(v2alpha1.GPUVendor("amdd")), ptr.To(""), "7.86.0"),
+			DDA:           newDDA(ptr.To(v2alpha1.GPUVendor("amdd")), new(""), "7.86.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, "", true)),
 		},
 		// Version gate: below 7.86 only the AMD env vars are skipped; the vendor still drives the rest.
 		{
 			Name:          "amd enabled with the nvidia runtime class on agent 7.85.0 keeps it and skips amd env vars",
-			DDA:           newDDA(amdOn, ptr.To(defaultGPURuntimeClass), "7.85.0"),
+			DDA:           newDDA(amdOn, new(defaultGPURuntimeClass), "7.85.0"),
 			WantConfigure: true,
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(wantFunc(false, defaultGPURuntimeClass, false)),
 		},
@@ -1022,7 +1021,7 @@ func newAMDTestDDA() *v2alpha1.DatadogAgent {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				GPU: &v2alpha1.GPUFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					Vendor:  ptr.To(v2alpha1.GPUVendorAMD),
 				},
 			},
@@ -1055,7 +1054,7 @@ func Test_GPUMonitoringFeature_AMDRuntimeClassOverrideWins(t *testing.T) {
 	require.NoError(t, f.ManageNodeAgent(mgr))
 	assert.Nil(t, tmpl.Spec.RuntimeClassName)
 
-	override.PodTemplateSpec(logr.Discard(), mgr, &v2alpha1.DatadogAgentComponentOverride{RuntimeClassName: ptr.To("custom")}, v2alpha1.NodeAgentComponentName, "dda")
+	override.PodTemplateSpec(logr.Discard(), mgr, &v2alpha1.DatadogAgentComponentOverride{RuntimeClassName: new("custom")}, v2alpha1.NodeAgentComponentName, "dda")
 	assert.Equal(t, "custom", *tmpl.Spec.RuntimeClassName)
 	env := tmpl.Spec.Containers[0].Env
 	assert.Equal(t, []string{"true"}, containerEnvValues(env, DDEnableAMDGPUEnvVar))
@@ -1138,16 +1137,16 @@ func Test_GPUMonitoringFeature_AMDRuntimeClassWarning(t *testing.T) {
 		agentTag     string
 		wantWarning  bool
 	}{
-		{name: "amd with nvidia", vendor: "amd", runtimeClass: ptr.To(defaultGPURuntimeClass), wantWarning: true},
-		{name: "amd with nvidia on agent 7.85.0", vendor: "amd", runtimeClass: ptr.To(defaultGPURuntimeClass), agentTag: "7.85.0", wantWarning: true},
+		{name: "amd with nvidia", vendor: "amd", runtimeClass: new(defaultGPURuntimeClass), wantWarning: true},
+		{name: "amd with nvidia on agent 7.85.0", vendor: "amd", runtimeClass: new(defaultGPURuntimeClass), agentTag: "7.85.0", wantWarning: true},
 		{name: "amd with runtime class unset"},
 		{name: "amd with runtime class unset on agent 7.85.0", vendor: "amd", agentTag: "7.85.0"},
-		{name: "amd with amd", vendor: "amd", runtimeClass: ptr.To("amd")},
-		{name: "amd with empty runtime class", vendor: "amd", runtimeClass: ptr.To("")},
-		{name: "vendor nvidia with nvidia", vendor: "nvidia", runtimeClass: ptr.To(defaultGPURuntimeClass)},
-		{name: "amd with nvidia on GKE Autopilot", vendor: "amd", runtimeClass: ptr.To(defaultGPURuntimeClass), autopilot: true},
+		{name: "amd with amd", vendor: "amd", runtimeClass: new("amd")},
+		{name: "amd with empty runtime class", vendor: "amd", runtimeClass: new("")},
+		{name: "vendor nvidia with nvidia", vendor: "nvidia", runtimeClass: new(defaultGPURuntimeClass)},
+		{name: "amd with nvidia on GKE Autopilot", vendor: "amd", runtimeClass: new(defaultGPURuntimeClass), autopilot: true},
 		{name: "vendor unset with runtime class unset"},
-		{name: "unknown vendor with nvidia", vendor: "amdd", runtimeClass: ptr.To(defaultGPURuntimeClass)},
+		{name: "unknown vendor with nvidia", vendor: "amdd", runtimeClass: new(defaultGPURuntimeClass)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1155,7 +1154,7 @@ func Test_GPUMonitoringFeature_AMDRuntimeClassWarning(t *testing.T) {
 			logger := funcr.New(func(prefix, args string) { lines = append(lines, prefix+" "+args) }, funcr.Options{Verbosity: 10})
 
 			dda := newAMDTestDDA()
-			dda.Spec.Features.GPU.Vendor = ptr.To(tt.vendor)
+			dda.Spec.Features.GPU.Vendor = new(tt.vendor)
 			dda.Spec.Features.GPU.PodRuntimeClassName = tt.runtimeClass
 			if tt.agentTag != "" {
 				dda.Spec.Override[v2alpha1.NodeAgentComponentName].Image.Tag = tt.agentTag
@@ -1203,8 +1202,8 @@ func Test_GPUMonitoringFeature_AMDPrivilegedSkipsNVIDIASystemProbe(t *testing.T)
 	for _, vendor := range []v2alpha1.GPUVendor{v2alpha1.GPUVendorAMD, v2alpha1.GPUVendorNVIDIA} {
 		t.Run(string(vendor), func(t *testing.T) {
 			dda := newAMDTestDDA()
-			dda.Spec.Features.GPU.Vendor = ptr.To(vendor)
-			dda.Spec.Features.GPU.PrivilegedMode = ptr.To(true)
+			dda.Spec.Features.GPU.Vendor = new(vendor)
+			dda.Spec.Features.GPU.PrivilegedMode = new(true)
 			f := buildFeature(&feature.Options{Logger: logr.Discard()})
 			f.Configure(dda, &dda.Spec, nil)
 
@@ -1249,9 +1248,9 @@ func Test_GPUMonitoringFeature_DriverEventsSupport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dda := newAMDTestDDA()
-			dda.Spec.Features.GPU.Vendor = ptr.To(tt.vendor)
-			dda.Spec.Features.GPU.PrivilegedMode = ptr.To(tt.privileged)
-			dda.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: ptr.To(true)}
+			dda.Spec.Features.GPU.Vendor = new(tt.vendor)
+			dda.Spec.Features.GPU.PrivilegedMode = new(tt.privileged)
+			dda.Spec.Features.GPU.DriverEvents = &v2alpha1.GPUDriverEventsConfig{Enabled: new(true)}
 			if tt.autopilot {
 				dda.Annotations = map[string]string{kubernetes.ProviderAnnotationKey: kubernetes.GKEAutopilotProvider}
 			}

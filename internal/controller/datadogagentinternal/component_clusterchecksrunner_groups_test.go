@@ -307,7 +307,7 @@ func TestCleanupOrphanedClusterChecksRunnerGroups(t *testing.T) {
 	deploymentList := &appsv1.DeploymentList{}
 	require.NoError(t, r.client.List(ctx, deploymentList))
 
-	var names []string
+	names := make([]string, 0, len(deploymentList.Items))
 	for _, d := range deploymentList.Items {
 		names = append(names, d.Name)
 	}

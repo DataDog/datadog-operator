@@ -9,6 +9,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
@@ -22,10 +26,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 	"github.com/DataDog/datadog-operator/pkg/utils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
 )
 
 const (
@@ -207,7 +207,7 @@ func Test_ksmFeature_Configure(t *testing.T) {
 				}).
 				Build(),
 			WantConfigure: true,
-			ClusterAgent:  ksmClusterAgentApiServerCacheWantFunc(),
+			ClusterAgent:  ksmClusterAgentAPIServerCacheWantFunc(),
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(ksmAgentNodeWantFunc),
 		},
 		{
@@ -335,16 +335,17 @@ func ksmClusterAgentWantFunc(envOverrides ...*corev1.EnvVar) *test.ComponentTest
 			mgr := mgrInterface.(*fake.PodTemplateManagers)
 			dcaEnvVars := mgr.EnvVarMgr.EnvVarsByC[mergerfake.AllContainers]
 
-			want := []*corev1.EnvVar{
-				{
+			want := make([]*corev1.EnvVar, 0, 2+len(envOverrides))
+			want = append(want,
+				&corev1.EnvVar{
 					Name:  DDKubeStateMetricsCoreEnabled,
 					Value: "true",
 				},
-				{
+				&corev1.EnvVar{
 					Name:  DDKubeStateMetricsCoreConfigMap,
 					Value: "-kube-state-metrics-core-config",
 				},
-			}
+			)
 
 			want = append(want, envOverrides...)
 
@@ -355,7 +356,7 @@ func ksmClusterAgentWantFunc(envOverrides ...*corev1.EnvVar) *test.ComponentTest
 	)
 }
 
-func ksmClusterAgentApiServerCacheWantFunc() *test.ComponentTest {
+func ksmClusterAgentAPIServerCacheWantFunc() *test.ComponentTest {
 	return test.NewDefaultComponentTest().WithWantFunc(
 		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 			mgr := mgrInterface.(*fake.PodTemplateManagers)

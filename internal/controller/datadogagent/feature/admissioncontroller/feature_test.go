@@ -8,6 +8,11 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
@@ -19,12 +24,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
-	"k8s.io/utils/ptr"
 )
 
 func Test_admissionControllerFeature_Configure(t *testing.T) {
@@ -246,7 +245,7 @@ func Test_admissionControllerFeature_Configure(t *testing.T) {
 				Build(),
 			WantConfigure: true,
 			ClusterAgent: test.NewDefaultComponentTest().WithWantFunc(
-				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, ptr.To(true), ptr.To(true))),
+				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, new(true), new(true))),
 		},
 		{
 			Name: "Admission Controller enabled with sidecar TLS verification explicitly disabled",
@@ -257,7 +256,7 @@ func Test_admissionControllerFeature_Configure(t *testing.T) {
 				Build(),
 			WantConfigure: true,
 			ClusterAgent: test.NewDefaultComponentTest().WithWantFunc(
-				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, ptr.To(false), ptr.To(false))),
+				sidecarInjectionWantFunc("", "", "", "agent", images.AgentLatestVersion, false, false, new(false), new(false))),
 		},
 		{
 			Name: "Admission Controller enabled with probe explicitly disabled",
@@ -328,81 +327,6 @@ func assertSidecarSecretRBAC(t testing.TB, sc store.StoreClient, expected bool) 
 	} else {
 		assert.NotContains(t, cr.Rules, rule)
 	}
-}
-
-func testDCAResources(acm string, registry string, cwsInstrumentationEnabled bool) *test.ComponentTest {
-	return test.NewDefaultComponentTest().WithWantFunc(
-		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
-			mgr := mgrInterface.(*fake.PodTemplateManagers)
-
-			agentEnvs := mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName]
-			expectedAgentEnvs := []*corev1.EnvVar{
-				{
-					Name:  DDAdmissionControllerEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerValidationEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerMutationEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerMutateUnlabelled,
-					Value: "true",
-				},
-				{
-					Name:  DDAdmissionControllerServiceName,
-					Value: "testServiceName",
-				},
-				{
-					Name:  DDAdmissionControllerLocalServiceName,
-					Value: "-agent",
-				},
-				{
-					Name:  DDAdmissionControllerWebhookName,
-					Value: "datadog-webhook",
-				},
-			}
-			if cwsInstrumentationEnabled {
-				expectedAgentEnvs = append(expectedAgentEnvs, []*corev1.EnvVar{
-					{
-						Name:  DDAdmissionControllerCWSInstrumentationEnabled,
-						Value: apiutils.BoolToString(&cwsInstrumentationEnabled),
-					},
-					{
-						Name:  DDAdmissionControllerCWSInstrumentationMode,
-						Value: "test-mode",
-					},
-				}...)
-			}
-			if acm != "" {
-				acmEnv := corev1.EnvVar{
-					Name:  DDAdmissionControllerInjectConfigMode,
-					Value: acm,
-				}
-				expectedAgentEnvs = append(expectedAgentEnvs, &acmEnv)
-			}
-			if registry != "" {
-				registryEnv := corev1.EnvVar{
-					Name:  DDAdmissionControllerRegistryName,
-					Value: registry,
-				}
-				expectedAgentEnvs = append(expectedAgentEnvs, &registryEnv)
-			}
-
-			expectedAgentEnvs = append(expectedAgentEnvs, getProbeEnvVars()...)
-
-			assert.ElementsMatch(t,
-				agentEnvs,
-				expectedAgentEnvs,
-				"Cluster Agent ENVs (-want +got):\n%s",
-				cmp.Diff(agentEnvs, expectedAgentEnvs),
-			)
-		},
-	)
 }
 
 func getACEnvVars(validation, mutation bool, acm, registry string, cws bool) []*corev1.EnvVar {
@@ -511,7 +435,7 @@ func admissionControllerWantFunc(validation, mutation bool, acm, registry string
 }
 
 func sidecarHelperFunc(admissionControllerConfig, sidecarConfig []*corev1.EnvVar) []*corev1.EnvVar {
-	envVars := []*corev1.EnvVar{}
+	envVars := make([]*corev1.EnvVar, 0, len(admissionControllerConfig)+len(sidecarConfig))
 
 	// Append elements of admissionControllerConfig to envVars
 	envVars = append(envVars, admissionControllerConfig...)

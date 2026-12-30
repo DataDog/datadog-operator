@@ -13,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation/field"
-	"k8s.io/utils/ptr"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
@@ -60,12 +59,12 @@ func TestValidateClusterSpec(t *testing.T) {
 				},
 				ImageOverrides: &datadoghqv1alpha1.DatadogBYOCClusterImageOverrides{
 					BYOC: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-						Tag:    ptr.To("v1"),
-						Digest: ptr.To(""),
+						Tag:    new("v1"),
+						Digest: new(""),
 					},
 					ObservabilityPipelinesWorker: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-						Tag:    ptr.To("v2"),
-						Digest: ptr.To("sha512:custom"),
+						Tag:    new("v2"),
+						Digest: new("sha512:custom"),
 					},
 				},
 			},
@@ -83,10 +82,10 @@ func TestValidateClusterSpec(t *testing.T) {
 				},
 				ImageOverrides: &datadoghqv1alpha1.DatadogBYOCClusterImageOverrides{
 					BYOC: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-						Repository: ptr.To("mirror/byoc"),
+						Repository: new("mirror/byoc"),
 					},
 					ObservabilityPipelinesWorker: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-						Digest: ptr.To("sha512:custom"),
+						Digest: new("sha512:custom"),
 					},
 				},
 			},
@@ -170,8 +169,8 @@ func TestValidateClusterSpec(t *testing.T) {
 
 				Global: datadoghqv1alpha1.DatadogBYOCClusterGlobalSpec{
 					PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-						MinAvailable:   ptr.To(intstr.FromInt32(0)),
-						MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+						MinAvailable:   new(intstr.FromInt32(0)),
+						MaxUnavailable: new(intstr.FromInt32(0)),
 					},
 				},
 
@@ -180,8 +179,8 @@ func TestValidateClusterSpec(t *testing.T) {
 					Indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable:   ptr.To(intstr.FromInt32(0)),
-								MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+								MinAvailable:   new(intstr.FromInt32(0)),
+								MaxUnavailable: new(intstr.FromInt32(0)),
 							},
 							Resources: &corev1.ResourceRequirements{},
 						},
@@ -190,8 +189,8 @@ func TestValidateClusterSpec(t *testing.T) {
 					Searcher: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable:   ptr.To(intstr.FromInt32(0)),
-								MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+								MinAvailable:   new(intstr.FromInt32(0)),
+								MaxUnavailable: new(intstr.FromInt32(0)),
 							},
 							Resources: &corev1.ResourceRequirements{},
 						},
@@ -206,8 +205,8 @@ func TestValidateClusterSpec(t *testing.T) {
 								DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 									DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 										PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-											MinAvailable:   ptr.To(intstr.FromInt32(0)),
-											MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+											MinAvailable:   new(intstr.FromInt32(0)),
+											MaxUnavailable: new(intstr.FromInt32(0)),
 										},
 										Resources: &corev1.ResourceRequirements{},
 									},
@@ -222,8 +221,8 @@ func TestValidateClusterSpec(t *testing.T) {
 								DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 									DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 										PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-											MinAvailable:   ptr.To(intstr.FromInt32(0)),
-											MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+											MinAvailable:   new(intstr.FromInt32(0)),
+											MaxUnavailable: new(intstr.FromInt32(0)),
 										},
 										Resources: &corev1.ResourceRequirements{},
 									},
@@ -236,8 +235,8 @@ func TestValidateClusterSpec(t *testing.T) {
 					Metastore: &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable:   ptr.To(intstr.FromInt32(0)),
-								MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+								MinAvailable:   new(intstr.FromInt32(0)),
+								MaxUnavailable: new(intstr.FromInt32(0)),
 							},
 							Resources: &corev1.ResourceRequirements{},
 						},
@@ -246,8 +245,8 @@ func TestValidateClusterSpec(t *testing.T) {
 					ReadOnlyMetastore: &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable:   ptr.To(intstr.FromInt32(0)),
-								MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+								MinAvailable:   new(intstr.FromInt32(0)),
+								MaxUnavailable: new(intstr.FromInt32(0)),
 							},
 							Resources: &corev1.ResourceRequirements{},
 						},
@@ -255,28 +254,28 @@ func TestValidateClusterSpec(t *testing.T) {
 
 					ControlPlane: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-							MinAvailable:   ptr.To(intstr.FromInt32(0)),
-							MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+							MinAvailable:   new(intstr.FromInt32(0)),
+							MaxUnavailable: new(intstr.FromInt32(0)),
 						},
 						Resources: &corev1.ResourceRequirements{},
 					},
 					Compactor: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MinAvailable:   ptr.To(intstr.FromInt32(0)),
-								MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+								MinAvailable:   new(intstr.FromInt32(0)),
+								MaxUnavailable: new(intstr.FromInt32(0)),
 							},
 							Resources: &corev1.ResourceRequirements{},
 						},
 						Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-							MinReplicas: ptr.To[int32](5),
-							MaxReplicas: ptr.To[int32](1),
+							MinReplicas: new(int32(5)),
+							MaxReplicas: new(int32(1)),
 						},
 					},
 					Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 						PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-							MinAvailable:   ptr.To(intstr.FromInt32(0)),
-							MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+							MinAvailable:   new(intstr.FromInt32(0)),
+							MaxUnavailable: new(intstr.FromInt32(0)),
 						},
 						Resources: &corev1.ResourceRequirements{},
 					},
@@ -438,8 +437,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			name: "autoscaling with equal bounds",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](3),
-					MaxReplicas: ptr.To[int32](3),
+					MinReplicas: new(int32(3)),
+					MaxReplicas: new(int32(3)),
 				},
 			},
 			want: nil,
@@ -449,8 +448,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			name: "autoscaling minimum above maximum",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](5),
-					MaxReplicas: ptr.To[int32](2),
+					MinReplicas: new(int32(5)),
+					MaxReplicas: new(int32(2)),
 				},
 			},
 			want: []string{
@@ -462,8 +461,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			name: "autoscaling zero bounds",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](0),
-					MaxReplicas: ptr.To[int32](0),
+					MinReplicas: new(int32(0)),
+					MaxReplicas: new(int32(0)),
 				},
 			},
 			want: []string{
@@ -530,7 +529,7 @@ func TestValidateStatefulComponent(t *testing.T) {
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-						MinAvailable: ptr.To(intstr.FromInt32(0)),
+						MinAvailable: new(intstr.FromInt32(0)),
 					},
 				},
 			},
@@ -542,7 +541,7 @@ func TestValidateStatefulComponent(t *testing.T) {
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-						MaxUnavailable: ptr.To(intstr.FromString("50%")),
+						MaxUnavailable: new(intstr.FromString("50%")),
 					},
 				},
 			},
@@ -554,8 +553,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-						MinAvailable:   ptr.To(intstr.FromInt32(0)),
-						MaxUnavailable: ptr.To(intstr.FromInt32(0)),
+						MinAvailable:   new(intstr.FromInt32(0)),
+						MaxUnavailable: new(intstr.FromInt32(0)),
 					},
 				},
 			},
@@ -574,7 +573,10 @@ func TestValidateStatefulComponent(t *testing.T) {
 }
 
 func validationMessages(errs field.ErrorList) []string {
-	var messages []string
+	if len(errs) == 0 {
+		return nil
+	}
+	messages := make([]string, 0, len(errs))
 	for _, err := range errs {
 		messages = append(messages, err.Field+": "+err.Detail)
 	}

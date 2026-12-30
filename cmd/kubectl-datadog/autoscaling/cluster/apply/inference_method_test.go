@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestInferenceMethod_String(t *testing.T) {
@@ -65,10 +66,10 @@ func TestInferenceMethod_Set(t *testing.T) {
 			err := method.Set(tc.input)
 
 			if tc.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), "inference-method must be one of nodes or nodegroups")
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tc.expected, method)
 			}
 		})

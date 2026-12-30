@@ -3,11 +3,8 @@ package v1alpha2
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
-
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -34,7 +31,7 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 				APIVersion: "apps/v1",
 			},
 			Owner:         "test-owner",
-			RemoteVersion: ptr.To[uint64](10),
+			RemoteVersion: new(uint64(10)),
 			Targets: []common.DatadogPodAutoscalerObjective{
 				{
 					Type: common.DatadogPodAutoscalerContainerResourceObjectiveType,
@@ -42,7 +39,7 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceCPU,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
@@ -52,18 +49,18 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceMemory,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
 			},
 			Constraints: &common.DatadogPodAutoscalerConstraints{
-				MinReplicas: ptr.To[int32](1),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(1)),
+				MaxReplicas: new(int32(10)),
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -102,7 +99,7 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 				APIVersion: "apps/v1",
 			},
 			Owner:         "test-owner",
-			RemoteVersion: ptr.To[uint64](10),
+			RemoteVersion: new(uint64(10)),
 			Objectives: []common.DatadogPodAutoscalerObjective{
 				{
 					Type: common.DatadogPodAutoscalerContainerResourceObjectiveType,
@@ -110,7 +107,7 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceCPU,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
@@ -120,18 +117,18 @@ func TestNewDatadogPodAutoscalerFromV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceMemory,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
 			},
 			Constraints: &common.DatadogPodAutoscalerConstraints{
-				MinReplicas: ptr.To[int32](1),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(1)),
+				MaxReplicas: new(int32(10)),
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -175,7 +172,7 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 				APIVersion: "apps/v1",
 			},
 			Owner:         "test-owner",
-			RemoteVersion: ptr.To[uint64](10),
+			RemoteVersion: new(uint64(10)),
 			Objectives: []common.DatadogPodAutoscalerObjective{
 				{
 					Type: common.DatadogPodAutoscalerContainerResourceObjectiveType,
@@ -183,7 +180,7 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceCPU,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
@@ -193,18 +190,18 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceMemory,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
 			},
 			Constraints: &common.DatadogPodAutoscalerConstraints{
-				MinReplicas: ptr.To[int32](1),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(1)),
+				MaxReplicas: new(int32(10)),
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -243,7 +240,7 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 				APIVersion: "apps/v1",
 			},
 			Owner:         "test-owner",
-			RemoteVersion: ptr.To[uint64](10),
+			RemoteVersion: new(uint64(10)),
 			Targets: []common.DatadogPodAutoscalerObjective{
 				{
 					Type: common.DatadogPodAutoscalerContainerResourceObjectiveType,
@@ -251,7 +248,7 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceCPU,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
@@ -261,18 +258,18 @@ func TestNewDatadogPodAutoscalerToV1Alpha1(t *testing.T) {
 						Name: corev1.ResourceMemory,
 						Value: common.DatadogPodAutoscalerObjectiveValue{
 							Type:        common.DatadogPodAutoscalerUtilizationObjectiveValueType,
-							Utilization: ptr.To[int32](80),
+							Utilization: new(int32(80)),
 						},
 					},
 				},
 			},
 			Constraints: &common.DatadogPodAutoscalerConstraints{
-				MinReplicas: ptr.To[int32](1),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(1)),
+				MaxReplicas: new(int32(10)),
 				Containers: []common.DatadogPodAutoscalerContainerConstraints{
 					{
 						Name:    "foo",
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Requests: &common.DatadogPodAutoscalerContainerResourceConstraints{
 							MinAllowed: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("100m"),

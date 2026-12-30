@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/utils/ptr"
 )
 
 func TestParsePrivateActionRunnerConfig(t *testing.T) {
@@ -29,7 +28,7 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 			wantErr: false,
 			expectedConfig: &PrivateActionRunnerConfig{
 				Enabled:            true,
-				SelfEnroll:         ptr.To(true),
+				SelfEnroll:         new(true),
 				IdentitySecretName: "my-secret",
 			},
 		},
@@ -46,7 +45,7 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 			wantErr: false,
 			expectedConfig: &PrivateActionRunnerConfig{
 				Enabled:    true,
-				SelfEnroll: ptr.To(false),
+				SelfEnroll: new(false),
 				URN:        "urn:dd:apps:on-prem-runner:us1:1:runner-abc",
 				PrivateKey: "secret-key",
 				ActionsAllowlist: []string{
@@ -79,8 +78,8 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 			wantErr: false,
 			expectedConfig: &PrivateActionRunnerConfig{
 				Enabled:              true,
-				SelfEnroll:           ptr.To(false),
-				IdentityUseK8sSecret: ptr.To(true),
+				SelfEnroll:           new(false),
+				IdentityUseK8sSecret: new(true),
 				IdentitySecretName:   "custom-secret",
 				IdentityFilePath:     "/path/to/identity",
 				URN:                  "urn:dd:apps:on-prem-runner:us1:1:runner-xyz",
@@ -89,11 +88,11 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 					"com.datadoghq.kubernetes.core.*",
 					"com.datadoghq.gitlab.*",
 				},
-				TaskConcurrency:       ptr.To[int32](10),
-				TaskTimeoutSeconds:    ptr.To[int32](120),
-				HTTPTimeoutSeconds:    ptr.To[int32](45),
+				TaskConcurrency:       new(int32(10)),
+				TaskTimeoutSeconds:    new(int32(120)),
+				HTTPTimeoutSeconds:    new(int32(45)),
 				HTTPAllowlist:         []string{"*.datadoghq.com", "*.github.com"},
-				HTTPAllowIMDSEndpoint: ptr.To(true),
+				HTTPAllowIMDSEndpoint: new(true),
 				LogFile:               "/var/log/par.log",
 			},
 		},
@@ -177,7 +176,7 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			require.NotNil(t, config)
 			assert.Equal(t, tt.expectedConfig.Enabled, config.Enabled)
 			assert.Equal(t, tt.expectedConfig.SelfEnroll, config.SelfEnroll)
@@ -256,7 +255,7 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "self-enroll with custom secret name",
 			config: &PrivateActionRunnerConfig{
 				Enabled:            true,
-				SelfEnroll:         ptr.To(true),
+				SelfEnroll:         new(true),
 				IdentitySecretName: "my-custom-secret",
 			},
 			expectedEnvVars: map[string]string{
@@ -274,7 +273,7 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "manual enrollment with URN and private key",
 			config: &PrivateActionRunnerConfig{
 				Enabled:            true,
-				SelfEnroll:         ptr.To(false),
+				SelfEnroll:         new(false),
 				URN:                "urn:dd:apps:on-prem-runner:us1:1:runner-abc",
 				PrivateKey:         "base64-encoded-key",
 				IdentitySecretName: "par-identity",
@@ -292,7 +291,7 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "with actions allowlist",
 			config: &PrivateActionRunnerConfig{
 				Enabled:    true,
-				SelfEnroll: ptr.To(true),
+				SelfEnroll: new(true),
 				ActionsAllowlist: []string{
 					"com.datadoghq.http.request",
 					"com.datadoghq.kubernetes.core.*",
@@ -310,9 +309,9 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "with task configuration",
 			config: &PrivateActionRunnerConfig{
 				Enabled:            true,
-				SelfEnroll:         ptr.To(true),
-				TaskConcurrency:    ptr.To[int32](10),
-				TaskTimeoutSeconds: ptr.To[int32](120),
+				SelfEnroll:         new(true),
+				TaskConcurrency:    new(int32(10)),
+				TaskTimeoutSeconds: new(int32(120)),
 			},
 			expectedEnvVars: map[string]string{
 				DDPAREnabled:              "true",
@@ -326,13 +325,13 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "with HTTP configuration",
 			config: &PrivateActionRunnerConfig{
 				Enabled:            true,
-				SelfEnroll:         ptr.To(false),
-				HTTPTimeoutSeconds: ptr.To[int32](45),
+				SelfEnroll:         new(false),
+				HTTPTimeoutSeconds: new(int32(45)),
 				HTTPAllowlist: []string{
 					"*.datadoghq.com",
 					"*.github.com",
 				},
-				HTTPAllowIMDSEndpoint: ptr.To(true),
+				HTTPAllowIMDSEndpoint: new(true),
 			},
 			expectedEnvVars: map[string]string{
 				DDPAREnabled:               "true",
@@ -347,8 +346,8 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "identity use k8s secret explicitly false",
 			config: &PrivateActionRunnerConfig{
 				Enabled:              true,
-				SelfEnroll:           ptr.To(false),
-				IdentityUseK8sSecret: ptr.To(false),
+				SelfEnroll:           new(false),
+				IdentityUseK8sSecret: new(false),
 				IdentityFilePath:     "/path/to/identity.json",
 			},
 			expectedEnvVars: map[string]string{
@@ -362,17 +361,17 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "complete configuration",
 			config: &PrivateActionRunnerConfig{
 				Enabled:               true,
-				SelfEnroll:            ptr.To(false),
-				IdentityUseK8sSecret:  ptr.To(true),
+				SelfEnroll:            new(false),
+				IdentityUseK8sSecret:  new(true),
 				IdentitySecretName:    "custom-secret",
 				URN:                   "urn:dd:apps:on-prem-runner:us1:1:runner-xyz",
 				PrivateKey:            "my-key",
 				ActionsAllowlist:      []string{"com.datadoghq.*"},
-				TaskConcurrency:       ptr.To[int32](15),
-				TaskTimeoutSeconds:    ptr.To[int32](180),
-				HTTPTimeoutSeconds:    ptr.To[int32](60),
+				TaskConcurrency:       new(int32(15)),
+				TaskTimeoutSeconds:    new(int32(180)),
+				HTTPTimeoutSeconds:    new(int32(60)),
 				HTTPAllowlist:         []string{"*.example.com"},
-				HTTPAllowIMDSEndpoint: ptr.To(false),
+				HTTPAllowIMDSEndpoint: new(false),
 				LogFile:               "/var/log/par.log",
 			},
 			expectedEnvVars: map[string]string{
@@ -395,7 +394,7 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			name: "disabled config should not set enabled env var",
 			config: &PrivateActionRunnerConfig{
 				Enabled:    false,
-				SelfEnroll: ptr.To(true),
+				SelfEnroll: new(true),
 			},
 			expectedEnvVars: map[string]string{
 				DDPARSelfEnroll:           "true",
@@ -512,7 +511,7 @@ func TestEnsureEnabledInConfigData(t *testing.T) {
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.expectedResult, result)
 
 			// Verify the result can be parsed and has the correct enabled value

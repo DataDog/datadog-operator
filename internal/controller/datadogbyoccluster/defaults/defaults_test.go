@@ -43,13 +43,13 @@ func TestApply(t *testing.T) {
 			want: &datadoghqv1alpha1.DatadogBYOCClusterComponentsSpec{
 				Metastore: &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -63,13 +63,13 @@ func TestApply(t *testing.T) {
 				},
 				ReadOnlyMetastore: &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -83,13 +83,13 @@ func TestApply(t *testing.T) {
 				},
 				Indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("4"),
@@ -100,7 +100,7 @@ func TestApply(t *testing.T) {
 								corev1.ResourceMemory: resource.MustParse("16Gi"),
 							},
 						},
-						TerminationGracePeriodSeconds: ptr.To[int64](300),
+						TerminationGracePeriodSeconds: new(int64(300)),
 					},
 					Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 						VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -116,13 +116,13 @@ func TestApply(t *testing.T) {
 				},
 				Searcher: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceMemory: resource.MustParse("16Gi"),
@@ -141,7 +141,7 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 						DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 							DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-								Replicas: ptr.To[int32](2),
+								Replicas: new(int32(2)),
 								Resources: &corev1.ResourceRequirements{
 									Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")},
 									Requests: corev1.ResourceList{
@@ -149,7 +149,7 @@ func TestApply(t *testing.T) {
 										corev1.ResourceMemory: resource.MustParse("4Gi"),
 									},
 								},
-								TerminationGracePeriodSeconds: ptr.To[int64](70),
+								TerminationGracePeriodSeconds: new(int64(70)),
 							},
 							Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 								VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -165,13 +165,13 @@ func TestApply(t *testing.T) {
 					},
 				}},
 				ControlPlane: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas: ptr.To[int32](1),
+					Replicas: new(int32(1)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -184,24 +184,24 @@ func TestApply(t *testing.T) {
 				},
 				Compactor: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas:                      ptr.To[int32](1),
-						TerminationGracePeriodSeconds: ptr.To[int64](300),
+						Replicas:                      new(int32(1)),
+						TerminationGracePeriodSeconds: new(int64(300)),
 					},
 				},
 				Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas: ptr.To[int32](1),
+					Replicas: new(int32(1)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -227,7 +227,7 @@ func TestApply(t *testing.T) {
 							PodSecurityContext: &corev1.PodSecurityContext{
 								SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 							},
-							SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false)},
+							SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
 						},
 						Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 							PodSecurityContext: &corev1.PodSecurityContext{},
@@ -239,13 +239,13 @@ func TestApply(t *testing.T) {
 			want: &datadoghqv1alpha1.DatadogBYOCClusterComponentsSpec{
 				Metastore: &datadoghqv1alpha1.DatadogBYOCClusterMetastoreComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -259,13 +259,13 @@ func TestApply(t *testing.T) {
 				},
 				Indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("4"),
@@ -276,7 +276,7 @@ func TestApply(t *testing.T) {
 								corev1.ResourceMemory: resource.MustParse("16Gi"),
 							},
 						},
-						TerminationGracePeriodSeconds: ptr.To[int64](300),
+						TerminationGracePeriodSeconds: new(int64(300)),
 					},
 					Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 						VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -292,13 +292,13 @@ func TestApply(t *testing.T) {
 				},
 				Searcher: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+						PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 						SecurityContext: &corev1.SecurityContext{
-							RunAsNonRoot:           ptr.To(true),
-							RunAsUser:              ptr.To[int64](1005),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsNonRoot:           new(true),
+							RunAsUser:              new(int64(1005)),
+							ReadOnlyRootFilesystem: new(true),
 						},
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Resources: &corev1.ResourceRequirements{
 							Limits: corev1.ResourceList{
 								corev1.ResourceMemory: resource.MustParse("16Gi"),
@@ -317,7 +317,7 @@ func TestApply(t *testing.T) {
 					DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 						DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 							DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-								Replicas: ptr.To[int32](2),
+								Replicas: new(int32(2)),
 								Resources: &corev1.ResourceRequirements{
 									Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("4Gi")},
 									Requests: corev1.ResourceList{
@@ -325,7 +325,7 @@ func TestApply(t *testing.T) {
 										corev1.ResourceMemory: resource.MustParse("4Gi"),
 									},
 								},
-								TerminationGracePeriodSeconds: ptr.To[int64](70),
+								TerminationGracePeriodSeconds: new(int64(70)),
 							},
 							Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 								VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -344,8 +344,8 @@ func TestApply(t *testing.T) {
 					PodSecurityContext: &corev1.PodSecurityContext{
 						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 					},
-					SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false)},
-					Replicas:        ptr.To[int32](1),
+					SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
+					Replicas:        new(int32(1)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -359,7 +359,7 @@ func TestApply(t *testing.T) {
 				Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
 					PodSecurityContext: &corev1.PodSecurityContext{},
 					SecurityContext:    &corev1.SecurityContext{},
-					Replicas:           ptr.To[int32](1),
+					Replicas:           new(int32(1)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceMemory: resource.MustParse("4Gi"),
@@ -394,13 +394,13 @@ func TestApplyPipelineDefaults(t *testing.T) {
 	custom := &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 		DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 			DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-				Replicas:                      ptr.To[int32](4),
+				Replicas:                      new(int32(4)),
 				Resources:                     &corev1.ResourceRequirements{},
-				TerminationGracePeriodSeconds: ptr.To[int64](120),
+				TerminationGracePeriodSeconds: new(int64(120)),
 			},
 			Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 		},
-		PipelineID: ptr.To("existing-pipeline"),
+		PipelineID: new("existing-pipeline"),
 	}
 	tests := []struct {
 		name     string
@@ -413,9 +413,9 @@ func TestApplyPipelineDefaults(t *testing.T) {
 			want: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 				DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						Replicas:                      ptr.To[int32](2),
+						Replicas:                      new(int32(2)),
 						Resources:                     pipelineResources(),
-						TerminationGracePeriodSeconds: ptr.To[int64](70),
+						TerminationGracePeriodSeconds: new(int64(70)),
 					},
 					Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 						VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -458,13 +458,13 @@ func TestApplyIndexerDefaults(t *testing.T) {
 			indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas: ptr.To[int32](2),
+					Replicas: new(int32(2)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceCPU:    resource.MustParse("4"),
@@ -475,7 +475,7 @@ func TestApplyIndexerDefaults(t *testing.T) {
 							corev1.ResourceMemory: resource.MustParse("16Gi"),
 						},
 					},
-					TerminationGracePeriodSeconds: ptr.To[int64](300),
+					TerminationGracePeriodSeconds: new(int64(300)),
 				},
 				Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 					VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -494,9 +494,9 @@ func TestApplyIndexerDefaults(t *testing.T) {
 			name: "preserves custom values",
 			indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					Replicas:                      ptr.To[int32](4),
+					Replicas:                      new(int32(4)),
 					Resources:                     &corev1.ResourceRequirements{},
-					TerminationGracePeriodSeconds: ptr.To[int64](600),
+					TerminationGracePeriodSeconds: new(int64(600)),
 				},
 				Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 					VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -515,15 +515,15 @@ func TestApplyIndexerDefaults(t *testing.T) {
 			},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas:                      ptr.To[int32](4),
+					Replicas:                      new(int32(4)),
 					Resources:                     &corev1.ResourceRequirements{},
-					TerminationGracePeriodSeconds: ptr.To[int64](600),
+					TerminationGracePeriodSeconds: new(int64(600)),
 				},
 				Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 					VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -548,13 +548,13 @@ func TestApplyIndexerDefaults(t *testing.T) {
 			},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas: ptr.To[int32](2),
+					Replicas: new(int32(2)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceCPU:    resource.MustParse("4"),
@@ -565,7 +565,7 @@ func TestApplyIndexerDefaults(t *testing.T) {
 							corev1.ResourceMemory: resource.MustParse("16Gi"),
 						},
 					},
-					TerminationGracePeriodSeconds: ptr.To[int64](300),
+					TerminationGracePeriodSeconds: new(int64(300)),
 				},
 				Storage:             &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 				PodManagementPolicy: ptr.To(appsv1.ParallelPodManagement),
@@ -594,13 +594,13 @@ func TestApplySearcherDefaults(t *testing.T) {
 			searcher: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas: ptr.To[int32](2),
+					Replicas: new(int32(2)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceMemory: resource.MustParse("16Gi"),
@@ -626,13 +626,13 @@ func TestApplySearcherDefaults(t *testing.T) {
 			},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas: ptr.To[int32](2),
+					Replicas: new(int32(2)),
 					Resources: &corev1.ResourceRequirements{
 						Limits: corev1.ResourceList{
 							corev1.ResourceMemory: resource.MustParse("16Gi"),
@@ -678,20 +678,20 @@ func TestApplyComponentDefaults(t *testing.T) {
 			defaultReplicas:  2,
 			defaultResources: deploymentResources(),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-				Replicas:  ptr.To[int32](2),
+				Replicas:  new(int32(2)),
 				Resources: deploymentResources(),
 			},
 		},
 		{
 			name: "preserves custom values",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-				Replicas:  ptr.To[int32](3),
+				Replicas:  new(int32(3)),
 				Resources: customResources.DeepCopy(),
 			},
 			defaultReplicas:  2,
 			defaultResources: deploymentResources(),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-				Replicas:  ptr.To[int32](3),
+				Replicas:  new(int32(3)),
 				Resources: customResources.DeepCopy(),
 			},
 		},
@@ -699,7 +699,7 @@ func TestApplyComponentDefaults(t *testing.T) {
 			name:            "no resource default",
 			component:       &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{},
 			defaultReplicas: 1,
-			want:            &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{Replicas: ptr.To[int32](1)},
+			want:            &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{Replicas: new(int32(1))},
 		},
 	}
 
@@ -724,14 +724,14 @@ func TestApplyCompactorDefaults(t *testing.T) {
 			compactor: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas:                      ptr.To[int32](1),
-					TerminationGracePeriodSeconds: ptr.To[int64](300),
+					Replicas:                      new(int32(1)),
+					TerminationGracePeriodSeconds: new(int64(300)),
 				},
 			},
 		},
@@ -739,20 +739,20 @@ func TestApplyCompactorDefaults(t *testing.T) {
 			name: "preserves custom values",
 			compactor: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					Replicas:                      ptr.To[int32](3),
-					TerminationGracePeriodSeconds: ptr.To[int64](120),
+					Replicas:                      new(int32(3)),
+					TerminationGracePeriodSeconds: new(int64(120)),
 				},
 			},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas:                      ptr.To[int32](3),
-					TerminationGracePeriodSeconds: ptr.To[int64](120),
+					Replicas:                      new(int32(3)),
+					TerminationGracePeriodSeconds: new(int64(120)),
 				},
 			},
 		},
@@ -763,30 +763,30 @@ func TestApplyCompactorDefaults(t *testing.T) {
 			},
 			want: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+					PodSecurityContext: &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           ptr.To(true),
-						RunAsUser:              ptr.To[int64](1005),
-						ReadOnlyRootFilesystem: ptr.To(true),
+						RunAsNonRoot:           new(true),
+						RunAsUser:              new(int64(1005)),
+						ReadOnlyRootFilesystem: new(true),
 					},
-					Replicas:                      ptr.To[int32](1),
-					TerminationGracePeriodSeconds: ptr.To[int64](300),
+					Replicas:                      new(int32(1)),
+					TerminationGracePeriodSeconds: new(int64(300)),
 				},
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](1),
-					MaxReplicas: ptr.To[int32](10),
+					MinReplicas: new(int32(1)),
+					MaxReplicas: new(int32(10)),
 					Metrics: []autoscalingv2.MetricSpec{{
 						Type: autoscalingv2.ResourceMetricSourceType,
 						Resource: &autoscalingv2.ResourceMetricSource{
 							Name: corev1.ResourceCPU,
 							Target: autoscalingv2.MetricTarget{
 								Type:               autoscalingv2.UtilizationMetricType,
-								AverageUtilization: ptr.To[int32](80),
+								AverageUtilization: new(int32(80)),
 							},
 						},
 					}},
 					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-						ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](60)},
+						ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(60))},
 					},
 				},
 			},
@@ -805,8 +805,8 @@ func TestApplyCompactorDefaults(t *testing.T) {
 
 func TestApplyAutoscalingDefaults(t *testing.T) {
 	custom := &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-		MinReplicas: ptr.To[int32](3),
-		MaxReplicas: ptr.To[int32](20),
+		MinReplicas: new(int32(3)),
+		MaxReplicas: new(int32(20)),
 		Metrics:     []autoscalingv2.MetricSpec{{Type: autoscalingv2.ExternalMetricSourceType}},
 		Behavior:    &autoscalingv2.HorizontalPodAutoscalerBehavior{},
 	}
@@ -825,135 +825,135 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			minReplicas:        2,
 			averageUtilization: 70,
 			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			scaleDownWindow:    new(int32(300)),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](2),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(2)),
+				MaxReplicas: new(int32(10)),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
 					Resource: &autoscalingv2.ResourceMetricSource{
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](70),
+							AverageUtilization: new(int32(70)),
 						},
 					},
 				}},
 				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](0)},
-					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)},
+					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(0))},
+					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))},
 				},
 			},
 		},
 		{
 			name: "minimum above default maximum",
 			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](20),
+				MinReplicas: new(int32(20)),
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
 			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			scaleDownWindow:    new(int32(300)),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](20),
-				MaxReplicas: ptr.To[int32](20),
+				MinReplicas: new(int32(20)),
+				MaxReplicas: new(int32(20)),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
 					Resource: &autoscalingv2.ResourceMetricSource{
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](70),
+							AverageUtilization: new(int32(70)),
 						},
 					},
 				}},
 				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](0)},
-					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)},
+					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(0))},
+					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))},
 				},
 			},
 		},
 		{
 			name: "maximum below default minimum",
 			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MaxReplicas: ptr.To[int32](1),
+				MaxReplicas: new(int32(1)),
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
 			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			scaleDownWindow:    new(int32(300)),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](1),
-				MaxReplicas: ptr.To[int32](1),
+				MinReplicas: new(int32(1)),
+				MaxReplicas: new(int32(1)),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
 					Resource: &autoscalingv2.ResourceMetricSource{
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](70),
+							AverageUtilization: new(int32(70)),
 						},
 					},
 				}},
 				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](0)},
-					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)},
+					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(0))},
+					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))},
 				},
 			},
 		},
 		{
 			name: "minimum within default bounds",
 			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](3),
+				MinReplicas: new(int32(3)),
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
 			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			scaleDownWindow:    new(int32(300)),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](3),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(3)),
+				MaxReplicas: new(int32(10)),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
 					Resource: &autoscalingv2.ResourceMetricSource{
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](70),
+							AverageUtilization: new(int32(70)),
 						},
 					},
 				}},
 				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](0)},
-					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)},
+					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(0))},
+					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))},
 				},
 			},
 		},
 		{
 			name: "maximum within default bounds",
 			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MaxReplicas: ptr.To[int32](5),
+				MaxReplicas: new(int32(5)),
 			},
 			minReplicas:        2,
 			averageUtilization: 70,
 			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			scaleDownWindow:    new(int32(300)),
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](2),
-				MaxReplicas: ptr.To[int32](5),
+				MinReplicas: new(int32(2)),
+				MaxReplicas: new(int32(5)),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
 					Resource: &autoscalingv2.ResourceMetricSource{
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](70),
+							AverageUtilization: new(int32(70)),
 						},
 					},
 				}},
 				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](0)},
-					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)},
+					ScaleUp:   &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(0))},
+					ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))},
 				},
 			},
 		},
@@ -964,20 +964,20 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			averageUtilization: 80,
 			scaleUpWindow:      60,
 			want: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-				MinReplicas: ptr.To[int32](1),
-				MaxReplicas: ptr.To[int32](10),
+				MinReplicas: new(int32(1)),
+				MaxReplicas: new(int32(10)),
 				Metrics: []autoscalingv2.MetricSpec{{
 					Type: autoscalingv2.ResourceMetricSourceType,
 					Resource: &autoscalingv2.ResourceMetricSource{
 						Name: corev1.ResourceCPU,
 						Target: autoscalingv2.MetricTarget{
 							Type:               autoscalingv2.UtilizationMetricType,
-							AverageUtilization: ptr.To[int32](80),
+							AverageUtilization: new(int32(80)),
 						},
 					},
 				}},
 				Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-					ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](60)},
+					ScaleUp: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(60))},
 				},
 			},
 		},
@@ -987,7 +987,7 @@ func TestApplyAutoscalingDefaults(t *testing.T) {
 			minReplicas:        2,
 			averageUtilization: 70,
 			scaleUpWindow:      0,
-			scaleDownWindow:    ptr.To[int32](300),
+			scaleDownWindow:    new(int32(300)),
 			want:               custom.DeepCopy(),
 		},
 	}

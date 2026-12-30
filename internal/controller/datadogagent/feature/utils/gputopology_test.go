@@ -20,12 +20,13 @@ func gpuTopologyOwner(annotations map[string]string) metav1.Object {
 }
 
 func TestGetGPUTopologyConfig(t *testing.T) {
-	tests := []struct {
+	type testCase struct {
 		name        string
 		annotations map[string]string
 		want        *GPUTopologyConfig
 		wantErr     bool
-	}{
+	}
+	baseTests := []testCase{
 		{
 			name: "annotation absent",
 		},
@@ -54,7 +55,7 @@ func TestGetGPUTopologyConfig(t *testing.T) {
 			},
 		},
 	}
-	for _, tc := range []struct {
+	invalidConfigs := []struct {
 		name   string
 		config string
 	}{
@@ -69,13 +70,11 @@ func TestGetGPUTopologyConfig(t *testing.T) {
 		{name: "empty node pool label", config: `{"kai":{"nodePoolLabel":""}}`},
 		{name: "non-integer maxDomainsPerLevel", config: `{"maxDomainsPerLevel":"10"}`},
 		{name: "trailing JSON value", config: `{} {}`},
-	} {
-		tests = append(tests, struct {
-			name        string
-			annotations map[string]string
-			want        *GPUTopologyConfig
-			wantErr     bool
-		}{
+	}
+	tests := make([]testCase, 0, len(baseTests)+len(invalidConfigs))
+	tests = append(tests, baseTests...)
+	for _, tc := range invalidConfigs {
+		tests = append(tests, testCase{
 			name:        "rejects " + tc.name,
 			annotations: map[string]string{EnableGPUTopologyAnnotation: "true", GPUTopologyConfigAnnotation: tc.config},
 			wantErr:     true,
@@ -86,7 +85,7 @@ func TestGetGPUTopologyConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := GetGPUTopologyConfig(gpuTopologyOwner(tt.annotations))
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, got)
 				return
 			}

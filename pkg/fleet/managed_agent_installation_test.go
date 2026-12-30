@@ -136,9 +136,9 @@ func (c *managedAgentInstallationTestClient) Create(ctx context.Context, obj cli
 func (c *managedAgentInstallationTestClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
 	if _, ok := obj.(*v2alpha1.DatadogAgent); ok {
 		profile := &v1alpha1.DatadogAgentProfile{}
-		if err := c.Client.Get(ctx, managedAgentInstallationWindowsProfileKey, profile); err == nil {
-			if err := c.Client.Delete(ctx, profile); err != nil && !apierrors.IsNotFound(err) {
-				return err
+		if err := c.Get(ctx, managedAgentInstallationWindowsProfileKey, profile); err == nil {
+			if deleteErr := c.Client.Delete(ctx, profile); deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
+				return deleteErr
 			}
 		} else if !apierrors.IsNotFound(err) {
 			return err

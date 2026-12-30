@@ -78,7 +78,10 @@ func (f *fakeSecretResolver) ResolveJSON(namespace, spec string) (resolver.Resul
 	if value == "" {
 		value = secretValue
 	}
-	escaped, _ := json.Marshal(value)
+	escaped, err := json.Marshal(value)
+	if err != nil {
+		return resolver.Result{}, err
+	}
 	return resolver.Result{
 		JSON:   strings.ReplaceAll(spec, `"`+secretRef+`"`, string(escaped)),
 		Values: []string{value},
@@ -90,7 +93,10 @@ type secretsTestEnv struct {
 	resolver *fakeSecretResolver
 	recorder *record.FakeRecorder
 	logs     *bytes.Buffer
-	ctx      context.Context
+}
+
+func (e *secretsTestEnv) ctx() context.Context {
+	return ctrl.LoggerInto(context.Background(), e.r.log)
 }
 
 func newSecretsTestEnv(t *testing.T, jsonSpec string) *secretsTestEnv {
@@ -107,7 +113,6 @@ func newSecretsTestEnv(t *testing.T, jsonSpec string) *secretsTestEnv {
 		resolver: &fakeSecretResolver{},
 		recorder: record.NewFakeRecorder(100),
 		logs:     logs,
-		ctx:      ctrl.LoggerInto(context.Background(), logger),
 	}
 	env.r = NewReconciler(
 		fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&datadoghqv1alpha1.DatadogGenericResource{}).Build(),
@@ -124,13 +129,13 @@ func newSecretsTestEnv(t *testing.T, jsonSpec string) *secretsTestEnv {
 	instance := mockGenericResource()
 	instance.Spec.JsonSpec = jsonSpec
 	instance.Finalizers = []string{datadogGenericResourceFinalizer}
-	require.NoError(t, env.r.client.Create(env.ctx, instance))
+	require.NoError(t, env.r.client.Create(env.ctx(), instance))
 	return env
 }
 
 func (e *secretsTestEnv) reconcile(t *testing.T) ctrl.Result {
 	t.Helper()
-	result, err := reconcileRequest(e.r, e.ctx, newRequest(resourcesNamespace, resourcesName))
+	result, err := reconcileRequest(e.r, e.ctx(), newRequest(resourcesNamespace, resourcesName))
 	require.NoError(t, err)
 	return result
 }
@@ -138,7 +143,7 @@ func (e *secretsTestEnv) reconcile(t *testing.T) ctrl.Result {
 func (e *secretsTestEnv) get(t *testing.T) *datadoghqv1alpha1.DatadogGenericResource {
 	t.Helper()
 	obj := &datadoghqv1alpha1.DatadogGenericResource{}
-	require.NoError(t, e.r.client.Get(e.ctx, client.ObjectKey{Namespace: resourcesNamespace, Name: resourcesName}, obj))
+	require.NoError(t, e.r.client.Get(e.ctx(), client.ObjectKey{Namespace: resourcesNamespace, Name: resourcesName}, obj))
 	return obj
 }
 
@@ -173,7 +178,7 @@ func TestSecretsCreateResolvesCopy(t *testing.T) {
 	assert.Equal(t, resourcesNamespace, env.resolver.namespace, "access rules need the resource's namespace")
 
 	obj := env.get(t)
-	assert.Equal(t, specWithRef, obj.Spec.JsonSpec, "the resource must keep the reference")
+	assert.JSONEq(t, specWithRef, obj.Spec.JsonSpec, "the resource must keep the reference")
 	assert.Equal(t, mockResourceID, obj.Status.Id)
 	env.assertNoSecretValue(t)
 }
@@ -225,7 +230,7 @@ func TestSecretsUpdateResolutionFailure(t *testing.T) {
 
 	obj := env.get(t)
 	obj.Spec.JsonSpec = specWithRef
-	require.NoError(t, env.r.client.Update(env.ctx, obj))
+	require.NoError(t, env.r.client.Update(env.ctx(), obj))
 	env.resolver.err = errUnresolved
 
 	result := env.reconcile(t)
@@ -245,7 +250,7 @@ func TestSecretsUpdateResolutionFailure(t *testing.T) {
 
 func TestSecretsAPIErrorOmitsBody(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
-	mockCreateErr = apiError(http.StatusBadRequest, `{"errors": ["invalid key `+secretValue+`"]}`)
+	errMockCreate = apiError(http.StatusBadRequest, `{"errors": ["invalid key `+secretValue+`"]}`)
 
 	result := env.reconcile(t)
 	assert.Equal(t, 1, mockCreateCalls)
@@ -265,7 +270,7 @@ func TestSecretsErrorDetailsKept(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newSecretsTestEnv(t, tc.spec)
-			mockCreateErr = tc.err
+			errMockCreate = tc.err
 			env.reconcile(t)
 			assert.Contains(t, errorMessage(env.get(t)), tc.want)
 		})
@@ -278,9 +283,9 @@ func TestSecretsUpdateNotFoundRecreates(t *testing.T) {
 
 	obj := env.get(t)
 	obj.Spec.JsonSpec = `{"key": "` + secretRef + `", "other": 1}`
-	require.NoError(t, env.r.client.Update(env.ctx, obj))
+	require.NoError(t, env.r.client.Update(env.ctx(), obj))
 	env.resolver.value = ctrutils.NotFoundString
-	mockUpdateErr = apiError(http.StatusNotFound, secretValue)
+	errMockUpdate = apiError(http.StatusNotFound, secretValue)
 	calls := env.resolver.calls
 
 	env.reconcile(t)
@@ -296,7 +301,7 @@ func TestSecretsDeleteDoesNotResolve(t *testing.T) {
 	calls := env.resolver.calls
 
 	env.resolver.err = errUnresolved
-	require.NoError(t, env.r.client.Delete(env.ctx, env.get(t)))
+	require.NoError(t, env.r.client.Delete(env.ctx(), env.get(t)))
 	env.reconcile(t)
 
 	assert.Equal(t, 1, mockDeleteCalls)
@@ -306,7 +311,7 @@ func TestSecretsDeleteDoesNotResolve(t *testing.T) {
 func TestSecretsLocalErrorRedacted(t *testing.T) {
 	env := newSecretsTestEnv(t, specWithRef)
 	env.resolver.value = "-----BEGIN KEY-----\nDUMMYKEY\n-----END KEY-----\n"
-	mockCreateErr = fmt.Errorf("slo_id cannot be changed from %q to %q", "old", env.resolver.value)
+	errMockCreate = fmt.Errorf("slo_id cannot be changed from %q to %q", "old", env.resolver.value)
 
 	env.reconcile(t)
 	assert.Equal(t, `slo_id cannot be changed from "old" to "[redacted]"`, errorMessage(env.get(t)))
@@ -314,7 +319,7 @@ func TestSecretsLocalErrorRedacted(t *testing.T) {
 }
 
 func TestHideSecrets(t *testing.T) {
-	assert.NoError(t, hideSecrets(nil, []string{secretValue}))
+	require.NoError(t, hideSecrets(nil, []string{secretValue}))
 	omitted := " (response omitted because the spec contains secret references)"
 	for name, tc := range map[string]struct {
 		err    error
@@ -362,7 +367,7 @@ func TestSecretsReadErrors(t *testing.T) {
 			} else {
 				obj.Status.LastForceSyncTime = &stale
 			}
-			require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+			require.NoError(t, env.r.client.Status().Update(env.ctx(), obj))
 			// A 2xx SDK decode error includes the stored resource; reads send no payload otherwise.
 			body := "upstream unavailable"
 			if tc.hidden {
@@ -370,7 +375,7 @@ func TestSecretsReadErrors(t *testing.T) {
 			}
 			err := translateClientError(datadogapi.GenericOpenAPIError{ErrorMessage: "read failed", ErrorBody: []byte(body)},
 				&http.Response{StatusCode: tc.status}, "error reading resource")
-			mockGetErr, mockRefreshStateErr = err, err
+			errMockGet, errMockRefreshState = err, err
 			calls := env.resolver.calls
 			env.reconcile(t)
 			assert.Equal(t, calls, env.resolver.calls, "read errors must not need secret resolution")
@@ -390,7 +395,7 @@ func TestSecretsFreshnessCheckedAfterResolution(t *testing.T) {
 	env.resolver.onResolve = func() {
 		obj := env.get(t)
 		obj.Status.Id = "already-created"
-		require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+		require.NoError(t, env.r.client.Status().Update(env.ctx(), obj))
 	}
 	result := env.reconcile(t)
 	assert.Zero(t, mockCreateCalls)
@@ -405,7 +410,7 @@ func TestSecretsForceSyncResolutionFailure(t *testing.T) {
 	obj := env.get(t)
 	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod).Truncate(time.Second))
 	obj.Status.LastForceSyncTime = &stale
-	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	require.NoError(t, env.r.client.Status().Update(env.ctx(), obj))
 	env.resolver.err = errUnresolved
 
 	result := env.reconcile(t)
@@ -452,7 +457,7 @@ func TestSecretsForceSyncWithinCacheTTL(t *testing.T) {
 	obj := env.get(t)
 	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod).Truncate(time.Second))
 	obj.Status.LastForceSyncTime = &stale
-	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
+	require.NoError(t, env.r.client.Status().Update(env.ctx(), obj))
 	env.reconcile(t)
 
 	assert.Equal(t, 1, mockUpdateCalls)
@@ -493,7 +498,7 @@ func TestSecretsResolutionFailureBacksOff(t *testing.T) {
 	obj := env.get(t)
 	obj.Spec.JsonSpec = `{"other": "` + secretRef + `"}`
 	obj.Generation++
-	require.NoError(t, env.r.client.Update(env.ctx, obj))
+	require.NoError(t, env.r.client.Update(env.ctx(), obj))
 	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 
 	// A success forgets the failure.
@@ -512,8 +517,8 @@ func TestSecretsResolutionFailureBacksOffAfterNotFound(t *testing.T) {
 	obj := env.get(t)
 	stale := metav1.NewTime(time.Now().Add(-2 * defaultForceSyncPeriod))
 	obj.Status.LastForceSyncTime = &stale
-	require.NoError(t, env.r.client.Status().Update(env.ctx, obj))
-	mockGetErr = apiError(http.StatusNotFound, `{"errors":["Not found"]}`)
+	require.NoError(t, env.r.client.Status().Update(env.ctx(), obj))
+	errMockGet = apiError(http.StatusNotFound, `{"errors":["Not found"]}`)
 	env.resolver.err = errUnresolved
 	assert.Equal(t, defaultRequeuePeriod, env.reconcile(t).RequeueAfter)
 
@@ -529,7 +534,7 @@ func TestSecretsFailureForgottenOnDeleteAndOrphan(t *testing.T) {
 		env.reconcile(t)
 		require.Equal(t, 1, env.trackedFailures())
 
-		require.NoError(t, env.r.client.Delete(env.ctx, env.get(t)))
+		require.NoError(t, env.r.client.Delete(env.ctx(), env.get(t)))
 		env.reconcile(t)
 		assert.Zero(t, env.trackedFailures())
 	})
@@ -541,7 +546,7 @@ func TestSecretsFailureForgottenOnDeleteAndOrphan(t *testing.T) {
 
 		obj := env.get(t)
 		obj.Annotations = map[string]string{datadoghqv1alpha1.ManagementPolicyAnnotationKey: datadoghqv1alpha1.ManagementPolicyOrphan}
-		require.NoError(t, env.r.client.Update(env.ctx, obj))
+		require.NoError(t, env.r.client.Update(env.ctx(), obj))
 		env.reconcile(t)
 		assert.Zero(t, env.trackedFailures())
 	})

@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -139,7 +137,7 @@ func TestDependencies(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.ClusterAgentComponentName: {
-							CreateRbac: ptr.To(false),
+							CreateRbac: new(false),
 						},
 					},
 				},
@@ -152,7 +150,7 @@ func TestDependencies(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.ClusterAgentComponentName: {
-							CreateRbac: ptr.To(false),
+							CreateRbac: new(false),
 							ServiceAccountAnnotations: map[string]string{
 								"example.com/annotation": "value",
 							},
@@ -168,7 +166,7 @@ func TestDependencies(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.ClusterAgentComponentName: {
-							CreatePodDisruptionBudget: ptr.To(true),
+							CreatePodDisruptionBudget: new(true),
 						},
 					},
 				},
@@ -180,12 +178,12 @@ func TestDependencies(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.ClusterChecksRunnerComponentName: {
-							CreatePodDisruptionBudget: ptr.To(true),
+							CreatePodDisruptionBudget: new(true),
 						},
 					},
 					Features: &v2alpha1.DatadogFeatures{
 						ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-							UseClusterChecksRunners: ptr.To(true),
+							UseClusterChecksRunners: new(true),
 						},
 					},
 				},

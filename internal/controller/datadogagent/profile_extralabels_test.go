@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -126,7 +125,7 @@ func TestSetProfileSpec_CommonLabels(t *testing.T) {
 			}
 
 			// Sanity: profile label must still be set on the node agent override.
-			assert.Equal(t, ptr.To("foo-profile-agent"), ddai.Spec.Override[v2alpha1.NodeAgentComponentName].Name)
+			assert.Equal(t, new("foo-profile-agent"), ddai.Spec.Override[v2alpha1.NodeAgentComponentName].Name)
 		})
 	}
 }

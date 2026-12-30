@@ -16,7 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -159,7 +158,7 @@ func TestReconcileAgentServiceAccount_LeavesClusterAgentAlone(t *testing.T) {
 func TestReconcileAgentServiceAccount_PreservesOtherOverrides(t *testing.T) {
 	spec := &v2alpha1.DatadogAgentSpec{
 		Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-			v2alpha1.NodeAgentComponentName: {HostNetwork: ptr.To(true)},
+			v2alpha1.NodeAgentComponentName: {HostNetwork: new(true)},
 		},
 	}
 	auth := &stubAuthorizer{allowed: true}

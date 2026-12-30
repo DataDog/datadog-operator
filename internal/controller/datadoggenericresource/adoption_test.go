@@ -189,7 +189,7 @@ func TestAdoption_GetErrors(t *testing.T) {
 			name := "adopt"
 			require.NoError(t, r.client.Create(context.TODO(), adoptingResource(name, adoptedID)))
 			reconcileNamed(t, r, name)
-			mockGetErr = tt.getErr
+			errMockGet = tt.getErr
 
 			result := reconcileNamed(t, r, name)
 			assert.Equal(t, tt.wantRequeue, result.RequeueAfter)
@@ -201,7 +201,7 @@ func TestAdoption_GetErrors(t *testing.T) {
 			assert.Equal(t, 0, mockUpdateCalls)
 
 			// Once the resource is reachable, the adoption goes ahead.
-			mockGetErr = nil
+			errMockGet = nil
 			reconcileNamed(t, r, name)
 			obj = getNamed(t, r, name)
 			assert.Equal(t, adoptedID, obj.Status.Id)
@@ -325,7 +325,7 @@ func TestAdoption_AdoptedResourceDeletedOutOfBand(t *testing.T) {
 		name := "adopt"
 		adopted(t, r, name)
 
-		mockGetErr = apiErr(http.StatusNotFound)
+		errMockGet = apiErr(http.StatusNotFound)
 		makeForceSyncDue(t, r, name)
 		result := reconcileNamed(t, r, name)
 		assert.Equal(t, defaultForceSyncPeriod, result.RequeueAfter)
@@ -339,7 +339,7 @@ func TestAdoption_AdoptedResourceDeletedOutOfBand(t *testing.T) {
 		name := "adopt"
 		adopted(t, r, name)
 
-		mockUpdateErr = apiErr(http.StatusNotFound)
+		errMockUpdate = apiErr(http.StatusNotFound)
 		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.JsonSpec = `{"foo": "changed"}` })
 		result := reconcileNamed(t, r, name)
 		assert.Equal(t, defaultForceSyncPeriod, result.RequeueAfter)
@@ -361,7 +361,7 @@ func TestAdoption_AdoptedResourceDeletedOutOfBand(t *testing.T) {
 		assert.Equal(t, adoptedID, getNamed(t, r, name).Status.Id)
 
 		// It gives up the no-replacement guarantee: a 404 recreates the object.
-		mockGetErr = apiErr(http.StatusNotFound)
+		errMockGet = apiErr(http.StatusNotFound)
 		makeForceSyncDue(t, r, name)
 		reconcileNamed(t, r, name)
 		assert.Equal(t, 1, mockCreateCalls)
@@ -373,7 +373,7 @@ func TestAdoption_AdoptedResourceDeletedOutOfBand(t *testing.T) {
 		adopted(t, r, name)
 
 		// Update fails with 404 while LastForceSyncTime is still fresh.
-		mockUpdateErr = apiErr(http.StatusNotFound)
+		errMockUpdate = apiErr(http.StatusNotFound)
 		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.JsonSpec = `{"foo": "changed"}` })
 		result := reconcileNamed(t, r, name)
 		assert.Equal(t, defaultForceSyncPeriod, result.RequeueAfter)
@@ -383,7 +383,7 @@ func TestAdoption_AdoptedResourceDeletedOutOfBand(t *testing.T) {
 
 		// Removing spec.id recreates on the very next reconcile without waiting
 		// for forceSyncPeriod.
-		mockGetErr = apiErr(http.StatusNotFound)
+		errMockGet = apiErr(http.StatusNotFound)
 		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = "" })
 		reconcileNamed(t, r, name)
 		obj = getNamed(t, r, name)
@@ -524,7 +524,7 @@ func TestAdoption_CreateSkippedWhenSpecIDSetInAPIServer(t *testing.T) {
 		stale := getNamed(t, r, name)
 		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = mockResourceID })
 
-		mockGetErr = apiErr(http.StatusNotFound)
+		errMockGet = apiErr(http.StatusNotFound)
 		mockResourceID = "replacement-id"
 		result, err := r.Reconcile(context.TODO(), stale)
 		require.NoError(t, err)
@@ -551,7 +551,7 @@ func TestAdoption_CreateSkippedWhenSpecIDSetInAPIServer(t *testing.T) {
 		stale := getNamed(t, r, name)
 		updateSpec(t, r, name, func(o *datadoghqv1alpha1.DatadogGenericResource) { o.Spec.ID = mockResourceID })
 
-		mockUpdateErr = apiErr(http.StatusNotFound)
+		errMockUpdate = apiErr(http.StatusNotFound)
 		mockResourceID = "replacement-id"
 		result, err := r.Reconcile(context.TODO(), stale)
 		require.NoError(t, err)

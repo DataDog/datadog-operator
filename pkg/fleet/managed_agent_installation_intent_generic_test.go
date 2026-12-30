@@ -91,8 +91,9 @@ func TestDecodeGenericManagedAgentInstallationIntentRejectsEKSField(t *testing.T
 	encoded, err := json.Marshal(eksShaped)
 	require.NoError(t, err)
 
-	_, _, _, err = decodeManagedAgentInstallationIntent(encoded, validGenericManagedAgentInstallationIdentity)
+	_, _, digest, err := decodeManagedAgentInstallationIntent(encoded, validGenericManagedAgentInstallationIdentity)
 	require.Error(t, err)
+	assert.Empty(t, digest)
 	assert.Contains(t, err.Error(), "unknown field")
 }
 
@@ -101,18 +102,20 @@ func TestDecodeGenericManagedAgentInstallationIntentIdentityMismatch(t *testing.
 		"123e4567-e89b-42d3-a456-426614174999",
 		validManagedAgentInstallationTargetHash,
 	)
-	_, _, _, err := decodeManagedAgentInstallationIntent(genericInstallIntentJSON(t), other)
+	_, _, digest, err := decodeManagedAgentInstallationIntent(genericInstallIntentJSON(t), other)
 	require.Error(t, err)
+	assert.Empty(t, digest)
 	assert.Contains(t, err.Error(), "does not match the local installation")
 }
 
 func TestDecodeGenericManagedAgentInstallationIntentNotForEKSIdentity(t *testing.T) {
 	// An operator configured with the EKS identity must refuse generic intents:
 	// it decodes through the EKS decoder, which rejects the neutral field.
-	_, _, _, err := decodeManagedAgentInstallationIntent(
+	_, _, digest, err := decodeManagedAgentInstallationIntent(
 		genericInstallIntentJSON(t), validManagedAgentInstallationIdentity,
 	)
 	require.Error(t, err)
+	assert.Empty(t, digest)
 	assert.Contains(t, err.Error(), `unknown field "resourceKeySHA256"`)
 }
 
@@ -126,7 +129,7 @@ func TestDecodeGenericManagedAgentInstallationIntentAbsent(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, managedAgentInstallationDesiredStateAbsent, intent.DesiredState)
-	assert.Equal(t, json.RawMessage(`{}`), config)
+	assert.JSONEq(t, `{}`, string(config))
 }
 
 func TestDecodeGenericManagedAgentInstallationIntentErrors(t *testing.T) {

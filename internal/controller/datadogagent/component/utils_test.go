@@ -8,9 +8,10 @@ package component
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-	"github.com/stretchr/testify/assert"
 )
 
 func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {

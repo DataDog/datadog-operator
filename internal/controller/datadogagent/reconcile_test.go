@@ -249,8 +249,8 @@ func buildClient(t *testing.T, tt testCase, s *runtime.Scheme) client.Client {
 	var builder *fake.ClientBuilder
 	if tt.clientBuilder != nil {
 		// Deep copy primarily to avoid adding CRD twice when running both DDA and full reconciler tests
-		copy := *tt.clientBuilder
-		builder = &copy
+		builderCopy := *tt.clientBuilder
+		builder = &builderCopy
 		builder = builder.WithScheme(s)
 	} else {
 		builder = fake.NewClientBuilder().
@@ -698,7 +698,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					}).
 					Build()
 				dda.Spec.Features.ServiceDiscovery = &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				}
 				_ = c.Create(context.TODO(), dda)
 				return dda
@@ -723,7 +723,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					}).
 					Build()
 				dda.Spec.Features.ServiceDiscovery = &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}
 				_ = c.Create(context.TODO(), dda)
 				return dda
@@ -826,7 +826,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			name: "DatadogAgent with FIPS enabled",
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				fipsConfig := v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithFIPS(fipsConfig).
@@ -855,11 +855,11 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-						CreatePodDisruptionBudget: ptr.To(true),
+						CreatePodDisruptionBudget: new(true),
 					}).
 					WithClusterChecksUseCLCEnabled(true).
 					WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{
-						CreatePodDisruptionBudget: ptr.To(true),
+						CreatePodDisruptionBudget: new(true),
 					}).
 					Build()
 				_ = c.Create(context.TODO(), dda)
@@ -876,7 +876,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					Build()
 				_ = c.Create(context.TODO(), dda)
@@ -927,7 +927,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					WithStatus(v2alpha1.DatadogAgentStatus{
 						ClusterAgent: &v2alpha1.DeploymentStatus{
@@ -958,8 +958,9 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					// Condition will be set via DDA reconciler.
 					assert.Nil(t, dda.Status.ClusterAgent, "DCA status should be nil when cleaned up")
 					assert.Nil(t, condition.GetCondition(&dda.Status, common.ClusterAgentReconcileConditionType), "DCA status condition should be nil when cleaned up")
-					assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
 				}
+				assert.NotNil(t, conflictCondition, "OverrideReconcileConflictCondition should be set")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -986,6 +987,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					err = c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: resourcesName}, ddai)
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					clcStatus = ddai.Status.ClusterChecksRunner
+					assert.NotNil(t, clcStatus, "CLC status should be set")
 					clcCondition = condition.GetDDAICondition(&ddai.Status, common.ClusterChecksRunnerReconcileConditionType)
 					assert.NotNil(t, clcCondition, "CLC status condition should be set")
 					assert.True(t, clcCondition.Status == metav1.ConditionTrue && clcCondition.Reason == "reconcile_succeed", "CLC status condition should be set")
@@ -1001,7 +1003,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					WithClusterChecksEnabled(true).
 					WithClusterChecksUseCLCEnabled(true).
@@ -1024,7 +1026,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					conflictCondition = condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType)
 				}
-				assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1108,7 +1110,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithOTelAgentGatewayEnabled(true).
 					WithComponentOverride(v2alpha1.OtelAgentGatewayComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					WithStatus(v2alpha1.DatadogAgentStatus{
 						OtelAgentGateway: &v2alpha1.DeploymentStatus{
@@ -1138,8 +1140,9 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					// Condition will be set via DDA reconciler.
 					assert.Nil(t, dda.Status.OtelAgentGateway, "OTel Agent Gateway status should be nil when cleaned up")
 					assert.Nil(t, condition.GetCondition(&dda.Status, common.OtelAgentGatewayReconcileConditionType), "OTel Agent Gateway status condition should be nil when cleaned up")
-					assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
 				}
+				assert.NotNil(t, conflictCondition, "OverrideReconcileConflictCondition should be set")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1148,7 +1151,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithOTelAgentGatewayEnabled(true).
 					WithComponentOverride(v2alpha1.OtelAgentGatewayComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					Build()
 				_ = c.Create(context.TODO(), dda)
@@ -1169,7 +1172,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					conflictCondition = condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType)
 				}
-				assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1480,11 +1483,11 @@ func Test_hostProfilerImageTags(t *testing.T) {
 	seccompDisabled := builder().
 		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).
 		Build()
-	seccompDisabled.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{Enabled: ptr.To(false)}
+	seccompDisabled.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{Enabled: new(false)}
 	loggingSeccomp := builder().
 		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).
 		Build()
-	loggingSeccomp.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{LoggingEnabled: ptr.To(true)}
+	loggingSeccomp.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{LoggingEnabled: new(true)}
 
 	tests := []testCase{
 		hostProfilerCase("no override",
@@ -1764,17 +1767,13 @@ func Test_AutopilotOverrides(t *testing.T) {
 					common.APMSocketVolumeName:       {},
 				}
 				for _, v := range ds.Spec.Template.Spec.Volumes {
-					if _, found := forbiddenVolumes[v.Name]; found {
-						assert.Fail(t, "forbidden volume %s is not allowed in GKE Autopilot", v.Name)
-					}
+					assert.NotContains(t, forbiddenVolumes, v.Name, "forbidden volume %s is not allowed in GKE Autopilot", v.Name)
 				}
 
 				initVolumePatchFound := false
 				for _, ic := range ds.Spec.Template.Spec.InitContainers {
 					if ic.Name == "init-volume" {
-						if len(ic.Args) != 1 || ic.Args[0] != "cp -r /etc/datadog-agent /opt" {
-							assert.Fail(t, "init-volume args not patched correctly, got: %v", ic.Args)
-						}
+						assert.Equal(t, []string{"cp -r /etc/datadog-agent /opt"}, ic.Args, "init-volume args not patched correctly")
 						initVolumePatchFound = true
 					}
 
@@ -1783,9 +1782,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 						common.CriSocketVolumeName: {},
 					}
 					for _, m := range ic.VolumeMounts {
-						if _, found := forbiddenMounts[m.Name]; found {
-							assert.Fail(t, "forbidden mount %s in init container %s is not allowed in GKE Autopilot", m.Name, ic.Name)
-						}
+						assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s in init container %s is not allowed in GKE Autopilot", m.Name, ic.Name)
 					}
 				}
 				if !initVolumePatchFound {
@@ -1800,9 +1797,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							common.CriSocketVolumeName:       {},
 						}
 						for _, m := range ctn.VolumeMounts {
-							if _, found := forbiddenMounts[m.Name]; found {
-								assert.Fail(t, "forbidden mount %s found in core agent is not allowed in GKE Autopilot", m.Name)
-							}
+							assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s found in core agent is not allowed in GKE Autopilot", m.Name)
 						}
 					}
 				}
@@ -1853,9 +1848,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							"trace-agent",
 							"-config=/etc/datadog-agent/datadog.yaml",
 						}
-						if !reflect.DeepEqual(ctn.Command, expectedCommand) {
-							assert.Fail(t, "trace-agent command incorrect, expected: %v, got: %v", expectedCommand, ctn.Command)
-						}
+						assert.Equal(t, expectedCommand, ctn.Command, "trace-agent command incorrect")
 
 						forbiddenMounts := map[string]struct{}{
 							common.AuthVolumeName:            {},
@@ -1866,9 +1859,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							common.DogstatsdSocketVolumeName: {},
 						}
 						for _, m := range ctn.VolumeMounts {
-							if _, found := forbiddenMounts[m.Name]; found {
-								assert.Fail(t, "forbidden mount %s should be removed from trace-agent", m.Name)
-							}
+							assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s should be removed from trace-agent", m.Name)
 						}
 						traceAgentFound = true
 					}
@@ -1970,16 +1961,17 @@ func verifyDCADeployment(t *testing.T, c client.Client, ddaName, resourcesNamesp
 	err = c.List(context.TODO(), &cms, client.InNamespace(resourcesNamespace))
 	assert.NoError(t, err, "Failed to list ConfigMaps")
 
-	if provider == kubernetes.DefaultProvider {
+	switch provider {
+	case kubernetes.DefaultProvider:
 		for _, cm := range cms.Items {
-			assert.NotEqual(t, fmt.Sprintf("datadog-controlplane-monitoring-%s", provider), cm.ObjectMeta.Name,
+			assert.NotEqual(t, fmt.Sprintf("datadog-controlplane-monitoring-%s", provider), cm.Name,
 				"Default provider should not create control plane monitoring ConfigMap")
 		}
 		for _, volume := range dcaDeployment.Spec.Template.Spec.Volumes {
 			assert.NotEqual(t, "kube-apiserver-metrics-config", volume.Name,
 				"Default provider should not have control plane volumes")
 		}
-	} else if provider == kubernetes.OpenshiftProvider || provider == kubernetes.EKSCloudProvider {
+	case kubernetes.OpenshiftProvider, kubernetes.EKSCloudProvider:
 		cpCm := corev1.ConfigMap{}
 		err := c.Get(context.TODO(), types.NamespacedName{
 			Name:      fmt.Sprintf("datadog-controlplane-monitoring-%s", provider),
@@ -2202,7 +2194,7 @@ func Test_COSProviderOverrides(t *testing.T) {
 		}
 		dda := b.Build()
 		dda.Spec.Features.TCPQueueLength = &v2alpha1.TCPQueueLengthFeatureConfig{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 		}
 		return dda
 	}
@@ -2299,20 +2291,20 @@ func Test_ProfileAPMOverrideAddsDDAOwnedLocalAgentServicePort(t *testing.T) {
 		}
 	}
 	profile := newAPMProfile(profileName, &v2alpha1.APMFeatureConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 	})
 	conflictingProfileA := newAPMProfile("apm-profile-a", &v2alpha1.APMFeatureConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 		HostPortConfig: &v2alpha1.HostPortConfig{
-			Enabled: ptr.To(true),
-			Port:    ptr.To[int32](8126),
+			Enabled: new(true),
+			Port:    new(int32(8126)),
 		},
 	})
 	conflictingProfileB := newAPMProfile("apm-profile-b", &v2alpha1.APMFeatureConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 		HostPortConfig: &v2alpha1.HostPortConfig{
-			Enabled: ptr.To(true),
-			Port:    ptr.To[int32](9126),
+			Enabled: new(true),
+			Port:    new(int32(9126)),
 		},
 	})
 
@@ -2418,7 +2410,7 @@ func verifyDaemonsetContainers(t *testing.T, c client.Client, resourcesNamespace
 	err := c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: dsName}, ds)
 	assert.NoError(t, err, "Failed to get DaemonSet %s/%s", resourcesNamespace, dsName)
 
-	dsContainers := []string{}
+	dsContainers := make([]string, 0, len(ds.Spec.Template.Spec.Containers))
 	for _, container := range ds.Spec.Template.Spec.Containers {
 		dsContainers = append(dsContainers, container.Name)
 	}
@@ -2575,7 +2567,7 @@ func verifyPDB(t *testing.T, c client.Client) {
 	pdbList := policyv1.PodDisruptionBudgetList{}
 	err := c.List(context.TODO(), &pdbList)
 	assert.NoError(t, err, "Failed to list PodDisruptionBudgets")
-	assert.True(t, len(pdbList.Items) == 2, "Expected 2 PDBs, got %d", len(pdbList.Items))
+	assert.Len(t, pdbList.Items, 2, "Expected 2 PDBs, got %d", len(pdbList.Items))
 
 	dcaPDB := pdbList.Items[0]
 	assert.Equal(t, "foo-cluster-agent-pdb", dcaPDB.Name)
@@ -2665,7 +2657,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 			wantFunc: func(t *testing.T, c client.Client) {
 				baseDDAI := getBaseDDAI(dda)
 				expectedDDAI := baseDDAI.DeepCopy()
-				expectedDDAI.Spec.Features.ClusterChecks.UseClusterChecksRunners = ptr.To(true)
+				expectedDDAI.Spec.Features.ClusterChecks.UseClusterChecksRunners = new(true)
 				expectedDDAI.Spec.Global.Credentials = &v2alpha1.DatadogCredentials{
 					APISecret: &v2alpha1.SecretConfig{
 						SecretName: "custom-secret",
@@ -2715,7 +2707,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 					}).
 					Build()
 				ddaSD.Spec.Features.ServiceDiscovery = &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				}
 				_ = c.Create(context.TODO(), ddaSD)
 				return ddaSD
@@ -2770,16 +2762,16 @@ func Test_DDAI_Reconcile(t *testing.T) {
 				profileDDAI.Labels[constants.ProfileLabelKey] = "foo-profile"
 				profileDDAI.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 					v2alpha1.ClusterAgentComponentName: {
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					},
 					v2alpha1.ClusterChecksRunnerComponentName: {
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					},
 					v2alpha1.OtelAgentGatewayComponentName: {
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					},
 					v2alpha1.NodeAgentComponentName: {
-						Name: ptr.To("foo-profile-agent"),
+						Name: new("foo-profile-agent"),
 						Labels: map[string]string{
 							"foo":                     "bar",
 							constants.ProfileLabelKey: "foo-profile",
@@ -2927,16 +2919,16 @@ func verifyDDAI(t *testing.T, c client.Client, expectedDDAI []v1alpha1.DatadogAg
 	ddaiList := v1alpha1.DatadogAgentInternalList{}
 	err := c.List(context.TODO(), &ddaiList)
 	assert.NoError(t, err, "Failed to list DatadogAgentInternal resources")
-	assert.Equal(t, len(expectedDDAI), len(ddaiList.Items), "DDAI count mismatch")
+	assert.Len(t, ddaiList.Items, len(expectedDDAI), "DDAI count mismatch")
 	for i := range ddaiList.Items {
 		// clear managed fields
-		ddaiList.Items[i].ObjectMeta.ManagedFields = nil
+		ddaiList.Items[i].ManagedFields = nil
 		// type meta is only added when merging ddais
 		ddaiList.Items[i].TypeMeta = metav1.TypeMeta{}
 		// clear status since full reconciler is setting it
 		ddaiList.Items[i].Status = v1alpha1.DatadogAgentInternalStatus{}
 		// reset resource version to 1 since full reconciler is incrementing it
-		ddaiList.Items[i].ObjectMeta.ResourceVersion = "1"
+		ddaiList.Items[i].ResourceVersion = "1"
 
 	}
 	assert.ElementsMatch(t, expectedDDAI, ddaiList.Items, "DDAI resources don't match")
@@ -2977,8 +2969,8 @@ func getBaseDDAI(dda *v2alpha1.DatadogAgent) v1alpha1.DatadogAgentInternal {
 					APIVersion:         "datadoghq.com/v2alpha1",
 					Kind:               "DatadogAgent",
 					Name:               dda.Name,
-					Controller:         ptr.To(true),
-					BlockOwnerDeletion: ptr.To(true),
+					Controller:         new(true),
+					BlockOwnerDeletion: new(true),
 				},
 			},
 			Finalizers: []string{constants.DatadogAgentInternalFinalizer},
@@ -3166,7 +3158,7 @@ func Test_RegistryDefaultingBySite(t *testing.T) {
 					dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 						WithClusterChecks(true, true).
 						Build()
-					dda.Spec.Global.Site = ptr.To(site)
+					dda.Spec.Global.Site = new(site)
 					_ = c.Create(context.TODO(), dda)
 					return dda
 				},
@@ -3296,9 +3288,9 @@ func TestReconcileDatadogAgentV2_MultipleOverrideConflicts(t *testing.T) {
 			dda := testutils.NewInitializedDatadogAgentBuilder("bar", "foo").
 				WithClusterChecksEnabled(true).
 				WithClusterChecksUseCLCEnabled(true).
-				WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
-				WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
+				WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}).
+				WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}).
 				Build()
 			assert.NoError(t, c.Create(context.Background(), dda))
 			return dda

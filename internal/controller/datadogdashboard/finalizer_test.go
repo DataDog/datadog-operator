@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -61,7 +62,7 @@ func Test_handleFinalizer(t *testing.T) {
 			_ = r.client.Create(context.TODO(), test.db)
 			final := finalizer.NewFinalizer(reqLogger, r.client, r.deleteResource(reqLogger, context.Background()), defaultRequeuePeriod, defaultErrRequeuePeriod)
 			_, err := final.HandleFinalizer(context.TODO(), test.db, test.db.Status.ID, datadogDashboardFinalizer)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			if test.finalizerShouldExist {
 				assert.True(t, controllerutil.ContainsFinalizer(test.db, datadogDashboardFinalizer))
 			} else {

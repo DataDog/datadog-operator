@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,7 +36,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/pkg/config"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
@@ -72,14 +70,14 @@ type conflictOnceStatusWriter struct {
 func (w *conflictOnceStatusWriter) Update(ctx context.Context, obj client.Object, opts ...client.SubResourceUpdateOption) error {
 	if w.client.remainingConflicts.CompareAndSwap(1, 0) {
 		latest := &datadoghqv1alpha1.DatadogMonitor{}
-		if err := w.client.Client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
+		if err := w.client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
 			return err
 		}
 		if latest.Annotations == nil {
 			latest.Annotations = map[string]string{}
 		}
 		latest.Annotations["issue-3272-conflict"] = "true"
-		if err := w.client.Client.Update(ctx, latest); err != nil {
+		if err := w.client.Update(ctx, latest); err != nil {
 			return err
 		}
 
@@ -150,17 +148,17 @@ func TestReconcileDatadogMonitor_RetriesCreatedStatusAfterConflict(t *testing.T)
 
 	conflictingClient.remainingConflicts.Store(1)
 	result, err := r.Reconcile(context.TODO(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, lowPriorityResult(defaultRequeuePeriod), result)
 	assert.Equal(t, int32(0), conflictingClient.remainingConflicts.Load(), "the injected status conflict should be consumed")
 
-	assert.NoError(t, r.client.Get(context.TODO(), client.ObjectKeyFromObject(dm), dm))
+	require.NoError(t, r.client.Get(context.TODO(), client.ObjectKeyFromObject(dm), dm))
 	assert.Equal(t, 12345, dm.Status.ID, "the ID returned by the successful create must be persisted")
 	assert.True(t, dm.Status.Primary)
 	assert.Equal(t, "true", dm.Annotations["issue-3272-conflict"], "the concurrent metadata update must be preserved")
 
 	_, err = r.Reconcile(context.TODO(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, int32(1), createCount.Load(), "a status conflict must not cause a second Datadog create")
 }
 
@@ -265,7 +263,7 @@ func TestReconcileDatadogMonitor_CreateErrorUsesErrorRequeuePeriod(t *testing.T)
 	r.apiReader = r.client
 
 	result, err := r.Reconcile(context.Background(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, result)
 }
 
@@ -313,7 +311,7 @@ func TestReconcileDatadogMonitor_PermanentCreateErrorUsesForceSyncBackstop(t *te
 	r.apiReader = r.client
 
 	result, err := r.Reconcile(context.Background(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultForceSyncPeriod}, result)
 	assert.Equal(t, 0, dm.Status.ID, "the monitor must not be considered created")
 }
@@ -377,7 +375,7 @@ func TestReconcileDatadogMonitor_SpecFixAfterPermanentErrorRetriesImmediately(t 
 	r.apiReader = r.client
 
 	result, err := r.Reconcile(context.Background(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultForceSyncPeriod}, result)
 	assert.Equal(t, 0, dm.Status.ID, "the monitor must not be considered created while the query is invalid")
 
@@ -386,7 +384,7 @@ func TestReconcileDatadogMonitor_SpecFixAfterPermanentErrorRetriesImmediately(t 
 	succeed.Store(true)
 
 	result, err = r.Reconcile(context.Background(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 5001, dm.Status.ID, "the fixed spec must be created on the very next reconcile")
 	assert.NotEqual(t, ctrl.Result{RequeueAfter: defaultForceSyncPeriod}, result, "a successful reconcile must not stay on the error backstop cadence")
 }
@@ -449,7 +447,7 @@ func TestReconcileDatadogMonitor_StatePollingUsesLowPriority(t *testing.T) {
 	r.apiReader = r.client
 
 	result, err := r.Reconcile(context.Background(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{RequeueAfter: requeuePeriod, Priority: ptr.To(handler.LowPriority)}, result)
 }
 
@@ -463,8 +461,8 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 	s.AddKnownTypes(datadoghqv1alpha1.GroupVersion, &datadoghqv1alpha1.DatadogMonitor{})
 
 	type args struct {
-		request              *v1alpha1.DatadogMonitor
-		loadFunc             func(c client.Client) *v1alpha1.DatadogMonitor
+		request              *datadoghqv1alpha1.DatadogMonitor
+		loadFunc             func(c client.Client) *datadoghqv1alpha1.DatadogMonitor
 		firstReconcileCount  int
 		secondAction         func(c client.Client)
 		secondReconcileCount int
@@ -804,7 +802,7 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 			name: "DatadogMonitor of unsupported type (composite)",
 			args: args{
 				request: newRequest(resourcesNamespace, resourcesName),
-				loadFunc: func(c client.Client) *v1alpha1.DatadogMonitor {
+				loadFunc: func(c client.Client) *datadoghqv1alpha1.DatadogMonitor {
 					dm := &datadoghqv1alpha1.DatadogMonitor{
 						TypeMeta: metav1.TypeMeta{
 							Kind:       "DatadogMonitor",
@@ -834,7 +832,7 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 				if err := c.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm); err != nil {
 					return err
 				}
-				assert.Equal(t, dm.Status.Conditions[0].Type, datadoghqv1alpha1.DatadogMonitorConditionTypeError)
+				assert.Equal(t, datadoghqv1alpha1.DatadogMonitorConditionTypeError, dm.Status.Conditions[0].Type)
 				return nil
 			},
 		},
@@ -855,12 +853,9 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 			testAuth := setupTestAuth(httpServer.URL)
 
 			// Set up
-			os.Setenv("DD_URL", httpServer.URL)
-			os.Setenv("DD_API_KEY", "DUMMY_API_KEY")
-			os.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
-			defer os.Unsetenv("DD_API_KEY")
-			defer os.Unsetenv("DD_APP_KEY")
-			defer os.Unsetenv("DD_URL")
+			t.Setenv("DD_URL", httpServer.URL)
+			t.Setenv("DD_API_KEY", "DUMMY_API_KEY")
+			t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
 			testCredsManager := config.NewCredentialManager(fake.NewClientBuilder().Build())
 			r := &Reconciler{
 				client:        fake.NewClientBuilder().WithStatusSubresource(&datadoghqv1alpha1.DatadogMonitor{}).Build(),
@@ -889,7 +884,7 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 				result, err = r.Reconcile(context.TODO(), dm)
 			}
 
-			assert.NoError(t, err, "ReconcileDatadogMonitor.Reconcile() unexpected error: %v", err)
+			require.NoError(t, err, "ReconcileDatadogMonitor.Reconcile() unexpected error: %v", err)
 			assert.Equal(t, tt.wantResult, result, "ReconcileDatadogMonitor.Reconcile() unexpected result")
 
 			// Second monitor action
@@ -903,7 +898,7 @@ func TestReconcileDatadogMonitor_Reconcile(t *testing.T) {
 			for i := 0; i < tt.args.secondReconcileCount; i++ {
 				r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 				_, err := r.Reconcile(context.TODO(), dm)
-				assert.NoError(t, err, "ReconcileDatadogMonitor.Reconcile() unexpected error: %v", err)
+				require.NoError(t, err, "ReconcileDatadogMonitor.Reconcile() unexpected error: %v", err)
 			}
 
 			if tt.wantFunc != nil {
@@ -964,9 +959,9 @@ func TestReconcileDatadogMonitor_CredentialRefresh(t *testing.T) {
 	dm := genericDatadogMonitor(r.client)
 
 	// Reconcile 3 times: add finalizer → add required tags → create monitor
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := r.Reconcile(context.TODO(), dm)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		// Re-fetch to pick up finalizer/tag updates
 		r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 	}
@@ -980,7 +975,7 @@ func TestReconcileDatadogMonitor_CredentialRefresh(t *testing.T) {
 	t.Setenv("DD_APP_KEY", "app-2")
 
 	err := credsManager.Refresh(logf.Log)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Trigger another reconcile (force sync by zeroing the last sync time)
 	r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
@@ -988,7 +983,7 @@ func TestReconcileDatadogMonitor_CredentialRefresh(t *testing.T) {
 	r.client.Status().Update(context.TODO(), dm)
 
 	_, err = r.Reconcile(context.TODO(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Assert the server now sees the rotated API key
 	mu.Lock()
@@ -996,8 +991,8 @@ func TestReconcileDatadogMonitor_CredentialRefresh(t *testing.T) {
 	mu.Unlock()
 }
 
-func newRequest(ns, name string) *v1alpha1.DatadogMonitor {
-	return &v1alpha1.DatadogMonitor{
+func newRequest(ns, name string) *datadoghqv1alpha1.DatadogMonitor {
+	return &datadoghqv1alpha1.DatadogMonitor{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: ns,
 			Name:      name,
@@ -1006,9 +1001,9 @@ func newRequest(ns, name string) *v1alpha1.DatadogMonitor {
 }
 
 func Test_convertStateToStatus(t *testing.T) {
-	triggerTs := int64(1612244495)
-	secondTriggerTs := triggerTs + 300
-	now := metav1.Unix(secondTriggerTs, 0)
+	triggerTS := int64(1612244495)
+	secondTriggerTS := triggerTS + 300
+	now := metav1.Unix(secondTriggerTS, 0)
 
 	okState := datadogV1.MONITOROVERALLSTATES_OK
 	alertState := datadogV1.MONITOROVERALLSTATES_ALERT
@@ -1028,15 +1023,15 @@ func Test_convertStateToStatus(t *testing.T) {
 				msg := make(map[string]datadogV1.MonitorStateGroup)
 				msg["groupA"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupB"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupC"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 
 				m.State = &datadogV1.MonitorState{
@@ -1060,15 +1055,15 @@ func Test_convertStateToStatus(t *testing.T) {
 				msg := make(map[string]datadogV1.MonitorStateGroup)
 				msg["groupA"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupB"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupC"] = datadogV1.MonitorStateGroup{
 					Status:          &alertState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 
 				m.State = &datadogV1.MonitorState{
@@ -1084,7 +1079,7 @@ func Test_convertStateToStatus(t *testing.T) {
 					{
 						MonitorGroup:       "groupC",
 						State:              datadoghqv1alpha1.DatadogMonitorStateAlert,
-						LastTransitionTime: metav1.Unix(triggerTs, 0),
+						LastTransitionTime: metav1.Unix(triggerTS, 0),
 					},
 				},
 				MonitorState: datadoghqv1alpha1.DatadogMonitorStateAlert,
@@ -1098,15 +1093,15 @@ func Test_convertStateToStatus(t *testing.T) {
 				msg := make(map[string]datadogV1.MonitorStateGroup)
 				msg["groupA"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupB"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupC"] = datadogV1.MonitorStateGroup{
 					Status:          &alertState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 
 				m.State = &datadogV1.MonitorState{
@@ -1124,7 +1119,7 @@ func Test_convertStateToStatus(t *testing.T) {
 					{
 						MonitorGroup:       "groupC",
 						State:              datadoghqv1alpha1.DatadogMonitorStateAlert,
-						LastTransitionTime: metav1.Unix(triggerTs, 0),
+						LastTransitionTime: metav1.Unix(triggerTS, 0),
 					},
 				},
 				MonitorState: datadoghqv1alpha1.DatadogMonitorStateAlert,
@@ -1138,15 +1133,15 @@ func Test_convertStateToStatus(t *testing.T) {
 				msg := make(map[string]datadogV1.MonitorStateGroup)
 				msg["groupA"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupB"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupC"] = datadogV1.MonitorStateGroup{
 					Status:          &noDataState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 
 				m.State = &datadogV1.MonitorState{
@@ -1162,7 +1157,7 @@ func Test_convertStateToStatus(t *testing.T) {
 					{
 						MonitorGroup:       "groupC",
 						State:              datadoghqv1alpha1.DatadogMonitorStateNoData,
-						LastTransitionTime: metav1.Unix(triggerTs, 0),
+						LastTransitionTime: metav1.Unix(triggerTS, 0),
 					},
 				},
 				MonitorState: datadoghqv1alpha1.DatadogMonitorStateNoData,
@@ -1176,15 +1171,15 @@ func Test_convertStateToStatus(t *testing.T) {
 				msg := make(map[string]datadogV1.MonitorStateGroup)
 				msg["groupA"] = datadogV1.MonitorStateGroup{
 					Status:          &okState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupB"] = datadogV1.MonitorStateGroup{
 					Status:          &alertState,
-					LastTriggeredTs: &triggerTs,
+					LastTriggeredTs: &triggerTS,
 				}
 				msg["groupC"] = datadogV1.MonitorStateGroup{
 					Status:          &noDataState,
-					LastTriggeredTs: &secondTriggerTs,
+					LastTriggeredTs: &secondTriggerTS,
 				}
 
 				m.State = &datadogV1.MonitorState{
@@ -1200,12 +1195,12 @@ func Test_convertStateToStatus(t *testing.T) {
 					{
 						MonitorGroup:       "groupB",
 						State:              datadoghqv1alpha1.DatadogMonitorStateAlert,
-						LastTransitionTime: metav1.Unix(triggerTs, 0),
+						LastTransitionTime: metav1.Unix(triggerTS, 0),
 					},
 					{
 						MonitorGroup:       "groupC",
 						State:              datadoghqv1alpha1.DatadogMonitorStateNoData,
-						LastTransitionTime: metav1.Unix(secondTriggerTs, 0),
+						LastTransitionTime: metav1.Unix(secondTriggerTS, 0),
 					},
 				},
 				MonitorState: datadoghqv1alpha1.DatadogMonitorStateAlert,
@@ -1581,9 +1576,9 @@ func TestReconcileDatadogMonitor_RecreatesOnOutOfBandDelete(t *testing.T) {
 	dm := genericDatadogMonitor(r.client)
 
 	// Reconcile a few times: add finalizer → add required tags → create monitor.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := r.Reconcile(context.TODO(), dm)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 	}
 
@@ -1596,7 +1591,7 @@ func TestReconcileDatadogMonitor_RecreatesOnOutOfBandDelete(t *testing.T) {
 
 	// Mutate the CR spec so the controller takes the "manifest changed" path.
 	dm.Spec.Query = "avg(last_10m):avg:system.disk.in_use{*} by {host} > 0.42"
-	assert.NoError(t, r.client.Update(context.TODO(), dm))
+	require.NoError(t, r.client.Update(context.TODO(), dm))
 	r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 
 	// Before the fix, the controller would issue a PUT and log a 404 forever.
@@ -1604,7 +1599,7 @@ func TestReconcileDatadogMonitor_RecreatesOnOutOfBandDelete(t *testing.T) {
 	// create path and recreate the monitor. The mock server's create handler
 	// is unaffected by monitorGone, so the recreate POST succeeds.
 	_, err := r.Reconcile(context.TODO(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 
 	assert.Equal(t, int32(2), createCount.Load(), "controller should have recreated the monitor after 404")
@@ -1681,9 +1676,9 @@ func TestReconcileDatadogMonitor_ClearsIDOnUpdate404(t *testing.T) {
 	dm := genericDatadogMonitor(rec.client)
 
 	// Get the CR through create.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_, err := rec.Reconcile(context.TODO(), dm)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		rec.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 	}
 	assert.NotZero(t, dm.Status.ID, "status.ID should be set after create")
@@ -1693,11 +1688,11 @@ func TestReconcileDatadogMonitor_ClearsIDOnUpdate404(t *testing.T) {
 
 	// Mutate the CR spec so the controller takes the update path.
 	dm.Spec.Query = "avg(last_10m):avg:system.disk.in_use{*} by {host} > 0.99"
-	assert.NoError(t, rec.client.Update(context.TODO(), dm))
+	require.NoError(t, rec.client.Update(context.TODO(), dm))
 	rec.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 
 	_, err := rec.Reconcile(context.TODO(), dm)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	rec.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, dm)
 
 	assert.Equal(t, 0, dm.Status.ID, "status.ID should be cleared after update returns 404 so next reconcile recreates")
@@ -1733,7 +1728,7 @@ func TestUpdateStatusIfNeeded_StaleIDConflict(t *testing.T) {
 
 			instance.Status.ID = tt.latestID
 			instance.Status.CurrentHash = "latest-successful-hash"
-			assert.NoError(t, c.Status().Update(ctx, instance))
+			require.NoError(t, c.Status().Update(ctx, instance))
 			latestStatus := instance.Status.DeepCopy()
 			latestVersion := instance.ResourceVersion
 
@@ -1743,9 +1738,9 @@ func TestUpdateStatusIfNeeded_StaleIDConflict(t *testing.T) {
 			r := &Reconciler{client: c, requeuePeriod: defaultRequeuePeriod}
 			scheduled := ctrl.Result{RequeueAfter: time.Minute}
 			result, err := r.updateStatusIfNeeded(logf.Log, stale, metav1.Now(), desired, fmt.Errorf("Duplicate of an existing monitor_id"), scheduled)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, scheduled, result)
-			assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(instance), instance))
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(instance), instance))
 			if tt.preserveLatest {
 				assert.Equal(t, tt.latestID, instance.Status.ID)
 				assert.True(t, assert.ObjectsAreEqual(*latestStatus, instance.Status), "preserve the entire newer status, including conditions and hash")

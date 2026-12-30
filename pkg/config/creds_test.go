@@ -12,8 +12,8 @@ import (
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -24,17 +24,16 @@ import (
 func Test_getCredentials(t *testing.T) {
 	tests := []struct {
 		name      string
-		setupFunc func(*CredentialManager) *secrets.DummyDecryptor
+		setupFunc func(*testing.T, *CredentialManager) *secrets.DummyDecryptor
 		want      Creds
 		wantErr   bool
 		wantFunc  func(*testing.T, *secrets.DummyDecryptor, *CredentialManager)
-		resetFunc func(*CredentialManager)
 	}{
 		{
 			name: "creds found, no SB",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "foo")
-				os.Setenv("DD_APP_KEY", "bar")
+			setupFunc: func(t *testing.T, _ *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "foo")
+				t.Setenv("DD_APP_KEY", "bar")
 				return secrets.NewDummyDecryptor(0)
 			},
 			want:    Creds{APIKey: "foo", AppKey: "bar"},
@@ -43,16 +42,12 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertNotCalled(t, "Decrypt")
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
-			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
 			},
 		},
 		{
 			name: "creds found in cache",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
+			setupFunc: func(_ *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
 				cm.cacheCreds(Creds{APIKey: "foo", AppKey: "bar"})
 				return secrets.NewDummyDecryptor(0)
 			},
@@ -62,16 +57,15 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertNotCalled(t, "Decrypt")
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
 			},
-			resetFunc: func(cm *CredentialManager) {},
 		},
 		{
 			// GetAPIKeyCredentials (used by Remote Config and metadata) caches
 			// API-key-only creds; GetCredentials must still require the App key.
 			name: "cached API-key-only creds without DD_APP_KEY should error",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "foo")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "foo")
 				cm.cacheCreds(Creds{APIKey: "foo", AppKey: ""})
 				return secrets.NewDummyDecryptor(0)
 			},
@@ -80,15 +74,12 @@ func Test_getCredentials(t *testing.T) {
 			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) {
 				d.AssertNotCalled(t, "Decrypt")
 			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-			},
 		},
 		{
 			name: "cached API-key-only creds are completed from DD_APP_KEY",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "foo")
-				os.Setenv("DD_APP_KEY", "bar")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "foo")
+				t.Setenv("DD_APP_KEY", "bar")
 				cm.cacheCreds(Creds{APIKey: "foo", AppKey: ""})
 				return secrets.NewDummyDecryptor(0)
 			},
@@ -97,18 +88,14 @@ func Test_getCredentials(t *testing.T) {
 			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) {
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
-			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "bar"}, cachedCreds)
 			},
 		},
 		{
 			name: "creds found, both encrypted",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "ENC[ApiKey]")
-				os.Setenv("DD_APP_KEY", "ENC[AppKey]")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "ENC[ApiKey]")
+				t.Setenv("DD_APP_KEY", "ENC[AppKey]")
 				d := secrets.NewDummyDecryptor(0)
 				d.On("Decrypt", []string{"ENC[ApiKey]", "ENC[AppKey]"}).Once()
 				return d
@@ -119,19 +106,14 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[ApiKey]", "ENC[AppKey]"})
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
-			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-
+				assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
 			},
 		},
 		{
 			name: "creds found, padded encrypted references",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", " ENC[ApiKey]\t")
-				os.Setenv("DD_APP_KEY", "\tENC[AppKey] ")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", " ENC[ApiKey]\t")
+				t.Setenv("DD_APP_KEY", "\tENC[AppKey] ")
 				d := secrets.NewDummyDecryptor(0)
 				d.On("Decrypt", []string{" ENC[ApiKey]\t", "\tENC[AppKey] "}).Once()
 				return d
@@ -141,16 +123,12 @@ func Test_getCredentials(t *testing.T) {
 			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) {
 				d.AssertCalled(t, "Decrypt", []string{" ENC[ApiKey]\t", "\tENC[AppKey] "})
 			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 		{
 			name: "creds found, padded literals not trimmed",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", " foo\t")
-				os.Setenv("DD_APP_KEY", "bar ")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", " foo\t")
+				t.Setenv("DD_APP_KEY", "bar ")
 				return secrets.NewDummyDecryptor(0)
 			},
 			want:    Creds{APIKey: " foo\t", AppKey: "bar "},
@@ -158,16 +136,12 @@ func Test_getCredentials(t *testing.T) {
 			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) {
 				d.AssertNotCalled(t, "Decrypt")
 			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 		{
 			name: "creds found, api key encrypted",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "ENC[ApiKey]")
-				os.Setenv("DD_APP_KEY", "bar")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "ENC[ApiKey]")
+				t.Setenv("DD_APP_KEY", "bar")
 				d := secrets.NewDummyDecryptor(0)
 				d.On("Decrypt", []string{"ENC[ApiKey]"}).Once()
 				return d
@@ -178,18 +152,14 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[ApiKey]"})
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "bar"}, cachedCreds)
-			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
+				assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "bar"}, cachedCreds)
 			},
 		},
 		{
 			name: "creds found, app key encrypted",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "foo")
-				os.Setenv("DD_APP_KEY", "ENC[AppKey]")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "foo")
+				t.Setenv("DD_APP_KEY", "ENC[AppKey]")
 				d := secrets.NewDummyDecryptor(0)
 				d.On("Decrypt", []string{"ENC[AppKey]"}).Once()
 				return d
@@ -200,48 +170,41 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[AppKey]"})
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "foo", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
-			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
+				assert.Equal(t, Creds{APIKey: "foo", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
 			},
 		},
 		{
 			name:      "creds not found",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor { return secrets.NewDummyDecryptor(0) },
+			setupFunc: func(*testing.T, *CredentialManager) *secrets.DummyDecryptor { return secrets.NewDummyDecryptor(0) },
 			want:      Creds{},
 			wantErr:   true,
 			wantFunc:  func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) { d.AssertNotCalled(t, "Decrypt") },
-			resetFunc: func(cm *CredentialManager) {},
 		},
 		{
 			name: "app key not found",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "foo")
+			setupFunc: func(t *testing.T, _ *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "foo")
 				return secrets.NewDummyDecryptor(0)
 			},
-			want:      Creds{},
-			wantErr:   true,
-			wantFunc:  func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) { d.AssertNotCalled(t, "Decrypt") },
-			resetFunc: func(cm *CredentialManager) { os.Unsetenv("DD_API_KEY") },
+			want:     Creds{},
+			wantErr:  true,
+			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) { d.AssertNotCalled(t, "Decrypt") },
 		},
 		{
 			name: "api key not found",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_APP_KEY", "bar")
+			setupFunc: func(t *testing.T, _ *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_APP_KEY", "bar")
 				return secrets.NewDummyDecryptor(0)
 			},
-			want:      Creds{},
-			wantErr:   true,
-			wantFunc:  func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) { d.AssertNotCalled(t, "Decrypt") },
-			resetFunc: func(cm *CredentialManager) { os.Unsetenv("DD_APP_KEY") },
+			want:     Creds{},
+			wantErr:  true,
+			wantFunc: func(t *testing.T, d *secrets.DummyDecryptor, cm *CredentialManager) { d.AssertNotCalled(t, "Decrypt") },
 		},
 		{
 			name: "creds found, decrypted after 3 retries",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "ENC[ApiKey]")
-				os.Setenv("DD_APP_KEY", "ENC[AppKey]")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "ENC[ApiKey]")
+				t.Setenv("DD_APP_KEY", "ENC[AppKey]")
 				d := secrets.NewDummyDecryptor(3)
 				d.On("Decrypt", []string{"ENC[ApiKey]", "ENC[AppKey]"}).Times(3)
 				return d
@@ -253,18 +216,14 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertNumberOfCalls(t, "Decrypt", 3)
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
-			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
+				assert.Equal(t, Creds{APIKey: "DEC[ENC[ApiKey]]", AppKey: "DEC[ENC[AppKey]]"}, cachedCreds)
 			},
 		},
 		{
 			name: "creds found, cannot be decrypted",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "ENC[ApiKey]")
-				os.Setenv("DD_APP_KEY", "ENC[AppKey]")
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "ENC[ApiKey]")
+				t.Setenv("DD_APP_KEY", "ENC[AppKey]")
 				d := secrets.NewDummyDecryptor(-1)
 				d.On("Decrypt", []string{"ENC[ApiKey]", "ENC[AppKey]"}).Once()
 				return d
@@ -275,10 +234,6 @@ func Test_getCredentials(t *testing.T) {
 				d.AssertCalled(t, "Decrypt", []string{"ENC[ApiKey]", "ENC[AppKey]"})
 				d.AssertNumberOfCalls(t, "Decrypt", 1)
 			},
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 	}
 	for _, tt := range tests {
@@ -286,13 +241,12 @@ func Test_getCredentials(t *testing.T) {
 			s := testutils_test.TestScheme()
 			client := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&v2alpha1.DatadogAgent{}).Build()
 			credsManager := NewCredentialManager(client)
-			decryptor := tt.setupFunc(credsManager)
+			decryptor := tt.setupFunc(t, credsManager)
 			credsManager.secretBackend = decryptor
 			got, err := credsManager.GetCredentials()
 			assert.Equal(t, tt.wantErr, err != nil)
-			assert.EqualValues(t, tt.want, got)
+			assert.Equal(t, tt.want, got)
 			tt.wantFunc(t, decryptor, credsManager)
-			tt.resetFunc(credsManager)
 		})
 	}
 }
@@ -300,62 +254,51 @@ func Test_getCredentials(t *testing.T) {
 func Test_refresh(t *testing.T) {
 	tests := []struct {
 		name      string
-		setupFunc func(*CredentialManager) *secrets.DummyDecryptor
+		setupFunc func(*testing.T, *CredentialManager) *secrets.DummyDecryptor
 		wantErr   bool
 		wantCreds Creds
-		resetFunc func()
 	}{
 		{
 			name: "no refresh when creds unchanged",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
 				// Set same creds in cache and env
-				os.Setenv("DD_API_KEY", "same-api")
-				os.Setenv("DD_APP_KEY", "same-app")
+				t.Setenv("DD_API_KEY", "same-api")
+				t.Setenv("DD_APP_KEY", "same-app")
 				cm.cacheCreds(Creds{APIKey: "same-api", AppKey: "same-app"})
 				return secrets.NewDummyDecryptor(0)
 			},
 			wantErr:   false,
 			wantCreds: Creds{APIKey: "same-api", AppKey: "same-app"},
-			resetFunc: func() {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 		{
 			name: "refresh updates cache on cred change",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
+			setupFunc: func(t *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
 				// Set different creds in cache vs env
-				os.Setenv("DD_API_KEY", "new-api")
-				os.Setenv("DD_APP_KEY", "new-app")
+				t.Setenv("DD_API_KEY", "new-api")
+				t.Setenv("DD_APP_KEY", "new-app")
 				cm.cacheCreds(Creds{APIKey: "old-api", AppKey: "old-app"})
 				return secrets.NewDummyDecryptor(0)
 			},
 			wantErr:   false,
 			wantCreds: Creds{APIKey: "new-api", AppKey: "new-app"},
-			resetFunc: func() {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 		{
 			name: "refresh returns error on GetCredentials failure",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
+			setupFunc: func(_ *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
 				// No env vars set - will cause GetCredentials to fail
 				cm.cacheCreds(Creds{APIKey: "old-api", AppKey: "old-app"})
 				return secrets.NewDummyDecryptor(0)
 			},
-			wantErr:   true,
-			resetFunc: func() {},
+			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			defer tt.resetFunc()
 			s := testutils_test.TestScheme()
 			client := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&v2alpha1.DatadogAgent{}).Build()
 			cm := NewCredentialManager(client)
-			decryptor := tt.setupFunc(cm)
+			decryptor := tt.setupFunc(t, cm)
 			cm.secretBackend = decryptor
 
 			err := cm.Refresh(logr.Logger{})
@@ -364,7 +307,7 @@ func Test_refresh(t *testing.T) {
 			if !tt.wantErr {
 				cachedCreds, cached := cm.getCredsFromCache()
 				assert.True(t, cached)
-				assert.EqualValues(t, tt.wantCreds, cachedCreds)
+				assert.Equal(t, tt.wantCreds, cachedCreds)
 			}
 		})
 	}
@@ -373,60 +316,48 @@ func Test_refresh(t *testing.T) {
 func Test_getAPIKeyCredentials(t *testing.T) {
 	tests := []struct {
 		name      string
-		setupFunc func(*CredentialManager) *secrets.DummyDecryptor
+		setupFunc func(*testing.T, *CredentialManager) *secrets.DummyDecryptor
 		want      Creds
 		wantErr   bool
-		resetFunc func(*CredentialManager)
 	}{
 		{
 			name: "cache hit with API key only (app key empty)",
-			setupFunc: func(cm *CredentialManager) *secrets.DummyDecryptor {
+			setupFunc: func(_ *testing.T, cm *CredentialManager) *secrets.DummyDecryptor {
 				cm.cacheCreds(Creds{APIKey: "cached-api", AppKey: ""})
 				return secrets.NewDummyDecryptor(0)
 			},
-			want:      Creds{APIKey: "cached-api", AppKey: ""},
-			wantErr:   false,
-			resetFunc: func(cm *CredentialManager) {},
+			want:    Creds{APIKey: "cached-api", AppKey: ""},
+			wantErr: false,
 		},
 		{
 			name: "API key only (app key optional for metadata)",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "test-api-key")
+			setupFunc: func(t *testing.T, _ *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "test-api-key")
 				// DD_APP_KEY intentionally not set
 				return secrets.NewDummyDecryptor(0)
 			},
 			want:    Creds{APIKey: "test-api-key", AppKey: ""},
 			wantErr: false,
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-			},
 		},
 		{
 			name: "both API key and app key set",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_API_KEY", "test-api-key")
-				os.Setenv("DD_APP_KEY", "test-app-key")
+			setupFunc: func(t *testing.T, _ *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_API_KEY", "test-api-key")
+				t.Setenv("DD_APP_KEY", "test-app-key")
 				return secrets.NewDummyDecryptor(0)
 			},
 			want:    Creds{APIKey: "test-api-key", AppKey: "test-app-key"},
 			wantErr: false,
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 		{
 			name: "missing API key should error",
-			setupFunc: func(*CredentialManager) *secrets.DummyDecryptor {
-				os.Setenv("DD_APP_KEY", "test-app-key")
+			setupFunc: func(t *testing.T, _ *CredentialManager) *secrets.DummyDecryptor {
+				t.Setenv("DD_APP_KEY", "test-app-key")
 				// DD_API_KEY intentionally not set
 				return secrets.NewDummyDecryptor(0)
 			},
 			want:    Creds{},
 			wantErr: true,
-			resetFunc: func(cm *CredentialManager) {
-				os.Unsetenv("DD_APP_KEY")
-			},
 		},
 	}
 	for _, tt := range tests {
@@ -434,12 +365,11 @@ func Test_getAPIKeyCredentials(t *testing.T) {
 			s := testutils_test.TestScheme()
 			client := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&v2alpha1.DatadogAgent{}).Build()
 			credsManager := NewCredentialManager(client)
-			decryptor := tt.setupFunc(credsManager)
+			decryptor := tt.setupFunc(t, credsManager)
 			credsManager.secretBackend = decryptor
 			got, err := credsManager.GetAPIKeyCredentials()
 			assert.Equal(t, tt.wantErr, err != nil)
-			assert.EqualValues(t, tt.want, got)
-			tt.resetFunc(credsManager)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -447,16 +377,15 @@ func Test_getAPIKeyCredentials(t *testing.T) {
 func Test_getCredentialsFromConfigMap(t *testing.T) {
 	tests := []struct {
 		name      string
-		setupFunc func() *CredentialManager
+		setupFunc func(*testing.T) *CredentialManager
 		want      Creds
 		wantErr   bool
-		resetFunc func()
 	}{
 		{
 			name: "all fields present",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -496,20 +425,16 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 			want: Creds{
 				APIKey: "test-api-key",
 				AppKey: "test-app-key",
-				Site:   ptr.To("datadoghq.eu"),
-				URL:    ptr.To("https://api.datadoghq.eu"),
+				Site:   new("datadoghq.eu"),
+				URL:    new("https://api.datadoghq.eu"),
 			},
 			wantErr: false,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "only required fields (api-key-secret-name)",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -541,15 +466,11 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 				AppKey: "",
 			},
 			wantErr: false,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "missing POD_NAMESPACE should error",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
 				// POD_NAMESPACE not set
 
 				s := testutils_test.TestScheme()
@@ -558,15 +479,12 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 			},
 			want:    Creds{},
 			wantErr: true,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-			},
 		},
 		{
 			name: "missing api-key-secret-name in ConfigMap",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -588,16 +506,12 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 			},
 			want:    Creds{},
 			wantErr: true,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "API key secret not found",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -619,16 +533,12 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 			},
 			want:    Creds{},
 			wantErr: true,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "empty API key in secret",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -657,16 +567,12 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 			},
 			want:    Creds{},
 			wantErr: true,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "app key secret missing (should not error)",
-			setupFunc: func() *CredentialManager {
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+			setupFunc: func(t *testing.T) *CredentialManager {
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -699,17 +605,12 @@ func Test_getCredentialsFromConfigMap(t *testing.T) {
 				AppKey: "",
 			},
 			wantErr: false,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			defer tt.resetFunc()
-			cm := tt.setupFunc()
+			cm := tt.setupFunc(t)
 			got, err := cm.getCredentialsFromConfigMap()
 			assert.Equal(t, tt.wantErr, err != nil)
 			if !tt.wantErr {
@@ -808,22 +709,17 @@ func Test_parseAPIURL(t *testing.T) {
 			os.Unsetenv("DD_URL")
 			os.Unsetenv("DD_SITE")
 			for k, v := range tt.envVars {
-				os.Setenv(k, v)
+				t.Setenv(k, v)
 			}
-			defer func() {
-				for k := range tt.envVars {
-					os.Unsetenv(k)
-				}
-			}()
 
 			cm := &CredentialManager{}
 			err := cm.parseAPIURL()
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Nil(t, cm.apiURL)
 				return
 			}
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			if tt.wantNil {
 				assert.Nil(t, cm.apiURL)
 				return
@@ -843,26 +739,22 @@ func Test_GetAuth(t *testing.T) {
 		client := fake.NewClientBuilder().WithScheme(s).Build()
 		cm := NewCredentialManager(client)
 		auth, err := cm.GetAuth()
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Nil(t, auth)
 	})
 
 	t.Run("auth context contains API and APP keys, no server overrides when no URL set", func(t *testing.T) {
-		os.Setenv("DD_API_KEY", "my-api-key")
-		os.Setenv("DD_APP_KEY", "my-app-key")
+		t.Setenv("DD_API_KEY", "my-api-key")
+		t.Setenv("DD_APP_KEY", "my-app-key")
 		os.Unsetenv("DD_DD_URL")
 		os.Unsetenv("DD_URL")
 		os.Unsetenv("DD_SITE")
-		defer func() {
-			os.Unsetenv("DD_API_KEY")
-			os.Unsetenv("DD_APP_KEY")
-		}()
 
 		s := testutils_test.TestScheme()
 		client := fake.NewClientBuilder().WithScheme(s).Build()
 		cm := NewCredentialManager(client)
 		auth, err := cm.GetAuth()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NotNil(t, auth)
 
 		keys, ok := auth.Value(datadogapi.ContextAPIKeys).(map[string]datadogapi.APIKey)
@@ -876,20 +768,15 @@ func Test_GetAuth(t *testing.T) {
 	})
 
 	t.Run("auth context sets server variables when DD_SITE is configured", func(t *testing.T) {
-		os.Setenv("DD_API_KEY", "my-api-key")
-		os.Setenv("DD_APP_KEY", "my-app-key")
-		os.Setenv("DD_SITE", "datadoghq.eu")
-		defer func() {
-			os.Unsetenv("DD_API_KEY")
-			os.Unsetenv("DD_APP_KEY")
-			os.Unsetenv("DD_SITE")
-		}()
+		t.Setenv("DD_API_KEY", "my-api-key")
+		t.Setenv("DD_APP_KEY", "my-app-key")
+		t.Setenv("DD_SITE", "datadoghq.eu")
 
 		s := testutils_test.TestScheme()
 		client := fake.NewClientBuilder().WithScheme(s).Build()
 		cm := NewCredentialManager(client)
 		auth, err := cm.GetAuth()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		idx, ok := auth.Value(datadogapi.ContextServerIndex).(int)
 		assert.True(t, ok)
@@ -902,49 +789,39 @@ func Test_GetAuth(t *testing.T) {
 	})
 
 	t.Run("apiURL is parsed only once (sync.Once) — subsequent env changes ignored", func(t *testing.T) {
-		os.Setenv("DD_API_KEY", "my-api-key")
-		os.Setenv("DD_APP_KEY", "my-app-key")
-		os.Setenv("DD_SITE", "datadoghq.eu")
-		defer func() {
-			os.Unsetenv("DD_API_KEY")
-			os.Unsetenv("DD_APP_KEY")
-			os.Unsetenv("DD_SITE")
-		}()
+		t.Setenv("DD_API_KEY", "my-api-key")
+		t.Setenv("DD_APP_KEY", "my-app-key")
+		t.Setenv("DD_SITE", "datadoghq.eu")
 
 		s := testutils_test.TestScheme()
 		client := fake.NewClientBuilder().WithScheme(s).Build()
 		cm := NewCredentialManager(client)
 
 		_, err := cm.GetAuth()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		// Change env after first call; should be ignored due to sync.Once
-		os.Setenv("DD_SITE", "datadoghq.com")
+		t.Setenv("DD_SITE", "datadoghq.com")
 		// Reset cache so GetCredentials re-runs but apiURL parse is cached.
 		cm.cacheCreds(Creds{})
 
 		auth, err := cm.GetAuth()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		vars, ok := auth.Value(datadogapi.ContextServerVariables).(map[string]string)
 		assert.True(t, ok)
 		assert.Equal(t, "api.datadoghq.eu", vars["name"], "apiURL should be cached from first parse")
 	})
 
 	t.Run("invalid API URL is logged and ignored, no server overrides applied", func(t *testing.T) {
-		os.Setenv("DD_API_KEY", "my-api-key")
-		os.Setenv("DD_APP_KEY", "my-app-key")
-		os.Setenv("DD_DD_URL", "://invalid")
-		defer func() {
-			os.Unsetenv("DD_API_KEY")
-			os.Unsetenv("DD_APP_KEY")
-			os.Unsetenv("DD_DD_URL")
-		}()
+		t.Setenv("DD_API_KEY", "my-api-key")
+		t.Setenv("DD_APP_KEY", "my-app-key")
+		t.Setenv("DD_DD_URL", "://invalid")
 
 		s := testutils_test.TestScheme()
 		client := fake.NewClientBuilder().WithScheme(s).Build()
 		cm := NewCredentialManager(client)
 		auth, err := cm.GetAuth()
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Nil(t, auth.Value(datadogapi.ContextServerIndex))
 		assert.Nil(t, auth.Value(datadogapi.ContextServerVariables))
 	})
@@ -954,10 +831,8 @@ func Test_GetAuth(t *testing.T) {
 // GetAuth returns initial credentials, then after credentials change and
 // refresh() runs, subsequent GetAuth calls return the new credentials.
 func Test_RefreshThenGetAuth(t *testing.T) {
-	os.Setenv("DD_API_KEY", "initial-api")
-	os.Setenv("DD_APP_KEY", "initial-app")
-	defer os.Unsetenv("DD_API_KEY")
-	defer os.Unsetenv("DD_APP_KEY")
+	t.Setenv("DD_API_KEY", "initial-api")
+	t.Setenv("DD_APP_KEY", "initial-app")
 
 	s := testutils_test.TestScheme()
 	client := fake.NewClientBuilder().WithScheme(s).Build()
@@ -965,28 +840,28 @@ func Test_RefreshThenGetAuth(t *testing.T) {
 
 	// First GetAuth should return the initial keys
 	auth, err := cm.GetAuth()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	keys := auth.Value(datadogapi.ContextAPIKeys).(map[string]datadogapi.APIKey)
 	assert.Equal(t, "initial-api", keys["apiKeyAuth"].Key)
 	assert.Equal(t, "initial-app", keys["appKeyAuth"].Key)
 
 	// Simulate credential rotation: env vars change
-	os.Setenv("DD_API_KEY", "rotated-api")
-	os.Setenv("DD_APP_KEY", "rotated-app")
+	t.Setenv("DD_API_KEY", "rotated-api")
+	t.Setenv("DD_APP_KEY", "rotated-app")
 
 	// GetAuth still returns old cached credentials (cache hasn't been refreshed)
 	auth, err = cm.GetAuth()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	keys = auth.Value(datadogapi.ContextAPIKeys).(map[string]datadogapi.APIKey)
 	assert.Equal(t, "initial-api", keys["apiKeyAuth"].Key, "should still return cached credentials before refresh")
 
 	// Run refresh — this should swap credentials atomically
 	err = cm.Refresh(logr.Logger{})
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Now GetAuth should return the rotated keys
 	auth, err = cm.GetAuth()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	keys = auth.Value(datadogapi.ContextAPIKeys).(map[string]datadogapi.APIKey)
 	assert.Equal(t, "rotated-api", keys["apiKeyAuth"].Key)
 	assert.Equal(t, "rotated-app", keys["appKeyAuth"].Key)
@@ -996,10 +871,8 @@ func Test_RefreshThenGetAuth(t *testing.T) {
 // (e.g. env vars removed), the old cached credentials are preserved and
 // GetAuth continues to return them.
 func Test_RefreshPreservesCredsOnFailure(t *testing.T) {
-	os.Setenv("DD_API_KEY", "good-api")
-	os.Setenv("DD_APP_KEY", "good-app")
-	defer os.Unsetenv("DD_API_KEY")
-	defer os.Unsetenv("DD_APP_KEY")
+	t.Setenv("DD_API_KEY", "good-api")
+	t.Setenv("DD_APP_KEY", "good-app")
 
 	s := testutils_test.TestScheme()
 	client := fake.NewClientBuilder().WithScheme(s).Build()
@@ -1007,7 +880,7 @@ func Test_RefreshPreservesCredsOnFailure(t *testing.T) {
 
 	// Prime the cache via GetAuth
 	auth, err := cm.GetAuth()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	keys := auth.Value(datadogapi.ContextAPIKeys).(map[string]datadogapi.APIKey)
 	assert.Equal(t, "good-api", keys["apiKeyAuth"].Key)
 
@@ -1017,11 +890,11 @@ func Test_RefreshPreservesCredsOnFailure(t *testing.T) {
 
 	// Refresh should fail
 	err = cm.Refresh(logr.Logger{})
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// GetAuth should still return the old cached credentials
 	auth, err = cm.GetAuth()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	keys = auth.Value(datadogapi.ContextAPIKeys).(map[string]datadogapi.APIKey)
 	assert.Equal(t, "good-api", keys["apiKeyAuth"].Key)
 	assert.Equal(t, "good-app", keys["appKeyAuth"].Key)
@@ -1030,21 +903,20 @@ func Test_RefreshPreservesCredsOnFailure(t *testing.T) {
 func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 	tests := []struct {
 		name      string
-		setupFunc func() (*CredentialManager, func() (*v2alpha1.DatadogAgent, error))
+		setupFunc func(*testing.T) (*CredentialManager, func() (*v2alpha1.DatadogAgent, error))
 		want      Creds
 		wantErr   bool
-		resetFunc func()
 	}{
 		{
 			name: "Tier 1: env vars take priority",
-			setupFunc: func() (*CredentialManager, func() (*v2alpha1.DatadogAgent, error)) {
-				os.Setenv("DD_API_KEY", "env-api-key")
-				os.Setenv("DD_APP_KEY", "env-app-key")
-				os.Setenv("DD_SITE", "datadoghq.com")
+			setupFunc: func(t *testing.T) (*CredentialManager, func() (*v2alpha1.DatadogAgent, error)) {
+				t.Setenv("DD_API_KEY", "env-api-key")
+				t.Setenv("DD_APP_KEY", "env-app-key")
+				t.Setenv("DD_SITE", "datadoghq.com")
 
 				// Setup ConfigMap (should be ignored)
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -1066,23 +938,16 @@ func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 			want: Creds{
 				APIKey: "env-api-key",
 				AppKey: "env-app-key",
-				Site:   ptr.To("datadoghq.com"),
+				Site:   new("datadoghq.com"),
 			},
 			wantErr: false,
-			resetFunc: func() {
-				os.Unsetenv("DD_API_KEY")
-				os.Unsetenv("DD_APP_KEY")
-				os.Unsetenv("DD_SITE")
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "Tier 2: ConfigMap fallback when env vars missing",
-			setupFunc: func() (*CredentialManager, func() (*v2alpha1.DatadogAgent, error)) {
+			setupFunc: func(t *testing.T) (*CredentialManager, func() (*v2alpha1.DatadogAgent, error)) {
 				// No env vars set
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				pod := &corev1.Pod{}
 				pod.Name = "test-operator-pod"
@@ -1118,20 +983,16 @@ func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 			},
 			want: Creds{
 				APIKey: "configmap-api-key",
-				Site:   ptr.To("datadoghq.eu"),
+				Site:   new("datadoghq.eu"),
 			},
 			wantErr: false,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 		{
 			name: "Tier 3: DatadogAgent fallback when ConfigMap missing",
-			setupFunc: func() (*CredentialManager, func() (*v2alpha1.DatadogAgent, error)) {
+			setupFunc: func(t *testing.T) (*CredentialManager, func() (*v2alpha1.DatadogAgent, error)) {
 				// No env vars, no ConfigMap setup
-				os.Setenv("POD_NAME", "test-operator-pod")
-				os.Setenv("POD_NAMESPACE", "test-namespace")
+				t.Setenv("POD_NAME", "test-operator-pod")
+				t.Setenv("POD_NAMESPACE", "test-namespace")
 
 				s := testutils_test.TestScheme()
 				client := fake.NewClientBuilder().WithScheme(s).Build()
@@ -1153,20 +1014,15 @@ func Test_GetCredsWithDDAFallback_withConfigMapTier(t *testing.T) {
 			},
 			want: Creds{
 				APIKey: "dda-api-key",
-				Site:   ptr.To("datadoghq.com"),
+				Site:   new("datadoghq.com"),
 			},
 			wantErr: false,
-			resetFunc: func() {
-				os.Unsetenv("POD_NAME")
-				os.Unsetenv("POD_NAMESPACE")
-			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			defer tt.resetFunc()
-			cm, getDDA := tt.setupFunc()
+			cm, getDDA := tt.setupFunc(t)
 			got, err := cm.GetCredsWithDDAFallback(getDDA)
 			assert.Equal(t, tt.wantErr, err != nil)
 			if !tt.wantErr {

@@ -1,15 +1,16 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-logr/logr/funcr"
-	"golang.org/x/exp/maps"
-
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -389,7 +390,7 @@ func Test_CacheConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			os.Clearenv()
 			for envVar, envVal := range tt.envConfig {
-				os.Setenv(envVar, envVal)
+				t.Setenv(envVar, envVal)
 			}
 
 			var logs strings.Builder
@@ -401,7 +402,7 @@ func Test_CacheConfig(t *testing.T) {
 			wantWarning := legacySet && tt.watchOptions.DatadogAgentProfileEnabled
 			assert.Equal(t, wantWarning, strings.Contains(logs.String(), "DD_AGENT_PROFILE_WATCH_NAMESPACE is deprecated and ignored"))
 
-			assert.ElementsMatch(t, tt.wantDefaultNamepsace.namespaces, maps.Keys(cacheOptions.DefaultNamespaces))
+			assert.ElementsMatch(t, tt.wantDefaultNamepsace.namespaces, slices.Collect(maps.Keys(cacheOptions.DefaultNamespaces)))
 			for objKey, wantConfig := range tt.wantObjectConfig {
 				verifyResourceNamespace(t, objKey, wantConfig, cacheOptions)
 			}
@@ -428,7 +429,7 @@ func verifyResourceNamespace(t *testing.T, resource client.Object, wantConfig ob
 		if wantConfig.namespaces == nil {
 			assert.Nil(t, byObjectOptions.Namespaces, "Namespaces should be nil for", reflect.TypeOf(resource).Elem())
 		} else {
-			assert.ElementsMatch(t, wantConfig.namespaces, maps.Keys(byObjectOptions.Namespaces), "Namespaces don't match for", reflect.TypeOf(resource).Elem())
+			assert.ElementsMatch(t, wantConfig.namespaces, slices.Collect(maps.Keys(byObjectOptions.Namespaces)), "Namespaces don't match for", reflect.TypeOf(resource).Elem())
 		}
 		if wantConfig.noPodLabel {
 			assert.Nil(t, byObjectOptions.Label)
@@ -448,7 +449,7 @@ func TestCacheConfigStripsManagedFields(t *testing.T) {
 	}}
 	transformed, err := requireTransform(obj)
 
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Same(t, obj, transformed)
 	assert.Nil(t, obj.ManagedFields)
 }
@@ -513,8 +514,8 @@ func TestCacheConfigPodTransformComponentHealthGating(t *testing.T) {
 		ComponentHealthEnabled:            true,
 	}
 	os.Clearenv()
-	os.Setenv(AgentWatchNamespaceEnvVar, "agentNs")
-	os.Setenv(csiDriverWatchNamespaceEnvVar, "csiNs")
+	t.Setenv(AgentWatchNamespaceEnvVar, "agentNs")
+	t.Setenv(csiDriverWatchNamespaceEnvVar, "csiNs")
 
 	byObject, ok := CacheOptions(logf.Log.WithName(t.Name()), opts).ByObject[podObj]
 	if !assert.True(t, ok) || !assert.NotNil(t, byObject.Transform) {
@@ -536,12 +537,12 @@ func TestCacheConfigPodTransformComponentHealthGating(t *testing.T) {
 	}
 
 	dca, err := byObject.Transform(podWithStatus(constants.DefaultClusterAgentResourceSuffix))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.NotEmpty(t, dca.(*corev1.Pod).Status.ContainerStatuses, "DCA pod should keep container statuses")
 	assert.NotNil(t, dca.(*corev1.Pod).DeletionTimestamp, "DCA pod should keep DeletionTimestamp so the reconciler can detect terminating pods")
 
 	csi, err := byObject.Transform(podWithStatus("datadog-csi-driver-node-server"))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Empty(t, csi.(*corev1.Pod).Status.ContainerStatuses, "non-managed-component pod should not keep container statuses")
 	assert.Empty(t, csi.(*corev1.Pod).Status.Phase, "non-managed-component pod should not keep phase")
 }

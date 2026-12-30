@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
@@ -116,7 +115,7 @@ func TestApplyProviderCapabilities_PodLevel(t *testing.T) {
 		// pod spec carries RunAsUser: 0, and assigning a whole PodSecurityContext
 		// would drop it, leaving the Agent unable to read host paths.
 		manager := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
-			Spec: corev1.PodSpec{SecurityContext: &corev1.PodSecurityContext{RunAsUser: ptr.To(int64(0))}},
+			Spec: corev1.PodSpec{SecurityContext: &corev1.PodSecurityContext{RunAsUser: new(int64(0))}},
 		})
 
 		ApplyProviderCapabilities(manager, kubernetes.OpenshiftProvider,

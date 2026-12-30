@@ -11,7 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -28,14 +27,14 @@ func Test_dynInstFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				DynamicInstrumentation: &v2alpha1.DynamicInstrumentationFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
 	}
 
 	ddaDynInstEnabled := ddaDynInstDisabled.DeepCopy()
-	ddaDynInstEnabled.Spec.Features.DynamicInstrumentation.Enabled = ptr.To(true)
+	ddaDynInstEnabled.Spec.Features.DynamicInstrumentation.Enabled = new(true)
 
 	dynInstAgentNodeWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 		mgr := mgrInterface.(*fake.PodTemplateManagers)

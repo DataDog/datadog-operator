@@ -23,11 +23,11 @@ func runReadSecretScript(t *testing.T, stdin string, args ...string) (stdout, st
 	t.Helper()
 
 	stub := filepath.Join(t.TempDir(), "secret-generic-connector")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
-		t.Fatalf("writing SGC stub: %v", err)
+	if writeErr := os.WriteFile(stub, []byte("#!/bin/sh\ncat\n"), 0o755); writeErr != nil {
+		t.Fatalf("writing SGC stub: %v", writeErr)
 	}
 
-	cmd := exec.Command("bash", append([]string{readSecretScript}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "bash", append([]string{readSecretScript}, args...)...)
 	cmd.Env = append(os.Environ(), "SGC_BIN="+stub)
 	cmd.Stdin = strings.NewReader(stdin)
 	var outBuf, errBuf strings.Builder

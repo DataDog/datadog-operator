@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -20,10 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
 )
 
 const (
@@ -58,7 +56,7 @@ func Test_DogstatsdFeature_Configure(t *testing.T) {
 			DDA: testutils.NewDefaultDatadogAgentBuilder().
 				WithDogstatsdHostPortEnabled(true).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -96,7 +94,7 @@ func Test_DogstatsdFeature_Configure(t *testing.T) {
 				WithDogstatsdHostPortEnabled(true).
 				WithDogstatsdHostPortConfig(1234).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -709,21 +707,21 @@ func getWantVolumeMounts() []*corev1.VolumeMount {
 	return wantVolumeMounts
 }
 
-func assertWants(t testing.TB, mgrInterface feature.PodTemplateManagers, testId string, wantVolumeMounts []*corev1.VolumeMount, wantVolumes []*corev1.Volume, wantEnvVars []*corev1.EnvVar, wantUDSEnvVars []*corev1.EnvVar, wantContainerPorts []*corev1.ContainerPort) {
+func assertWants(t testing.TB, mgrInterface feature.PodTemplateManagers, testID string, wantVolumeMounts []*corev1.VolumeMount, wantVolumes []*corev1.Volume, wantEnvVars []*corev1.EnvVar, wantUDSEnvVars []*corev1.EnvVar, wantContainerPorts []*corev1.ContainerPort) {
 	mgr := mgrInterface.(*fake.PodTemplateManagers)
 
 	coreAgentVolumeMounts := mgr.VolumeMountMgr.VolumeMountsByC[apicommon.CoreAgentContainerName]
-	assert.True(t, apiutils.IsEqualStruct(coreAgentVolumeMounts, wantVolumeMounts), "%s. Volume mounts \ndiff = %s", testId, cmp.Diff(coreAgentVolumeMounts, wantVolumeMounts))
+	assert.True(t, apiutils.IsEqualStruct(coreAgentVolumeMounts, wantVolumeMounts), "%s. Volume mounts \ndiff = %s", testID, cmp.Diff(coreAgentVolumeMounts, wantVolumeMounts))
 
 	volumes := mgr.VolumeMgr.Volumes
-	assert.True(t, apiutils.IsEqualStruct(volumes, wantVolumes), "%s. Volumes \ndiff = %s", testId, cmp.Diff(volumes, wantVolumes))
+	assert.True(t, apiutils.IsEqualStruct(volumes, wantVolumes), "%s. Volumes \ndiff = %s", testID, cmp.Diff(volumes, wantVolumes))
 
 	agentEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
-	assert.ElementsMatch(t, agentEnvVars, wantEnvVars, "%s. Agent Container envvars \ndiff = %s", testId, cmp.Diff(agentEnvVars, wantEnvVars))
+	assert.ElementsMatch(t, agentEnvVars, wantEnvVars, "%s. Agent Container envvars \ndiff = %s", testID, cmp.Diff(agentEnvVars, wantEnvVars))
 
 	allEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.AllContainers]
-	assert.ElementsMatch(t, allEnvVars, wantUDSEnvVars, "%s. All Containers envvars \ndiff = %s", testId, cmp.Diff(allEnvVars, wantUDSEnvVars))
+	assert.ElementsMatch(t, allEnvVars, wantUDSEnvVars, "%s. All Containers envvars \ndiff = %s", testID, cmp.Diff(allEnvVars, wantUDSEnvVars))
 
 	coreAgentPorts := mgr.PortMgr.PortsByC[apicommon.CoreAgentContainerName]
-	assert.True(t, apiutils.IsEqualStruct(coreAgentPorts, wantContainerPorts), "%s. Agent ports \ndiff = %s", testId, cmp.Diff(coreAgentPorts, wantContainerPorts))
+	assert.True(t, apiutils.IsEqualStruct(coreAgentPorts, wantContainerPorts), "%s. Agent ports \ndiff = %s", testID, cmp.Diff(coreAgentPorts, wantContainerPorts))
 }

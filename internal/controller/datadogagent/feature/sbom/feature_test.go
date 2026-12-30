@@ -9,7 +9,10 @@ import (
 	"slices"
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -20,11 +23,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/utils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 )
 
 func Test_sbomFeature_Configure(t *testing.T) {
@@ -33,39 +31,39 @@ func Test_sbomFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				SBOM: &v2alpha1.SBOMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
 	}
 	sbomEnabled := sbomDisabled.DeepCopy()
 	{
-		sbomEnabled.Spec.Features.SBOM.Enabled = ptr.To(true)
+		sbomEnabled.Spec.Features.SBOM.Enabled = new(true)
 	}
 
 	sbomEnabledContainerImageEnabled := sbomEnabled.DeepCopy()
 	{
-		sbomEnabledContainerImageEnabled.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true)}
+		sbomEnabledContainerImageEnabled.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: new(true)}
 	}
 
 	sbomEnabledContainerImageOverlayFSEnabled := sbomEnabled.DeepCopy()
 	{
-		sbomEnabledContainerImageOverlayFSEnabled.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true), UncompressedLayersSupport: true, OverlayFSDirectScan: true}
+		sbomEnabledContainerImageOverlayFSEnabled.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: new(true), UncompressedLayersSupport: true, OverlayFSDirectScan: true}
 	}
 
 	sbomEnabledContainerImageOverlayFSAlone := sbomEnabled.DeepCopy()
 	{
-		sbomEnabledContainerImageOverlayFSAlone.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true), OverlayFSDirectScan: true}
+		sbomEnabledContainerImageOverlayFSAlone.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: new(true), OverlayFSDirectScan: true}
 	}
 
 	sbomEnabledContainerImageAndHost := sbomEnabledContainerImageEnabled.DeepCopy()
 	{
-		sbomEnabledContainerImageAndHost.Spec.Features.SBOM.Host = &v2alpha1.SBOMHostConfig{Enabled: ptr.To(true)}
+		sbomEnabledContainerImageAndHost.Spec.Features.SBOM.Host = &v2alpha1.SBOMHostConfig{Enabled: new(true)}
 	}
 
 	sbomEnabledContainerImageUncompressedLayers := sbomEnabled.DeepCopy()
 	{
-		sbomEnabledContainerImageUncompressedLayers.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: ptr.To(true), UncompressedLayersSupport: true}
+		sbomEnabledContainerImageUncompressedLayers.Spec.Features.SBOM.ContainerImage = &v2alpha1.SBOMContainerImageConfig{Enabled: new(true), UncompressedLayersSupport: true}
 	}
 	withNodeAgentImage := func(dda *v2alpha1.DatadogAgent, image v2alpha1.AgentImageConfig) *v2alpha1.DatadogAgent {
 		dda = dda.DeepCopy()
@@ -83,13 +81,13 @@ func Test_sbomFeature_Configure(t *testing.T) {
 
 	sbomEnabledHostEnabled := sbomEnabled.DeepCopy()
 	{
-		sbomEnabledHostEnabled.Spec.Features.SBOM.Host = &v2alpha1.SBOMHostConfig{Enabled: ptr.To(true)}
+		sbomEnabledHostEnabled.Spec.Features.SBOM.Host = &v2alpha1.SBOMHostConfig{Enabled: new(true)}
 	}
 
 	sbomEnabledEnrichmentUsageEnabled := sbomEnabled.DeepCopy()
 	{
 		sbomEnabledEnrichmentUsageEnabled.Spec.Features.SBOM.Enrichment = &v2alpha1.SBOMEnrichmentConfig{
-			Usage: &v2alpha1.SBOMEnrichmentUsageConfig{Enabled: ptr.To(true)},
+			Usage: &v2alpha1.SBOMEnrichmentUsageConfig{Enabled: new(true)},
 		}
 	}
 

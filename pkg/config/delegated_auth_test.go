@@ -343,14 +343,15 @@ func TestAWSTokenProvider_StalledPodIdentityEndpoint(t *testing.T) {
 	config := &datadogapi.DelegatedTokenConfig{OrgUUID: "org-1", Provider: "aws"}
 
 	// While the endpoint stalls, retrieval fails on the HTTP timeout instead of hanging.
+	ctx := serverContext(t, datadog.URL)
 	done := make(chan error, 1)
 	go func() {
-		_, err := provider.Authenticate(serverContext(t, datadog.URL), config)
-		done <- err
+		_, authErr := provider.Authenticate(ctx, config)
+		done <- authErr
 	}()
 	select {
-	case err := <-done:
-		require.Error(t, err)
+	case authErr := <-done:
+		require.Error(t, authErr)
 	case <-time.After(10 * time.Second):
 		t.Fatal("credential retrieval hung on a stalled Pod Identity endpoint")
 	}
@@ -370,7 +371,7 @@ func TestDelegatedTokenSource_Concurrent(t *testing.T) {
 	for range 20 {
 		wg.Go(func() {
 			tok, err := source.Token(context.Background())
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, "token-1", tok.DelegatedToken)
 		})
 	}

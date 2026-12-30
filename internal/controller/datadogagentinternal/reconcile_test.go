@@ -16,7 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -39,12 +38,12 @@ func TestReconcileInstanceWindowsOverrideConflict(t *testing.T) {
 		fips       bool
 		noPrevious bool
 	}{
-		{name: "FIPS Agent preserves conflict", disabled: true, fips: true, global: v2alpha1.GlobalConfig{UseFIPSAgent: ptr.To(true)}},
-		{name: "FIPS proxy preserves conflict", disabled: true, fips: true, global: v2alpha1.GlobalConfig{FIPS: &v2alpha1.FIPSConfig{Enabled: ptr.To(true)}}},
-		{name: "FIPS Agent records new conflict", disabled: true, fips: true, noPrevious: true, global: v2alpha1.GlobalConfig{UseFIPSAgent: ptr.To(true)}},
-		{name: "FIPS proxy records new conflict", disabled: true, fips: true, noPrevious: true, global: v2alpha1.GlobalConfig{FIPS: &v2alpha1.FIPSConfig{Enabled: ptr.To(true)}}},
-		{name: "FIPS Agent clears resolved conflict", fips: true, global: v2alpha1.GlobalConfig{UseFIPSAgent: ptr.To(true)}},
-		{name: "FIPS proxy clears resolved conflict", fips: true, global: v2alpha1.GlobalConfig{FIPS: &v2alpha1.FIPSConfig{Enabled: ptr.To(true)}}},
+		{name: "FIPS Agent preserves conflict", disabled: true, fips: true, global: v2alpha1.GlobalConfig{UseFIPSAgent: new(true)}},
+		{name: "FIPS proxy preserves conflict", disabled: true, fips: true, global: v2alpha1.GlobalConfig{FIPS: &v2alpha1.FIPSConfig{Enabled: new(true)}}},
+		{name: "FIPS Agent records new conflict", disabled: true, fips: true, noPrevious: true, global: v2alpha1.GlobalConfig{UseFIPSAgent: new(true)}},
+		{name: "FIPS proxy records new conflict", disabled: true, fips: true, noPrevious: true, global: v2alpha1.GlobalConfig{FIPS: &v2alpha1.FIPSConfig{Enabled: new(true)}}},
+		{name: "FIPS Agent clears resolved conflict", fips: true, global: v2alpha1.GlobalConfig{UseFIPSAgent: new(true)}},
+		{name: "FIPS proxy clears resolved conflict", fips: true, global: v2alpha1.GlobalConfig{FIPS: &v2alpha1.FIPSConfig{Enabled: new(true)}}},
 		{name: "completed check preserves active conflict", disabled: true},
 		{name: "completed check clears resolved conflict"},
 	} {
@@ -58,7 +57,7 @@ func TestReconcileInstanceWindowsOverrideConflict(t *testing.T) {
 				APISecret: &v2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
 			}
 			ddai.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-				v2alpha1.NodeAgentComponentName: {Disabled: ptr.To(tt.disabled)},
+				v2alpha1.NodeAgentComponentName: {Disabled: new(tt.disabled)},
 			}
 			defaults.DefaultDatadogAgentSpec(&ddai.Spec)
 			previous := metav1.NewTime(time.Unix(100, 0))
@@ -110,7 +109,7 @@ func TestReconcileInstanceActivatesCoreClusterChecksRunnerGroup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
 			ddai := newTestDDAI("foo", nil, true)
-			ddai.Spec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true)}
+			ddai.Spec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: new(true)}
 			ddai.Spec.Global.Credentials = &v2alpha1.DatadogCredentials{
 				APISecret: &v2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
 			}
@@ -166,7 +165,7 @@ func TestReconcileInstanceActivatesCoreClusterChecksRunnerGroup(t *testing.T) {
 func TestReconcileInstanceCoreClusterChecksRunnerGroupStickyUntilTurnedOff(t *testing.T) {
 	ctx := context.Background()
 	ddai := newTestDDAI("foo", nil, true)
-	ddai.Spec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true)}
+	ddai.Spec.Features.KubeStateMetricsCore = &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: new(true)}
 	ddai.Spec.Global.Credentials = &v2alpha1.DatadogCredentials{
 		APISecret: &v2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
 	}

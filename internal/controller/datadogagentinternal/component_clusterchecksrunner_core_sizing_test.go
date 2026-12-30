@@ -104,7 +104,7 @@ func TestCountObjects(t *testing.T) {
 	})
 
 	t.Run("counts objects from a client", func(t *testing.T) {
-		var pods []client.Object
+		pods := make([]client.Object, 0, 3)
 		for i := range 3 {
 			pods = append(pods, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("pod-%d", i), Namespace: "ns"}})
 		}
@@ -217,7 +217,7 @@ func TestSizeCoreGroupDeploymentReadFails(t *testing.T) {
 
 	t.Run("without a score the error is returned and no count is set", func(t *testing.T) {
 		d := deployment()
-		assert.Error(t, newReconciler(&countsReader{err: errors.New("forbidden")}).sizeCoreGroup(context.Background(), d))
+		require.Error(t, newReconciler(&countsReader{err: errors.New("forbidden")}).sizeCoreGroup(context.Background(), d))
 		assert.Nil(t, d.Spec.Replicas)
 	})
 }

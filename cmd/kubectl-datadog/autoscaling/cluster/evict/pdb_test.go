@@ -18,7 +18,6 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/kubernetes/scheme"
 	clienttesting "k8s.io/client-go/testing"
-	"k8s.io/utils/ptr"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -228,7 +227,7 @@ func TestCreateTempPDB(t *testing.T) {
 				},
 			},
 			Spec: policyv1.PodDisruptionBudgetSpec{
-				MaxUnavailable: ptr.To(intstr.FromInt(1)),
+				MaxUnavailable: new(intstr.FromInt(1)),
 				Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app": "x"}},
 			},
 		}
@@ -339,7 +338,7 @@ func TestDiscoverControllers_FiltersByNodeSet(t *testing.T) {
 		return &appsv1.ReplicaSet{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: name, Namespace: ns,
-				OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: owningDeployment, Controller: ptr.To(true)}},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: owningDeployment, Controller: new(true)}},
 			},
 		}
 	}
@@ -365,7 +364,7 @@ func TestDiscoverControllers_FiltersByNodeSet(t *testing.T) {
 		return &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: name, Namespace: ns,
-				OwnerReferences: []metav1.OwnerReference{{Kind: ownerKind, Name: ownerName, Controller: ptr.To(true)}},
+				OwnerReferences: []metav1.OwnerReference{{Kind: ownerKind, Name: ownerName, Controller: new(true)}},
 			},
 			Spec: corev1.PodSpec{NodeName: nodeName},
 		}
@@ -421,7 +420,7 @@ func TestDiscoverControllers_LookupErrors(t *testing.T) {
 		return &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: name, Namespace: "default",
-				OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: ownerRS, Controller: ptr.To(true)}},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: ownerRS, Controller: new(true)}},
 			},
 			Spec: corev1.PodSpec{NodeName: "target-node"},
 		}
@@ -453,7 +452,7 @@ func TestDiscoverControllers_LookupErrors(t *testing.T) {
 		rs := &appsv1.ReplicaSet{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "rs-live", Namespace: "default",
-				OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "dep-gone", Controller: ptr.To(true)}},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", Name: "dep-gone", Controller: new(true)}},
 			},
 			Spec: appsv1.ReplicaSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "live"}}},
 		}

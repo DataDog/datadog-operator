@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -33,7 +32,7 @@ func Test_npmFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				NPM: &v2alpha1.NPMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
@@ -44,17 +43,17 @@ func Test_npmFeature_Configure(t *testing.T) {
 		},
 	}
 	ddaNPMEnabled := ddaNPMDisabled.DeepCopy()
-	ddaNPMEnabled.Spec.Features.NPM.Enabled = ptr.To(true)
-	ddaNPMEnabled.ObjectMeta.Annotations = map[string]string{
+	ddaNPMEnabled.Spec.Features.NPM.Enabled = new(true)
+	ddaNPMEnabled.Annotations = map[string]string{
 		"agent.datadoghq.com/cnm-direct-send-enabled": "true",
 	}
 
 	ddaNPMEnabledConfig := ddaNPMEnabled.DeepCopy()
-	ddaNPMEnabledConfig.Spec.Features.NPM.CollectDNSStats = ptr.To(true)
-	ddaNPMEnabledConfig.Spec.Features.NPM.EnableConntrack = ptr.To(false)
+	ddaNPMEnabledConfig.Spec.Features.NPM.CollectDNSStats = new(true)
+	ddaNPMEnabledConfig.Spec.Features.NPM.EnableConntrack = new(false)
 
 	ddaCNMDirectSendDisabledConfig := ddaNPMEnabled.DeepCopy()
-	ddaCNMDirectSendDisabledConfig.ObjectMeta.Annotations = map[string]string{
+	ddaCNMDirectSendDisabledConfig.Annotations = map[string]string{
 		"agent.datadoghq.com/cnm-direct-send-enabled": "false",
 	}
 
@@ -124,7 +123,7 @@ func Test_npmFeature_Configure(t *testing.T) {
 		assert.True(t, apiutils.IsEqualStruct(sysProbeCapabilities, agent.DefaultCapabilitiesForSystemProbe()), "System Probe security context capabilities \ndiff = %s", cmp.Diff(sysProbeCapabilities, agent.DefaultCapabilitiesForSystemProbe()))
 
 		// check volume mounts
-		wantVolumeMounts := []corev1.VolumeMount{
+		wantSystemProbeAgentVolMounts := []corev1.VolumeMount{
 			{
 				Name:      common.ProcdirVolumeName,
 				MountPath: common.ProcdirMountPath,
@@ -135,17 +134,17 @@ func Test_npmFeature_Configure(t *testing.T) {
 				MountPath: common.CgroupsMountPath,
 				ReadOnly:  true,
 			},
+			{
+				Name:      common.DebugfsVolumeName,
+				MountPath: common.DebugfsPath,
+				ReadOnly:  false,
+			},
+			{
+				Name:      common.SystemProbeSocketVolumeName,
+				MountPath: common.SystemProbeSocketVolumePath,
+				ReadOnly:  false,
+			},
 		}
-
-		wantSystemProbeAgentVolMounts := append(wantVolumeMounts, corev1.VolumeMount{
-			Name:      common.DebugfsVolumeName,
-			MountPath: common.DebugfsPath,
-			ReadOnly:  false,
-		}, corev1.VolumeMount{
-			Name:      common.SystemProbeSocketVolumeName,
-			MountPath: common.SystemProbeSocketVolumePath,
-			ReadOnly:  false,
-		})
 
 		sysProbeAgentMounts := mgr.VolumeMountMgr.VolumeMountsByC[apicommon.SystemProbeContainerName]
 		assert.True(t, apiutils.IsEqualStruct(sysProbeAgentMounts, wantSystemProbeAgentVolMounts), "System Probe volume mounts \ndiff = %s", cmp.Diff(sysProbeAgentMounts, wantSystemProbeAgentVolMounts))
@@ -198,7 +197,7 @@ func Test_npmFeature_Configure(t *testing.T) {
 		assert.True(t, apiutils.IsEqualStruct(volumes, wantVolumes), "Volumes \ndiff = %s", cmp.Diff(volumes, wantVolumes))
 
 		// check env vars
-		sysProbeWantEnvVars := []*corev1.EnvVar{
+		sysProbeWantEnvVarsNPM := []*corev1.EnvVar{
 			{
 				Name:  DDSystemProbeNPMEnabled,
 				Value: "true",
@@ -211,8 +210,6 @@ func Test_npmFeature_Configure(t *testing.T) {
 				Name:  common.DDSystemProbeSocket,
 				Value: common.DefaultSystemProbeSocketPath,
 			},
-		}
-		npmFeatureEnvVar := []*corev1.EnvVar{
 			{
 				Name:  DDSystemProbeConntrackEnabled,
 				Value: "false",
@@ -234,7 +231,6 @@ func Test_npmFeature_Configure(t *testing.T) {
 				Value: featureutils.DefaultAgentIpcConfigRefreshInterval,
 			},
 		}
-		sysProbeWantEnvVarsNPM := append(sysProbeWantEnvVars, npmFeatureEnvVar...)
 		systemProbeEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.SystemProbeContainerName]
 		assert.True(t, apiutils.IsEqualStruct(sysProbeWantEnvVarsNPM, sysProbeWantEnvVarsNPM), "System Probe envvars \ndiff = %s", cmp.Diff(systemProbeEnvVars, sysProbeWantEnvVarsNPM))
 	}
@@ -249,7 +245,7 @@ func Test_npmFeature_Configure(t *testing.T) {
 		assert.True(t, apiutils.IsEqualStruct(annotations, wantAnnotations), "Annotations \ndiff = %s", cmp.Diff(annotations, wantAnnotations))
 
 		// check volume mounts
-		wantVolumeMounts := []corev1.VolumeMount{
+		wantProcessAgentVolMounts := []corev1.VolumeMount{
 			{
 				Name:      common.ProcdirVolumeName,
 				MountPath: common.ProcdirMountPath,
@@ -260,44 +256,44 @@ func Test_npmFeature_Configure(t *testing.T) {
 				MountPath: common.CgroupsMountPath,
 				ReadOnly:  true,
 			},
+			{
+				Name:      common.SystemProbeSocketVolumeName,
+				MountPath: common.SystemProbeSocketVolumePath,
+				ReadOnly:  true,
+			},
 		}
-
-		wantProcessAgentVolMounts := append(wantVolumeMounts, corev1.VolumeMount{
-			Name:      common.SystemProbeSocketVolumeName,
-			MountPath: common.SystemProbeSocketVolumePath,
-			ReadOnly:  true,
-		})
 
 		processAgentMounts := mgr.VolumeMountMgr.VolumeMountsByC[apicommon.ProcessAgentContainerName]
 		assert.True(t, apiutils.IsEqualStruct(processAgentMounts, wantProcessAgentVolMounts), "Process Agent volume mounts \ndiff = %s", cmp.Diff(processAgentMounts, wantProcessAgentVolMounts))
 
 		// check env vars
-		sysProbeWantEnvVars := []*corev1.EnvVar{
-			{
+		sysProbeWantEnvVars := make([]*corev1.EnvVar, 0, 7)
+		sysProbeWantEnvVars = append(sysProbeWantEnvVars,
+			&corev1.EnvVar{
 				Name:  DDSystemProbeNPMEnabled,
 				Value: "true",
 			},
-			{
+			&corev1.EnvVar{
 				Name:  common.DDSystemProbeEnabled,
 				Value: "true",
 			},
-			{
+			&corev1.EnvVar{
 				Name:  common.DDSystemProbeSocket,
 				Value: common.DefaultSystemProbeSocketPath,
 			},
-			{
+			&corev1.EnvVar{
 				Name:  DDSystemProbeCollectDNSStatsEnabled,
 				Value: "false",
 			},
-			{
+			&corev1.EnvVar{
 				Name:  DDSystemProbeConntrackEnabled,
 				Value: "false",
 			},
-			{
+			&corev1.EnvVar{
 				Name:  DDSystemProbeCNMDirectSend,
 				Value: "false",
 			},
-		}
+		)
 		systemProbeEnvVars := mgr.EnvVarMgr.EnvVarsByC[apicommon.SystemProbeContainerName]
 		assert.True(t, apiutils.IsEqualStruct(systemProbeEnvVars, sysProbeWantEnvVars), "4. System Probe envvars \ndiff = %s", cmp.Diff(systemProbeEnvVars, sysProbeWantEnvVars))
 
