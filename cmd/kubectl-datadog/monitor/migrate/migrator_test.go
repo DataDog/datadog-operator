@@ -149,7 +149,7 @@ func TestBuildDDGR(t *testing.T) {
 	assert.Equal(t, "metric alert", payload["type"])
 	assert.Equal(t, dm.Spec.Query, payload["query"])
 	assert.ElementsMatch(t, []any{"generated:kubernetes", "team:checkout"}, payload["tags"], "the injected tag is kept")
-	assert.Equal(t, 0.5, payload["options"].(map[string]any)["thresholds"].(map[string]any)["critical"])
+	assert.InDelta(t, 0.5, payload["options"].(map[string]any)["thresholds"].(map[string]any)["critical"], 1e-9)
 	assert.NotContains(t, payload, "id", "response-only fields are not in jsonSpec")
 	assert.NotContains(t, payload, "restricted_roles")
 }
@@ -408,9 +408,9 @@ func TestCheck(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	o := &options{timeout: time.Minute, output: outputYAML, dryRun: true}
-	assert.ErrorContains(t, o.validate(), "mutually exclusive")
+	require.ErrorContains(t, o.validate(), "mutually exclusive")
 	o = &options{timeout: time.Minute, output: "table"}
-	assert.ErrorContains(t, o.validate(), "unsupported output")
+	require.ErrorContains(t, o.validate(), "unsupported output")
 	o = &options{timeout: time.Minute, check: true}
-	assert.NoError(t, o.validate())
+	require.NoError(t, o.validate())
 }
