@@ -22,7 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	controllercommon "github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/condition"
-	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
@@ -79,7 +78,7 @@ func (r *Reconciler) addDDAIStatusToDDAStatus(ctx context.Context, status *v2alp
 	// resources), so it's the only DDAI whose reconcile error is surfaced on
 	// the DDA. Profile DDAI reconcile errors are surfaced on their own
 	// DatadogAgentProfile status instead (see addDDAIStatusToProfileStatus).
-	if currentDDAI.Labels[constants.ProfileLabelKey] == "" {
+	if !controllercommon.IsProfileDDAI(currentDDAI) {
 		if ddaiErrCond := condition.GetDDAICondition(&currentDDAI.Status, controllercommon.DatadogAgentReconcileErrorConditionType); ddaiErrCond != nil && ddaiErrCond.Status == metav1.ConditionTrue {
 			condition.UpdateDatadogAgentStatusConditions(status, now, controllercommon.DatadogAgentInternalReconcileErrorConditionType, metav1.ConditionTrue, "DatadogAgentInternal_reconcile_error", fmt.Sprintf("%s: %s", currentDDAI.Name, ddaiErrCond.Message), false)
 		}

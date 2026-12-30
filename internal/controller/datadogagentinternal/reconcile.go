@@ -67,7 +67,7 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 
 	featureOptions := r.reconcilerOptionsToFeatureOptions(ctx, instance)
 	// Profile DDAIs don't manage the runner groups or the Cluster Agent.
-	if !isDDAILabeledWithProfile(instance) {
+	if !common.IsProfileDDAI(instance) {
 		featureOptions.ActivatedClusterChecksRunnerGroups = r.activateClusterChecksRunnerGroups(ctx, instance, newStatus, now)
 	}
 	configuredFeatures, enabledFeatures, requiredComponents, unsupportedFeatures := feature.BuildFeatures(instance, &instance.Spec, instance.Status.RemoteConfigConfiguration, featureOptions)
@@ -85,7 +85,7 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 
 	var err error
 	// only manage dependencies for default DDAIs
-	if !isDDAILabeledWithProfile(instance) {
+	if !common.IsProfileDDAI(instance) {
 		if err = r.manageGlobalDependencies(ctx, instance, resourceManagers, requiredComponents); err != nil {
 			return r.updateStatusIfNeeded(ctx, instance, newStatus, reconcile.Result{}, err, now)
 		}
@@ -108,7 +108,7 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 
 	// 2. Reconcile each component (DCA, CCR, OTel Gateway) using the component registry.
 	// Profile DDAIs only manage the Node Agent DaemonSet, so skip components to avoid cleanup of un-related components / running un-necessary operations.
-	if !isDDAILabeledWithProfile(instance) {
+	if !common.IsProfileDDAI(instance) {
 		params := &ReconcileComponentParams{
 			DDAI:               instance,
 			RequiredComponents: requiredComponents,
@@ -151,7 +151,7 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 	// If any step after the initial apply added or updated objects in the dependency store
 	// (e.g. trimming a disabled component's subject from a shared RoleBinding/ClusterRoleBinding),
 	// re-apply before cleanup so those updates are persisted to the API server.
-	if !isDDAILabeledWithProfile(instance) {
+	if !common.IsProfileDDAI(instance) {
 		if depsStore.HasPendingChanges() {
 			if err = r.applyAndCleanupDependencies(ctx, instance, depsStore); err != nil {
 				return r.updateStatusIfNeeded(ctx, instance, newStatus, result, err, now)
