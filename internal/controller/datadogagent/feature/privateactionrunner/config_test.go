@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/utils/ptr"
 )
 
 func TestParsePrivateActionRunnerConfig(t *testing.T) {
@@ -89,9 +88,9 @@ func TestParsePrivateActionRunnerConfig(t *testing.T) {
 					"com.datadoghq.kubernetes.core.*",
 					"com.datadoghq.gitlab.*",
 				},
-				TaskConcurrency:       ptr.To[int32](10),
-				TaskTimeoutSeconds:    ptr.To[int32](120),
-				HTTPTimeoutSeconds:    ptr.To[int32](45),
+				TaskConcurrency:       new(int32(10)),
+				TaskTimeoutSeconds:    new(int32(120)),
+				HTTPTimeoutSeconds:    new(int32(45)),
 				HTTPAllowlist:         []string{"*.datadoghq.com", "*.github.com"},
 				HTTPAllowIMDSEndpoint: new(true),
 				LogFile:               "/var/log/par.log",
@@ -311,8 +310,8 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			config: &PrivateActionRunnerConfig{
 				Enabled:            true,
 				SelfEnroll:         new(true),
-				TaskConcurrency:    ptr.To[int32](10),
-				TaskTimeoutSeconds: ptr.To[int32](120),
+				TaskConcurrency:    new(int32(10)),
+				TaskTimeoutSeconds: new(int32(120)),
 			},
 			expectedEnvVars: map[string]string{
 				DDPAREnabled:              "true",
@@ -327,7 +326,7 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 			config: &PrivateActionRunnerConfig{
 				Enabled:            true,
 				SelfEnroll:         new(false),
-				HTTPTimeoutSeconds: ptr.To[int32](45),
+				HTTPTimeoutSeconds: new(int32(45)),
 				HTTPAllowlist: []string{
 					"*.datadoghq.com",
 					"*.github.com",
@@ -368,9 +367,9 @@ func TestPrivateActionRunnerConfig_ToEnvVars(t *testing.T) {
 				URN:                   "urn:dd:apps:on-prem-runner:us1:1:runner-xyz",
 				PrivateKey:            "my-key",
 				ActionsAllowlist:      []string{"com.datadoghq.*"},
-				TaskConcurrency:       ptr.To[int32](15),
-				TaskTimeoutSeconds:    ptr.To[int32](180),
-				HTTPTimeoutSeconds:    ptr.To[int32](60),
+				TaskConcurrency:       new(int32(15)),
+				TaskTimeoutSeconds:    new(int32(180)),
+				HTTPTimeoutSeconds:    new(int32(60)),
 				HTTPAllowlist:         []string{"*.example.com"},
 				HTTPAllowIMDSEndpoint: new(false),
 				LogFile:               "/var/log/par.log",

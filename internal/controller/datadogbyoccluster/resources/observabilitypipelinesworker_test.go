@@ -35,7 +35,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 				DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 					DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-							Replicas: ptr.To[int32](2),
+							Replicas: new(int32(2)),
 							Env: []corev1.EnvVar{
 								{Name: envPipelineDestinationEndpoint, Value: "http://byoc-indexer:7280"},
 							},
@@ -56,7 +56,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
 								MaxUnavailable: new(intstr.FromInt32(1)),
 							},
-							TerminationGracePeriodSeconds: ptr.To[int64](70),
+							TerminationGracePeriodSeconds: new(int64(70)),
 						},
 						Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 							VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -323,7 +323,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 					DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 						DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 							DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-								Replicas: ptr.To[int32](2),
+								Replicas: new(int32(2)),
 								Env: []corev1.EnvVar{
 									{Name: envPipelineDestinationEndpoint, Value: "http://byoc-indexer:7280"},
 								},
@@ -344,7 +344,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 								PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
 									MaxUnavailable: new(intstr.FromInt32(1)),
 								},
-								TerminationGracePeriodSeconds: ptr.To[int64](70),
+								TerminationGracePeriodSeconds: new(int64(70)),
 							},
 							Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 								VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -431,7 +431,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 					DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 						DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 							DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-								Replicas: ptr.To[int32](2),
+								Replicas: new(int32(2)),
 								Env: []corev1.EnvVar{
 									{Name: "SHARED_SETTING", Value: "pipeline"},
 									{Name: "GLOBAL_SETTING", Value: "global"},
@@ -468,7 +468,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 								TopologySpreadConstraints: []corev1.TopologySpreadConstraint{
 									{TopologyKey: "zone", WhenUnsatisfiable: corev1.DoNotSchedule, MaxSkew: 1},
 								},
-								TerminationGracePeriodSeconds: ptr.To[int64](70),
+								TerminationGracePeriodSeconds: new(int64(70)),
 							},
 							Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 								VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{

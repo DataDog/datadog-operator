@@ -834,7 +834,7 @@ func TestBuildResources_Indexer(t *testing.T) {
 				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4"), corev1.ResourceMemory: resource.MustParse("16Gi")},
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4"), corev1.ResourceMemory: resource.MustParse("16Gi")},
 			},
-			terminationGracePeriodSeconds: ptr.To[int64](300),
+			terminationGracePeriodSeconds: new(int64(300)),
 		})
 		want.StatefulSet.Spec.Template.Spec.Volumes = want.StatefulSet.Spec.Template.Spec.Volumes[:1]
 		want.StatefulSet.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{
@@ -1415,7 +1415,7 @@ func TestBuildResources_Compactor(t *testing.T) {
 			name: "termination grace period",
 			compactor: &datadoghqv1alpha1.DatadogBYOCClusterCompactorComponentSpec{
 				DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-					TerminationGracePeriodSeconds: ptr.To[int64](120),
+					TerminationGracePeriodSeconds: new(int64(120)),
 				},
 			},
 			want: func() *ComponentResources {
@@ -1471,7 +1471,7 @@ func testCluster() *datadoghqv1alpha1.DatadogBYOCCluster {
 				Site:          new("datadoghq.com"),
 				BYOCTelemetry: new(true),
 				DogstatsdServer: &datadoghqv1alpha1.DatadogBYOCClusterDogstatsdServerSpec{
-					Port: ptr.To[int32](8125),
+					Port: new(int32(8125)),
 				},
 			},
 			Components: &datadoghqv1alpha1.DatadogBYOCClusterComponentsSpec{
@@ -1720,7 +1720,7 @@ func wantDefaultWorkload(options wantWorkloadOptions) wantWorkload {
 			},
 			Spec: corev1.PodSpec{
 				ServiceAccountName: "byoc",
-				SecurityContext:    &corev1.PodSecurityContext{FSGroup: ptr.To[int64](1005)},
+				SecurityContext:    &corev1.PodSecurityContext{FSGroup: new(int64(1005))},
 				DNSConfig:          &corev1.PodDNSConfig{Options: []corev1.PodDNSConfigOption{{Name: "ndots", Value: new("1")}}},
 				Containers: []corev1.Container{{
 					Name:            "cloudprem",
@@ -1751,7 +1751,7 @@ func wantDefaultWorkload(options wantWorkloadOptions) wantWorkload {
 					},
 					SecurityContext: &corev1.SecurityContext{
 						RunAsNonRoot:           new(true),
-						RunAsUser:              ptr.To[int64](1005),
+						RunAsUser:              new(int64(1005)),
 						ReadOnlyRootFilesystem: new(true),
 					},
 				}},

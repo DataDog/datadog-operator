@@ -13,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation/field"
-	"k8s.io/utils/ptr"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
@@ -269,8 +268,8 @@ func TestValidateClusterSpec(t *testing.T) {
 							Resources: &corev1.ResourceRequirements{},
 						},
 						Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-							MinReplicas: ptr.To[int32](5),
-							MaxReplicas: ptr.To[int32](1),
+							MinReplicas: new(int32(5)),
+							MaxReplicas: new(int32(1)),
 						},
 					},
 					Janitor: &datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
@@ -438,8 +437,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			name: "autoscaling with equal bounds",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](3),
-					MaxReplicas: ptr.To[int32](3),
+					MinReplicas: new(int32(3)),
+					MaxReplicas: new(int32(3)),
 				},
 			},
 			want: nil,
@@ -449,8 +448,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			name: "autoscaling minimum above maximum",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](5),
-					MaxReplicas: ptr.To[int32](2),
+					MinReplicas: new(int32(5)),
+					MaxReplicas: new(int32(2)),
 				},
 			},
 			want: []string{
@@ -462,8 +461,8 @@ func TestValidateStatefulComponent(t *testing.T) {
 			name: "autoscaling zero bounds",
 			component: &datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 				Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](0),
-					MaxReplicas: ptr.To[int32](0),
+					MinReplicas: new(int32(0)),
+					MaxReplicas: new(int32(0)),
 				},
 			},
 			want: []string{

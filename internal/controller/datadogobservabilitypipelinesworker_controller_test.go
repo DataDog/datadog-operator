@@ -51,7 +51,7 @@ var _ = Describe("DatadogObservabilityPipelinesWorker Controller", func() {
 				DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 					DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-							Replicas: ptr.To[int32](3),
+							Replicas: new(int32(3)),
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
 								MinAvailable: ptr.To(intstr.FromInt32(1)),
 							},
@@ -99,8 +99,8 @@ var _ = Describe("DatadogObservabilityPipelinesWorker Controller", func() {
 			g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(worker), current)).To(Succeed())
 			want := datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerStatus{
 				ObservedGeneration: ptr.To(current.Generation),
-				Replicas:           ptr.To[int32](0),
-				ReadyReplicas:      ptr.To[int32](0),
+				Replicas:           new(int32(0)),
+				ReadyReplicas:      new(int32(0)),
 				Conditions: []metav1.Condition{
 					{Type: "Reconciled", Status: metav1.ConditionTrue, ObservedGeneration: current.Generation, Reason: "Reconciled", Message: "Managed resources match the desired state"},
 					{Type: "Available", Status: metav1.ConditionFalse, ObservedGeneration: current.Generation, Reason: "WorkloadUnavailable", Message: "Worker workload is not yet available"},
@@ -126,8 +126,8 @@ var _ = Describe("DatadogObservabilityPipelinesWorker Controller", func() {
 			g.Expect(k8sClient.Get(context.Background(), client.ObjectKeyFromObject(worker), current)).To(Succeed())
 			want := datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerStatus{
 				ObservedGeneration: ptr.To(current.Generation),
-				Replicas:           ptr.To[int32](2),
-				ReadyReplicas:      ptr.To[int32](2),
+				Replicas:           new(int32(2)),
+				ReadyReplicas:      new(int32(2)),
 				Conditions: []metav1.Condition{
 					{Type: "Reconciled", Status: metav1.ConditionTrue, ObservedGeneration: current.Generation, Reason: "Reconciled", Message: "Managed resources match the desired state"},
 					{Type: "Available", Status: metav1.ConditionTrue, ObservedGeneration: current.Generation, Reason: "Available", Message: "Worker workload is available"},
@@ -184,7 +184,7 @@ var _ = Describe("DatadogObservabilityPipelinesWorker Controller", func() {
 		}, timeout, interval).Should(Succeed())
 
 		want := datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerStatus{
-			ObservedGeneration: ptr.To[int64](1),
+			ObservedGeneration: new(int64(1)),
 			Replicas:           ptr.To(replicas),
 			ReadyReplicas:      ptr.To(readyReplicas),
 			Conditions: []metav1.Condition{

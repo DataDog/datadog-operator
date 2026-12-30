@@ -15,7 +15,6 @@ import (
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -187,7 +186,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -204,7 +203,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
 							Name:     new("bar"),
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -221,7 +220,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterAgentComponentName: {
 							Name:     new("bar"),
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -759,11 +758,11 @@ func Test_labelNodesWithProfiles_ReusesPrefetchedNodes(t *testing.T) {
 	}
 
 	err := r.labelNodesWithProfiles(ctx, profilesByNode, nodes)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 0, getCalls, "expected zero client.Get calls when all nodes are in prefetched slice")
 
 	updated := &corev1.Node{}
-	assert.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-update"}, updated))
+	require.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-update"}, updated))
 	assert.Equal(t, map[string]string{"existing": "val", constants.ProfileLabelKey: "p2"}, updated.Labels)
 }
 

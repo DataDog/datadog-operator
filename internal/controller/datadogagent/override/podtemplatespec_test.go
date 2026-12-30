@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -666,13 +665,13 @@ func TestPodTemplateSpec(t *testing.T) {
 			existingManager: func() *fake.PodTemplateManagers {
 				manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{})
 				manager.PodTemplateSpec().Spec.SecurityContext = &v1.PodSecurityContext{
-					RunAsUser: ptr.To[int64](1234),
+					RunAsUser: new(int64(1234)),
 				}
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
 				SecurityContext: &v1.PodSecurityContext{
-					RunAsUser: ptr.To[int64](5678),
+					RunAsUser: new(int64(5678)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {

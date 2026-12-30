@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
@@ -708,7 +707,7 @@ func TestApplyWindowsPodTransformation_StripsFIPSEnv(t *testing.T) {
 func TestStripLinuxSecurityContext_WindowsOptionsOnly(t *testing.T) {
 	user := "ContainerUser"
 	sc := &corev1.SecurityContext{
-		RunAsUser:                ptr.To[int64](0),
+		RunAsUser:                new(int64(0)),
 		RunAsNonRoot:             new(true),
 		Privileged:               new(true),
 		AllowPrivilegeEscalation: new(true),

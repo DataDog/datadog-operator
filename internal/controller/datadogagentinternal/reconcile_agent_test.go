@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -43,7 +42,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -60,7 +59,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
 							Name:     new("bar"),
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -77,7 +76,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterAgentComponentName: {
 							Name:     new("bar"),
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},

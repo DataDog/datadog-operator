@@ -85,7 +85,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Minimal DDA config", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(common.DdaMinimalPath)
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "dda-minimum",
@@ -93,7 +93,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		s.Assert().EventuallyWithT(func(c *assert.CollectT) {
 			utils.VerifyAgentPods(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), common.NodeAgentSelector+",agent.datadoghq.com/name=dda-minimum")
@@ -151,7 +151,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Process collection mounts the host's /etc/passwd at /host/etc/passwd", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "datadog-agent-process-passwd.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "datadog-agent-process-passwd",
@@ -178,7 +178,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("KSM check works cluster check runner", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "datadog-agent-ccr-enabled.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "datadog-ccr-enabled",
@@ -186,7 +186,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		s.Assert().EventuallyWithTf(func(c *assert.CollectT) {
 			utils.VerifyAgentPods(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), "app.kubernetes.io/instance=datadog-ccr-enabled-agent")
@@ -208,7 +208,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Autodiscovery works", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(common.DdaMinimalPath)
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-autodiscovery",
@@ -217,7 +217,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		s.Assert().EventuallyWithTf(func(c *assert.CollectT) {
 			utils.VerifyNumPodsForSelector(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), 1, "app=nginx")
@@ -242,7 +242,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Logs collection works", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "datadog-agent-logs.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "datadog-agent-logs",
@@ -250,7 +250,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		// Verify logs collection on agent pod
 		s.Assert().EventuallyWithTf(func(c *assert.CollectT) {
@@ -272,7 +272,7 @@ func (s *k8sSuite) TestGenericK8s() {
 	s.T().Run("APM hostPort k8s service UDP works", func(t *testing.T) {
 		var apmAgentSelector = ",agent.datadoghq.com/name=datadog-agent-apm"
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "apm", "datadog-agent-apm.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "datadog-agent-apm",
@@ -309,9 +309,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDP, ADP disabled ---
 	s.T().Run("DSD UDP without ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-udp.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-udp-sender.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-udp",
@@ -320,7 +320,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-udp"
 
@@ -345,9 +345,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDP, ADP enabled ---
 	s.T().Run("DSD UDP with ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-udp-adp.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-udp-sender.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-udp-adp",
@@ -356,7 +356,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-udp-adp"
 
@@ -382,9 +382,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDS, ADP disabled ---
 	s.T().Run("DSD UDS without ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-uds.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-uds-sender.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-uds",
@@ -393,7 +393,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-uds"
 
@@ -419,9 +419,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDS, ADP enabled ---
 	s.T().Run("DSD UDS with ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-uds-adp.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-uds-sender.yaml"))
-		require.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-uds-adp",
@@ -430,7 +430,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Require().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-uds-adp"
 

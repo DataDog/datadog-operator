@@ -14,7 +14,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -419,7 +418,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				HealthPort: ptr.To[int32](1234),
+				HealthPort: new(int32(1234)),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				envs := manager.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
@@ -443,7 +442,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				HealthPort: ptr.To[int32](5556),
+				HealthPort: new(int32(5556)),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assert.Equal(t, []*corev1.EnvVar{{Name: common.DDHealthPort, Value: "5556"}},
@@ -467,7 +466,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				HealthPort:    ptr.To[int32](5556),
+				HealthPort:    new(int32(5556)),
 				LivenessProbe: &corev1.Probe{PeriodSeconds: 30, FailureThreshold: 3},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
@@ -490,7 +489,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				HealthPort: ptr.To[int32](5556),
+				HealthPort: new(int32(5556)),
 				ReadinessProbe: &corev1.Probe{
 					ProbeHandler: corev1.ProbeHandler{
 						HTTPGet: &corev1.HTTPGetAction{Path: "/custom", Port: intstr.FromInt32(6000)},
@@ -519,7 +518,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				HealthPort: ptr.To[int32](5556),
+				HealthPort: new(int32(5556)),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				container := findContainer(t, manager, containerName)
@@ -938,14 +937,14 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					RunAsUser: ptr.To[int64](12345),
+					RunAsUser: new(int64(12345)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							RunAsUser:              ptr.To[int64](12345),
+							RunAsUser:              new(int64(12345)),
 							ReadOnlyRootFilesystem: new(true),
 						},
 						container.SecurityContext)
@@ -989,14 +988,14 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					RunAsUser: ptr.To[int64](12345),
+					RunAsUser: new(int64(12345)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							RunAsUser:                ptr.To[int64](12345),
+							RunAsUser:                new(int64(12345)),
 							ReadOnlyRootFilesystem:   new(true),
 							AllowPrivilegeEscalation: new(false),
 							SeccompProfile: &corev1.SeccompProfile{
@@ -1278,14 +1277,14 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					RunAsUser: ptr.To[int64](12345),
+					RunAsUser: new(int64(12345)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.InitContainers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							RunAsUser: ptr.To[int64](12345),
+							RunAsUser: new(int64(12345)),
 						},
 						container.SecurityContext)
 				})

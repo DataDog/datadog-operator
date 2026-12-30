@@ -41,7 +41,7 @@ func TestResources_Objects(t *testing.T) {
 		{
 			name:        "all optional resources in apply order",
 			ports:       ports,
-			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: ptr.To[int32](10)},
+			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: new(int32(10))},
 			budget:      &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: new(intstr.FromInt32(1))},
 			want: []string{
 				"*v1.ServiceAccount/byoc-pipeline", "*v1.Service/byoc-pipeline", "*v1.StatefulSet/byoc-pipeline",
@@ -101,13 +101,13 @@ func TestResources_ObsoleteObjects(t *testing.T) {
 		{
 			name:        "all optional resources enabled",
 			ports:       ports,
-			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: ptr.To[int32](10)},
+			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: new(int32(10))},
 			budget:      &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: new(intstr.FromInt32(1))},
 		},
 		{
 			name:        "no ports and existing ServiceAccount",
 			identity:    &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("existing-worker")},
-			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: ptr.To[int32](10)},
+			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: new(int32(10))},
 			budget:      &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: new(intstr.FromInt32(1))},
 			want:        []client.Object{&corev1.ServiceAccount{ObjectMeta: metadata}},
 		},
@@ -115,7 +115,7 @@ func TestResources_ObsoleteObjects(t *testing.T) {
 			name:        "existing ServiceAccount named after the Worker",
 			ports:       ports,
 			identity:    &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("byoc-pipeline")},
-			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: ptr.To[int32](10)},
+			autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{MaxReplicas: new(int32(10))},
 			budget:      &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{MaxUnavailable: new(intstr.FromInt32(1))},
 		},
 	}
@@ -335,7 +335,7 @@ func TestBuildResources_StatefulSet(t *testing.T) {
 					Annotations: map[string]string{"example.com/owner": "operator"},
 				},
 				Spec: appsv1.StatefulSetSpec{
-					Replicas:            ptr.To[int32](2),
+					Replicas:            new(int32(2)),
 					ServiceName:         "byoc-pipeline",
 					PodManagementPolicy: appsv1.ParallelPodManagement,
 					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{
@@ -408,7 +408,7 @@ func TestBuildResources_StatefulSet(t *testing.T) {
 							Affinity:                      &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{}},
 							Tolerations:                   []corev1.Toleration{{Key: "dedicated", Value: "pipeline", Effect: corev1.TaintEffectNoSchedule}},
 							TopologySpreadConstraints:     []corev1.TopologySpreadConstraint{{MaxSkew: 1, TopologyKey: corev1.LabelTopologyZone, WhenUnsatisfiable: corev1.ScheduleAnyway}},
-							TerminationGracePeriodSeconds: ptr.To[int64](70),
+							TerminationGracePeriodSeconds: new(int64(70)),
 						},
 					},
 					VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{
@@ -435,18 +435,18 @@ func TestBuildResources_StatefulSet(t *testing.T) {
 				worker.Spec.StartupProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(8686)}}, PeriodSeconds: 10, FailureThreshold: 30}
 				worker.Spec.ReadinessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(8686)}}}
 				worker.Spec.Autoscaling = &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](2),
-					MaxReplicas: ptr.To[int32](10),
+					MinReplicas: new(int32(2)),
+					MaxReplicas: new(int32(10)),
 					Metrics: []autoscalingv2.MetricSpec{{
 						Type: autoscalingv2.ResourceMetricSourceType,
 						Resource: &autoscalingv2.ResourceMetricSource{
 							Name:   corev1.ResourceCPU,
-							Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: ptr.To[int32](70)},
+							Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: new(int32(70))},
 						},
 					}},
-					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)}},
+					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))}},
 				}
-				worker.Spec.TerminationGracePeriodSeconds = ptr.To[int64](15)
+				worker.Spec.TerminationGracePeriodSeconds = new(int64(15))
 			},
 			want: &appsv1.StatefulSet{
 				ObjectMeta: metav1.ObjectMeta{
@@ -536,7 +536,7 @@ func TestBuildResources_StatefulSet(t *testing.T) {
 							Affinity:                      &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{}},
 							Tolerations:                   []corev1.Toleration{{Key: "dedicated", Value: "pipeline", Effect: corev1.TaintEffectNoSchedule}},
 							TopologySpreadConstraints:     []corev1.TopologySpreadConstraint{{MaxSkew: 1, TopologyKey: corev1.LabelTopologyZone, WhenUnsatisfiable: corev1.ScheduleAnyway}},
-							TerminationGracePeriodSeconds: ptr.To[int64](15),
+							TerminationGracePeriodSeconds: new(int64(15)),
 						},
 					},
 				},
@@ -619,16 +619,16 @@ func TestBuildResources_HPA(t *testing.T) {
 			name: "configured",
 			workerFunc: func(worker *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker) {
 				worker.Spec.Autoscaling = &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-					MinReplicas: ptr.To[int32](2),
-					MaxReplicas: ptr.To[int32](10),
+					MinReplicas: new(int32(2)),
+					MaxReplicas: new(int32(10)),
 					Metrics: []autoscalingv2.MetricSpec{{
 						Type: autoscalingv2.ResourceMetricSourceType,
 						Resource: &autoscalingv2.ResourceMetricSource{
 							Name:   corev1.ResourceCPU,
-							Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: ptr.To[int32](70)},
+							Target: autoscalingv2.MetricTarget{Type: autoscalingv2.UtilizationMetricType, AverageUtilization: new(int32(70))},
 						},
 					}},
-					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)}},
+					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))}},
 				}
 			},
 			want: &autoscalingv2.HorizontalPodAutoscaler{
@@ -646,7 +646,7 @@ func TestBuildResources_HPA(t *testing.T) {
 				},
 				Spec: autoscalingv2.HorizontalPodAutoscalerSpec{
 					ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{APIVersion: "apps/v1", Kind: "StatefulSet", Name: "byoc-pipeline"},
-					MinReplicas:    ptr.To[int32](2),
+					MinReplicas:    new(int32(2)),
 					MaxReplicas:    10,
 					Metrics: []autoscalingv2.MetricSpec{{
 						Type: autoscalingv2.ResourceMetricSourceType,
@@ -654,12 +654,12 @@ func TestBuildResources_HPA(t *testing.T) {
 							Name: corev1.ResourceCPU,
 							Target: autoscalingv2.MetricTarget{
 								Type:               autoscalingv2.UtilizationMetricType,
-								AverageUtilization: ptr.To[int32](70),
+								AverageUtilization: new(int32(70)),
 							},
 						},
 					}},
 					Behavior: &autoscalingv2.HorizontalPodAutoscalerBehavior{
-						ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: ptr.To[int32](300)},
+						ScaleDown: &autoscalingv2.HPAScalingRules{StabilizationWindowSeconds: new(int32(300))},
 					},
 				},
 			},
@@ -775,7 +775,7 @@ func testWorker() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				PipelineID: new("pipeline-id"),
 				DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Env: []corev1.EnvVar{
 							{Name: "DD_OP_DESTINATION_CLOUDPREM_ENDPOINT_URL", Value: "http://byoc-indexer:7280"},
 							{Name: "DD_OP_SOURCE_OTEL_GRPC_ADDRESS", Value: "0.0.0.0:4317"},
@@ -793,7 +793,7 @@ func testWorker() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 						Affinity:                      &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{}},
 						TopologySpreadConstraints:     []corev1.TopologySpreadConstraint{{MaxSkew: 1, TopologyKey: corev1.LabelTopologyZone, WhenUnsatisfiable: corev1.ScheduleAnyway}},
 						InitContainers:                []corev1.Container{{Name: "init", Image: "init:latest"}},
-						TerminationGracePeriodSeconds: ptr.To[int64](70),
+						TerminationGracePeriodSeconds: new(int64(70)),
 					},
 					Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 						VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{

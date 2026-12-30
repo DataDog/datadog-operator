@@ -12,7 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -47,7 +46,7 @@ func Test_getDeploymentNameFromCCR(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterAgentComponentName: {
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -64,7 +63,7 @@ func Test_getDeploymentNameFromCCR(t *testing.T) {
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterChecksRunnerComponentName: {
 							Name:     new("bar"),
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},

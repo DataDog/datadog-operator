@@ -12,7 +12,6 @@ import (
 	v1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
@@ -103,13 +102,13 @@ func TestDeployment(t *testing.T) {
 			Name: "current-name",
 		},
 		Spec: v1.DeploymentSpec{
-			Replicas: ptr.To[int32](1),
+			Replicas: new(int32(1)),
 		},
 	}
 
 	override := v2alpha1.DatadogAgentComponentOverride{
 		Name:     new("new-name"),
-		Replicas: ptr.To[int32](2),
+		Replicas: new(int32(2)),
 	}
 
 	Deployment(&deployment, &override)

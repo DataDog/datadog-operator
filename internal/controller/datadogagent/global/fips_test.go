@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/utils/ptr"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -138,7 +137,7 @@ log     global
 			dda: testutils.NewDatadogAgentBuilder().
 				WithFIPS(v2alpha1.FIPSConfig{
 					Enabled: new(true),
-					Port:    ptr.To[int32](2),
+					Port:    new(int32(2)),
 				}).
 				BuildWithDefaults(),
 			existingManager: func() *fake.PodTemplateManagers {

@@ -2297,14 +2297,14 @@ func Test_ProfileAPMOverrideAddsDDAOwnedLocalAgentServicePort(t *testing.T) {
 		Enabled: new(true),
 		HostPortConfig: &v2alpha1.HostPortConfig{
 			Enabled: new(true),
-			Port:    ptr.To[int32](8126),
+			Port:    new(int32(8126)),
 		},
 	})
 	conflictingProfileB := newAPMProfile("apm-profile-b", &v2alpha1.APMFeatureConfig{
 		Enabled: new(true),
 		HostPortConfig: &v2alpha1.HostPortConfig{
 			Enabled: new(true),
-			Port:    ptr.To[int32](9126),
+			Port:    new(int32(9126)),
 		},
 	})
 

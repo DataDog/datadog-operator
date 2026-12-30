@@ -12,7 +12,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
@@ -146,8 +145,8 @@ func TestValidateWorkerSpec(t *testing.T) {
 							},
 						},
 						Autoscaling: &datadoghqv1alpha1.DatadogBYOCClusterAutoscalingSpec{
-							MinReplicas: ptr.To[int32](5),
-							MaxReplicas: ptr.To[int32](2),
+							MinReplicas: new(int32(5)),
+							MaxReplicas: new(int32(2)),
 						},
 						Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{},
 					},

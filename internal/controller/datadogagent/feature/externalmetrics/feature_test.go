@@ -11,7 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -113,7 +112,7 @@ func newAgent(enabled, registerAPIService, useDDM, wpaController bool, secret v2
 					RegisterAPIService: new(registerAPIService),
 					WPAController:      new(wpaController),
 					UseDatadogMetrics:  new(useDDM),
-					Port:               ptr.To[int32](8443),
+					Port:               new(int32(8443)),
 					Endpoint: &v2alpha1.Endpoint{
 						Credentials: &secret,
 					},
