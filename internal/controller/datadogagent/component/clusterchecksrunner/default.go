@@ -16,10 +16,12 @@ import (
 	policyv1beta1 "k8s.io/api/policy/v1beta1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
 	componentdca "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusteragent"
@@ -33,6 +35,15 @@ func GetClusterChecksRunnerName(dda metav1.Object) string {
 	return fmt.Sprintf("%s-%s", dda.GetName(), constants.DefaultClusterChecksRunnerResourceSuffix)
 }
 
+// GetClusterChecksRunnerDeploymentName returns the default Cluster Checks Runner Deployment name, including its name
+// override.
+func GetClusterChecksRunnerDeploymentName(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) string {
+	if override := ddaSpec.Override[v2alpha1.ClusterChecksRunnerComponentName]; override != nil && apiutils.StringValue(override.Name) != "" {
+		return *override.Name
+	}
+	return GetClusterChecksRunnerName(dda)
+}
+
 // GetCCRRbacResourcesName returns the Cluster Checks Runner RBAC resource name
 func GetCCRRbacResourcesName(dda metav1.Object) string {
 	return fmt.Sprintf("%s-%s", dda.GetName(), constants.DefaultClusterChecksRunnerResourceSuffix)
@@ -41,15 +52,20 @@ func GetCCRRbacResourcesName(dda metav1.Object) string {
 // ClusterChecksRunnerGroupLabelKey labels a runner group's Deployment and pods with the group name.
 const ClusterChecksRunnerGroupLabelKey = "agent.datadoghq.com/clusterchecksrunner-group"
 
-// GetClusterChecksRunnerGroupName returns a runner group's Deployment name.
-func GetClusterChecksRunnerGroupName(dda metav1.Object, groupName string) string {
+// GetClusterChecksRunnerGroupName returns a runner group's Deployment name: the default runners' Deployment name plus the
+// group name. A runner name override too long to be extended is ignored, so it can't prevent the group from deploying.
+func GetClusterChecksRunnerGroupName(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, groupName string) string {
+	name := fmt.Sprintf("%s-%s", GetClusterChecksRunnerDeploymentName(dda, ddaSpec), groupName)
+	if len(name) <= k8svalidation.LabelValueMaxLength {
+		return name
+	}
 	return fmt.Sprintf("%s-%s", GetClusterChecksRunnerName(dda), groupName)
 }
 
 // NewClusterChecksRunnerGroupDeployment returns a runner group's Deployment. Its selector includes the
 // group label so it never overlaps the default Cluster Checks Runner or other groups.
 func NewClusterChecksRunnerGroupDeployment(dda metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, groupName string) *appsv1.Deployment {
-	name := GetClusterChecksRunnerGroupName(dda, groupName)
+	name := GetClusterChecksRunnerGroupName(dda, ddaSpec, groupName)
 	selector := &metav1.LabelSelector{MatchLabels: map[string]string{
 		kubernetes.AppKubernetesInstanceLabelKey:   name,
 		apicommon.AgentDeploymentComponentLabelKey: constants.DefaultClusterChecksRunnerResourceSuffix,

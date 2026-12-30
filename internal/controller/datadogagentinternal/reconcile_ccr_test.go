@@ -9,6 +9,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/stretchr/testify/assert"
@@ -22,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func Test_getDeploymentNameFromCCR(t *testing.T) {
+func TestGetClusterChecksRunnerDeploymentName(t *testing.T) {
 	testCases := []struct {
 		name               string
 		ddai               *datadoghqv1alpha1.DatadogAgentInternal
@@ -74,7 +75,7 @@ func Test_getDeploymentNameFromCCR(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			deploymentName := getDeploymentNameFromCCR(tt.ddai)
+			deploymentName := componentccr.GetClusterChecksRunnerDeploymentName(tt.ddai, &tt.ddai.Spec)
 			assert.Equal(t, tt.wantDeploymentName, deploymentName)
 		})
 	}

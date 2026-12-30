@@ -311,3 +311,26 @@ func TestActiveGroups(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{CoreGroupName, "http"}, groupNames(active))
 }
+
+func TestGetClusterChecksRunnerGroupName(t *testing.T) {
+	dda := &metav1.ObjectMeta{Name: "foo"}
+	tests := map[string]struct {
+		override *v2alpha1.DatadogAgentComponentOverride
+		want     string
+	}{
+		"no override":             {want: "foo-cluster-checks-runner-core"},
+		"override without name":   {override: &v2alpha1.DatadogAgentComponentOverride{}, want: "foo-cluster-checks-runner-core"},
+		"empty name":              {override: &v2alpha1.DatadogAgentComponentOverride{Name: new("")}, want: "foo-cluster-checks-runner-core"},
+		"name":                    {override: &v2alpha1.DatadogAgentComponentOverride{Name: new("runners")}, want: "runners-core"},
+		"longest name":            {override: &v2alpha1.DatadogAgentComponentOverride{Name: new(strings.Repeat("a", 58))}, want: strings.Repeat("a", 58) + "-core"},
+		"name too long to extend": {override: &v2alpha1.DatadogAgentComponentOverride{Name: new(strings.Repeat("a", 59))}, want: "foo-cluster-checks-runner-core"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			spec := &v2alpha1.DatadogAgentSpec{Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterChecksRunnerComponentName: tt.override,
+			}}
+			assert.Equal(t, tt.want, GetClusterChecksRunnerGroupName(dda, spec, CoreGroupName))
+		})
+	}
+}
