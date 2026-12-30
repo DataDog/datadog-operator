@@ -43,8 +43,16 @@ func (r *Resources) Component(name string) *ComponentResources {
 	return r.components[name]
 }
 
-// BuildResources builds deterministic Kubernetes resources from a defaulted cluster and resolved images.
-func BuildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byocimage.ResolvedImages) (*Resources, error) {
+// Capabilities describes the Kubernetes API server features that change the rendered resources, like the
+// Capabilities object of the CloudPrem Helm chart.
+type Capabilities struct {
+	// HPATolerance reports whether the API server keeps the tolerance of HPA scaling rules (Kubernetes 1.35+).
+	HPATolerance bool
+}
+
+// BuildResources builds deterministic Kubernetes resources from a defaulted cluster, resolved images and the
+// capabilities of the API server.
+func BuildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byocimage.ResolvedImages, capabilities Capabilities) (*Resources, error) {
 	cluster = cluster.DeepCopy()
 
 	nodeConfig, err := newNodeConfig(cluster)
@@ -78,7 +86,7 @@ func BuildResources(cluster *datadoghqv1alpha1.DatadogBYOCCluster, images *byoci
 			r.obsoleteObjects = append(r.obsoleteObjects, disabledComponentObjects(cluster, c)...)
 			continue
 		}
-		resources, err := newComponentResources(pod, c)
+		resources, err := newComponentResources(pod, c, capabilities)
 		if err != nil {
 			return nil, err
 		}

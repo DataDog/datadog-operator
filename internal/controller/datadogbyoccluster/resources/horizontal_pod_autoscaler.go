@@ -24,3 +24,16 @@ func newHPA(metadata metav1.ObjectMeta, kind string, autoscaling *datadoghqv1alp
 		},
 	}
 }
+
+// adaptHPAToCapabilities drops the HPA fields that the API server does not support. Like the CloudPrem Helm chart,
+// it drops the tolerance of both scaling directions before Kubernetes 1.35.
+func adaptHPAToCapabilities(hpa *autoscalingv2.HorizontalPodAutoscaler, capabilities Capabilities) {
+	if hpa == nil || hpa.Spec.Behavior == nil || capabilities.HPATolerance {
+		return
+	}
+	for _, rules := range []*autoscalingv2.HPAScalingRules{hpa.Spec.Behavior.ScaleUp, hpa.Spec.Behavior.ScaleDown} {
+		if rules != nil {
+			rules.Tolerance = nil
+		}
+	}
+}

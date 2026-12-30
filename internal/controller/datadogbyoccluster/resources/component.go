@@ -150,7 +150,7 @@ func configFileVolumeMount() corev1.VolumeMount {
 	return corev1.VolumeMount{Name: configVolumeName, MountPath: nodeConfigPath, SubPath: nodeConfigFileName}
 }
 
-func newComponentResources(in podInput, c component) (*ComponentResources, error) {
+func newComponentResources(in podInput, c component, capabilities Capabilities) (*ComponentResources, error) {
 	cluster := in.cluster
 	template, err := newPodTemplate(in, c)
 	if err != nil {
@@ -165,6 +165,7 @@ func newComponentResources(in podInput, c component) (*ComponentResources, error
 		PodDisruptionBudget: podDisruptionBudget,
 	}
 	c.workload.populate(r, workloadObjectMeta(cluster, c), selectorLabels(cluster, c.name), template)
+	adaptHPAToCapabilities(r.HPA, capabilities)
 	return r, nil
 }
 
