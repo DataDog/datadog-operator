@@ -77,6 +77,8 @@ anaconda-mode/
 *.test
 # Output of the go coverage tool, specifically when used with LiteIDE
 *.out
+# Go workspace checksum cache (auto-maintained and never pruned by go)
+/go.work.sum
 ### Vim ###
 # swap
 .sw[a-p]

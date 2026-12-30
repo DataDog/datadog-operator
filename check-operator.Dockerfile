@@ -9,7 +9,6 @@ WORKDIR /workspace
 COPY go.mod go.mod
 COPY go.sum go.sum
 COPY go.work go.work
-COPY go.work.sum go.work.sum
 
 COPY api/go.mod api/go.mod
 COPY api/go.sum api/go.sum
