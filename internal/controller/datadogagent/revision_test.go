@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
@@ -111,7 +109,7 @@ func TestEnsureRevision_StoresRawSpecNotInstanceSpec(t *testing.T) {
 
 	rawSpec := *instance.Spec.DeepCopy()
 	// instance.Spec carries a defaulted field the raw spec never set.
-	instance.Spec.Global = &v2alpha1.GlobalConfig{Site: ptr.To("datadoghq.com")}
+	instance.Spec.Global = &v2alpha1.GlobalConfig{Site: new("datadoghq.com")}
 
 	name, err := r.ensureRevision(context.Background(), instance, rawSpec, mustListRevisions(t, r, instance))
 	require.NoError(t, err)
@@ -186,7 +184,7 @@ func TestGCOldRevisions_KeepsCurrentAndPrevious(t *testing.T) {
 		}(),
 		func() *v2alpha1.DatadogAgent {
 			i := newRevisionTestOwner("test-dda", "default")
-			i.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{Site: ptr.To("datadoghq.eu")}}
+			i.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{Site: new("datadoghq.eu")}}
 			return i
 		}(),
 	}
@@ -266,7 +264,7 @@ func TestEnsureRevision_RevisionNumbersMonotonic(t *testing.T) {
 		}(),
 		func() *v2alpha1.DatadogAgent {
 			i := newRevisionTestOwner("test-dda", "default")
-			i.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{Site: ptr.To("datadoghq.eu")}}
+			i.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{Site: new("datadoghq.eu")}}
 			return i
 		}(),
 	}
@@ -307,7 +305,7 @@ func TestGCOldRevisions_DeletesMultipleOld(t *testing.T) {
 	names := make([]string, len(sites))
 	for i, site := range sites {
 		inst := newRevisionTestOwner("test-dda", "default")
-		inst.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{Site: ptr.To(site)}}
+		inst.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{Site: new(site)}}
 		name, err := r.ensureRevision(context.Background(), inst, inst.Spec, mustListRevisions(t, r, inst))
 		require.NoError(t, err)
 		names[i] = name

@@ -20,7 +20,7 @@ func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
 		{
 			name: "v1 preferred, PDB v1 prferred, PDB v1beta1 not proferred",
 			apiGroups: []*v1.APIGroup{
-				newApiGroupPointer(
+				new(
 					v1.APIGroup{
 						Name: "policy",
 						Versions: []v1.GroupVersionForDiscovery{
@@ -37,16 +37,16 @@ func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
 					},
 				),
 			},
-			apiResourceList:     createDefaultApiResourceList(),
+			apiResourceList:     createDefaultAPIResourceList(),
 			useV1Beta1PDB:       false,
 			pdbPreferredVersion: "policy/v1",
 			pdbOtherVersion:     "policy/v1beta1",
 		},
 		{
-			name: "v1beta1 preferred, PDB PDB v1 not proferred",
+			name: "v1beta1 preferred, PDB v1 not proferred",
 			tag:  "tag 1",
 			apiGroups: []*v1.APIGroup{
-				newApiGroupPointer(
+				new(
 					v1.APIGroup{
 						Name: "policy",
 						Versions: []v1.GroupVersionForDiscovery{
@@ -63,7 +63,7 @@ func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
 					},
 				),
 			},
-			apiResourceList:     createDefaultApiResourceList(),
+			apiResourceList:     createDefaultAPIResourceList(),
 			useV1Beta1PDB:       true,
 			pdbPreferredVersion: "policy/v1beta1",
 			pdbOtherVersion:     "policy/v1",
@@ -136,7 +136,7 @@ func Test_getDatadogAgentVersions(t *testing.T) {
 		{
 			name: "v2 preferred, v1 other",
 			apiGroups: []*v1.APIGroup{
-				newApiGroupPointer(
+				new(
 					v1.APIGroup{
 						Name: "datadoghq",
 						Versions: []v1.GroupVersionForDiscovery{
@@ -160,7 +160,7 @@ func Test_getDatadogAgentVersions(t *testing.T) {
 		{
 			name: "v2 only, v2 preferred, other empty",
 			apiGroups: []*v1.APIGroup{
-				newApiGroupPointer(
+				new(
 					v1.APIGroup{
 						Name: "datadoghq",
 						Versions: []v1.GroupVersionForDiscovery{
@@ -175,7 +175,7 @@ func Test_getDatadogAgentVersions(t *testing.T) {
 				),
 			},
 			apiResourceList: []*v1.APIResourceList{
-				newApiResourceListPointer(
+				new(
 					v1.APIResourceList{
 						GroupVersion: "datadoghq/v2alpha1",
 						APIResources: []v1.APIResource{
@@ -191,7 +191,7 @@ func Test_getDatadogAgentVersions(t *testing.T) {
 		{
 			name: "No API groups and resources, versions empty",
 			apiGroups: []*v1.APIGroup{
-				newApiGroupPointer(
+				new(
 					v1.APIGroup{},
 				),
 			},
@@ -210,9 +210,9 @@ func Test_getDatadogAgentVersions(t *testing.T) {
 	}
 }
 
-func createDefaultApiResourceList() []*v1.APIResourceList {
+func createDefaultAPIResourceList() []*v1.APIResourceList {
 	return []*v1.APIResourceList{
-		newApiResourceListPointer(
+		new(
 			v1.APIResourceList{
 				GroupVersion: "policy/v1",
 				APIResources: []v1.APIResource{
@@ -222,7 +222,7 @@ func createDefaultApiResourceList() []*v1.APIResourceList {
 				},
 			},
 		),
-		newApiResourceListPointer(
+		new(
 			v1.APIResourceList{
 				GroupVersion: "policy/v1beta1",
 				APIResources: []v1.APIResource{
@@ -232,7 +232,7 @@ func createDefaultApiResourceList() []*v1.APIResourceList {
 				},
 			},
 		),
-		newApiResourceListPointer(
+		new(
 			v1.APIResourceList{
 				GroupVersion: "datadoghq/v1alpha1",
 				APIResources: []v1.APIResource{
@@ -247,7 +247,7 @@ func createDefaultApiResourceList() []*v1.APIResourceList {
 
 func createDatadogAgentResourceList() []*v1.APIResourceList {
 	return []*v1.APIResourceList{
-		newApiResourceListPointer(
+		new(
 			v1.APIResourceList{
 				GroupVersion: "datadoghq/v1alpha1",
 				APIResources: []v1.APIResource{
@@ -257,7 +257,7 @@ func createDatadogAgentResourceList() []*v1.APIResourceList {
 				},
 			},
 		),
-		newApiResourceListPointer(
+		new(
 			v1.APIResourceList{
 				GroupVersion: "datadoghq/v2alpha1",
 				APIResources: []v1.APIResource{
@@ -268,12 +268,4 @@ func createDatadogAgentResourceList() []*v1.APIResourceList {
 			},
 		),
 	}
-}
-
-func newApiGroupPointer(apiGroup v1.APIGroup) *v1.APIGroup {
-	return &apiGroup
-}
-
-func newApiResourceListPointer(apiResourceList v1.APIResourceList) *v1.APIResourceList {
-	return &apiResourceList
 }

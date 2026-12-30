@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -182,12 +182,9 @@ func TestReconcileDatadogDashboard_Reconcile(t *testing.T) {
 			testAuth := setupTestAuth(httpServer.URL)
 			_ = testAuth
 
-			os.Setenv("DD_URL", httpServer.URL)
-			os.Setenv("DD_API_KEY", "api-key")
-			os.Setenv("DD_APP_KEY", "app-key")
-			defer os.Unsetenv("DD_URL")
-			defer os.Unsetenv("DD_API_KEY")
-			defer os.Unsetenv("DD_APP_KEY")
+			t.Setenv("DD_URL", httpServer.URL)
+			t.Setenv("DD_API_KEY", "api-key")
+			t.Setenv("DD_APP_KEY", "app-key")
 			testCredsManager := config.NewCredentialManager(fake.NewClientBuilder().Build())
 
 			// Set up
@@ -214,7 +211,7 @@ func TestReconcileDatadogDashboard_Reconcile(t *testing.T) {
 				result, err = r.Reconcile(context.TODO(), tt.args.request)
 			}
 
-			assert.NoError(t, err, "ReconcileDatadogDashboard.Reconcile() unexpected error: %v", err)
+			require.NoError(t, err, "ReconcileDatadogDashboard.Reconcile() unexpected error: %v", err)
 			assert.Equal(t, tt.wantResult, result, "ReconcileDatadogDashboard.Reconcile() unexpected result")
 
 			// Second dashboard action
@@ -227,7 +224,7 @@ func TestReconcileDatadogDashboard_Reconcile(t *testing.T) {
 			}
 			for i := 0; i < tt.args.secondReconcileCount; i++ {
 				_, err := r.Reconcile(context.TODO(), tt.args.request)
-				assert.NoError(t, err, "ReconcileDatadogDashboard.Reconcile() unexpected error: %v", err)
+				require.NoError(t, err, "ReconcileDatadogDashboard.Reconcile() unexpected error: %v", err)
 			}
 
 			if tt.wantFunc != nil {

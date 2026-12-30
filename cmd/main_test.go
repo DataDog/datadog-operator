@@ -15,15 +15,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DataDog/datadog-operator/pkg/fleet"
-	"github.com/DataDog/datadog-operator/pkg/secrets"
-	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/DataDog/datadog-operator/pkg/fleet"
+	"github.com/DataDog/datadog-operator/pkg/secrets"
+	"github.com/DataDog/datadog-operator/pkg/secrets/resolver"
 )
 
 func TestOperatorManagedAgentInstallationEnabled(t *testing.T) {
@@ -283,8 +284,8 @@ func TestGoroutinesNumberHealthzCheck_LogsOnceOnFailureAndRecovery(t *testing.T)
 	core, logs := observer.New(zapcore.DebugLevel)
 	logger := zapr.NewLogger(zap.New(core))
 
-	max := 0 // there is always at least 1 goroutine, so this forces a failure
-	check := newGoroutinesNumberHealthzCheck(logger, &max)
+	maxGoroutines := 0 // there is always at least 1 goroutine, so this forces a failure
+	check := newGoroutinesNumberHealthzCheck(logger, &maxGoroutines)
 
 	err := check(nil)
 	require.Error(t, err)
@@ -296,7 +297,7 @@ func TestGoroutinesNumberHealthzCheck_LogsOnceOnFailureAndRecovery(t *testing.T)
 	require.Len(t, logs.FilterMessage("healthz check entering failing state").All(), 1)
 
 	// Recover and ensure we log recovery once.
-	max = 400
+	maxGoroutines = 400
 	require.NoError(t, check(&http.Request{}))
 	require.Len(t, logs.FilterMessage("healthz check recovered").All(), 1)
 
@@ -309,8 +310,8 @@ func TestGoroutinesNumberHealthzCheck_ConcurrentCallsLogSingleFailure(t *testing
 	core, logs := observer.New(zapcore.DebugLevel)
 	logger := zapr.NewLogger(zap.New(core))
 
-	max := 0
-	check := newGoroutinesNumberHealthzCheck(logger, &max)
+	maxGoroutines := 0
+	check := newGoroutinesNumberHealthzCheck(logger, &maxGoroutines)
 
 	const callers = 25
 	var wg sync.WaitGroup

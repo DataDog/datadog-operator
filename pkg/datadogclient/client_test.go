@@ -65,7 +65,10 @@ func TestClientsSendOperatorUserAgent(t *testing.T) {
 			for name, client := range clients {
 				t.Run(name, func(t *testing.T) {
 					client.GetConfig().Servers = datadogapi.ServerConfigurations{{URL: server.URL}}
-					_, _, err := datadogV1.NewAuthenticationApi(client).Validate(context.Background())
+					_, resp, err := datadogV1.NewAuthenticationApi(client).Validate(context.Background())
+					if resp != nil && resp.Body != nil {
+						_ = resp.Body.Close()
+					}
 					require.NoError(t, err)
 					require.Equal(t, "Datadog Operator/"+tt.version, <-userAgents)
 				})
@@ -78,7 +81,7 @@ func TestDelegatedAuthClientsSendBearerToken(t *testing.T) {
 	type authHeaders struct{ authorization, apiKey, appKey string }
 	received := make(chan authHeaders, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		received <- authHeaders{r.Header.Get("Authorization"), r.Header.Get("DD-API-KEY"), r.Header.Get("DD-APPLICATION-KEY")}
+		received <- authHeaders{r.Header.Get("Authorization"), r.Header.Get("Dd-Api-Key"), r.Header.Get("Dd-Application-Key")}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[]`))
 	}))
@@ -92,7 +95,10 @@ func TestDelegatedAuthClientsSendBearerToken(t *testing.T) {
 		DelegatedToken: "dd-token",
 		Expiration:     time.Now().Add(time.Hour),
 	})
-	_, _, err := client.ListMonitors(ctx)
+	_, resp, err := client.ListMonitors(ctx)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	require.NoError(t, err)
 	require.Equal(t, authHeaders{authorization: "Bearer dd-token"}, <-received)
 
@@ -103,7 +109,10 @@ func TestDelegatedAuthClientsSendBearerToken(t *testing.T) {
 		"apiKeyAuth": {Key: "api"},
 		"appKeyAuth": {Key: "app"},
 	})
-	_, _, err = keysClient.ListMonitors(ctx)
+	_, resp, err = keysClient.ListMonitors(ctx)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	require.NoError(t, err)
 	require.Equal(t, authHeaders{apiKey: "api", appKey: "app"}, <-received)
 }
@@ -138,13 +147,19 @@ func TestDelegatedAuthClientInvalidatesTokenOnUnauthorized(t *testing.T) {
 		Expiration:     time.Now().Add(time.Hour),
 	})
 
-	_, _, err := client.ListMonitors(ctx)
+	_, resp, err := client.ListMonitors(ctx)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	require.Error(t, err)
 	require.Equal(t, []string{"revoked-token"}, auth.invalidated)
 
 	// 403 means missing permissions; a new token would not help.
 	status = http.StatusForbidden
-	_, _, err = client.ListMonitors(ctx)
+	_, resp, err = client.ListMonitors(ctx)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	require.Error(t, err)
 	require.Equal(t, []string{"revoked-token"}, auth.invalidated)
 }

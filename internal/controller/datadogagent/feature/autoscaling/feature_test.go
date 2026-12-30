@@ -11,7 +11,11 @@ import (
 	"sort"
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -21,13 +25,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-
-	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
 )
 
 const (
@@ -129,20 +126,20 @@ func newAgent(workloadEnabled, clusterEnabled, admissionEnabled, clusterSpotEnab
 			Features: &v2alpha1.DatadogFeatures{
 				Autoscaling: &v2alpha1.AutoscalingFeatureConfig{
 					Workload: &v2alpha1.WorkloadAutoscalingFeatureConfig{
-						Enabled: ptr.To(workloadEnabled),
+						Enabled: new(workloadEnabled),
 						InPlaceVerticalScaling: &v2alpha1.InPlaceVerticalScalingFeatureConfig{
-							Enabled: ptr.To(workloadInPlaceVerticalScalingEnabled),
+							Enabled: new(workloadInPlaceVerticalScalingEnabled),
 						},
 					},
 					Cluster: &v2alpha1.ClusterAutoscalingFeatureConfig{
-						Enabled: ptr.To(clusterEnabled),
+						Enabled: new(clusterEnabled),
 						Spot: &v2alpha1.SpotAutoscalingFeatureConfig{
-							Enabled: ptr.To(clusterSpotEnabled),
+							Enabled: new(clusterSpotEnabled),
 						},
 					},
 				},
 				AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{
-					Enabled: ptr.To(admissionEnabled),
+					Enabled: new(admissionEnabled),
 				},
 			},
 		},

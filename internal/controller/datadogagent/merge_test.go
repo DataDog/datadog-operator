@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -22,7 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/stretchr/testify/assert"
 )
 
 func Test_ssaMergeCRD(t *testing.T) {
@@ -62,7 +61,7 @@ func Test_ssaMergeCRD(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -107,7 +106,7 @@ func Test_ssaMergeCRD(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -141,7 +140,7 @@ func Test_ssaMergeCRD(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -186,7 +185,7 @@ func Test_ssaMergeCRD(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -207,13 +206,13 @@ func Test_ssaMergeCRD(t *testing.T) {
 	for _, tt := range testCases {
 		// Load CRD from config folder
 		crd, err := getDDAICRDFromConfig(sch)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(&tt.ddai, crd).Build()
 		eventBroadcaster := record.NewBroadcaster()
 		recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_ssaMergeCRD"})
 		fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		t.Run(tt.name, func(t *testing.T) {
 			r := &Reconciler{
@@ -229,10 +228,10 @@ func Test_ssaMergeCRD(t *testing.T) {
 					Name: "datadogagentinternals.datadoghq.com",
 				},
 				crd)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			ddai, err := r.ssaMergeCRD(context.Background(), &tt.ddai, &tt.profile)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			obj, ok := ddai.(*v1alpha1.DatadogAgentInternal)
 			assert.True(t, ok)
 			assert.Equal(t, tt.want.Spec, obj.Spec)
@@ -251,7 +250,7 @@ func Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields(t *testing.T) {
 	// Load CRD from config folder, then simulate an older CRD that doesn't have
 	// .spec.features.cws.enforcement in its schema.
 	crd, err := getDDAICRDFromConfig(sch)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	removeCwsEnforcementFromDDAISchema(t, crd)
 
 	ddai := v1alpha1.DatadogAgentInternal{
@@ -274,9 +273,9 @@ func Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				CWS: &v2alpha1.CWSFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					Enforcement: &v2alpha1.CWSEnforcementConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 			},
@@ -314,7 +313,7 @@ func Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields(t *testing.T) {
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields"})
 	fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	r := &Reconciler{
 		client:       fakeClient,
@@ -326,7 +325,7 @@ func Test_ssaMergeCRD_OutdatedCRD_IgnoresUnknownFields(t *testing.T) {
 	ctx, checkLogs := tracedLogContext(t)
 	merged, err := r.ssaMergeCRD(ctx, &ddai, &profile)
 	checkLogs()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	obj, ok := merged.(*v1alpha1.DatadogAgentInternal)
 	assert.True(t, ok)
 
@@ -469,12 +468,12 @@ func Test_stripDottedFieldPath(t *testing.T) {
 			Spec: v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Network: &v2alpha1.CWSNetworkConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 						Enforcement: &v2alpha1.CWSEnforcementConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 				},
@@ -482,7 +481,7 @@ func Test_stripDottedFieldPath(t *testing.T) {
 		}
 
 		err := stripDottedFieldPath(ddai, ".spec.features.cws.enforcement")
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NotNil(t, ddai.Spec.Features)
 		assert.NotNil(t, ddai.Spec.Features.CWS)
 		assert.NotNil(t, ddai.Spec.Features.CWS.Network, "sibling fields should remain")
@@ -494,16 +493,16 @@ func Test_stripDottedFieldPath(t *testing.T) {
 			Spec: v2alpha1.DatadogAgentSpec{
 				Features: &v2alpha1.DatadogFeatures{
 					CWS: &v2alpha1.CWSFeatureConfig{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				},
 			},
 		}
 
-		assert.NoError(t, stripDottedFieldPath(ddai, ".spec.features.cws.doesNotExist"))
+		require.NoError(t, stripDottedFieldPath(ddai, ".spec.features.cws.doesNotExist"))
 		assert.NotNil(t, ddai.Spec.Features)
 		assert.NotNil(t, ddai.Spec.Features.CWS)
-		assert.Equal(t, true, apiutils.BoolValue(ddai.Spec.Features.CWS.Enabled))
+		assert.True(t, apiutils.BoolValue(ddai.Spec.Features.CWS.Enabled))
 	})
 }
 
@@ -517,7 +516,7 @@ func Test_objectIdentityKV(t *testing.T) {
 		// runtime.Object but not metav1.Object, so meta.Accessor should fail
 		o := &badRuntimeObject{}
 		_, accessorErr := meta.Accessor(o)
-		assert.Error(t, accessorErr)
+		require.Error(t, accessorErr)
 
 		kv := objectIdentityKV("obj", o)
 		assert.Equal(t, []any{

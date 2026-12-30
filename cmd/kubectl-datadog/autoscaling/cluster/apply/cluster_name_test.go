@@ -83,7 +83,7 @@ func TestMaxClusterNameLength(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, tightest.maxLength, common.MaxClusterNameLength,
+	assert.Equal(t, common.MaxClusterNameLength, tightest.maxLength,
 		"common.MaxClusterNameLength does not match the templates: the tightest constraint is %s", tightest.resource)
 }
 

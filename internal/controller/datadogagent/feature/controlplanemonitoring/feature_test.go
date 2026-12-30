@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -156,7 +157,7 @@ func hasVolumeMountNamed(mounts []*corev1.VolumeMount, name string) bool {
 func fakeClientWithSecrets(t testing.TB, secrets ...*corev1.Secret) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	assert.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
 	objs := make([]client.Object, 0, len(secrets))
 	for _, secret := range secrets {
 		objs = append(objs, secret)

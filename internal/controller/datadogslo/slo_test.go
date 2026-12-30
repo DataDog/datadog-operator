@@ -9,10 +9,8 @@ import (
 	"testing"
 
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
-
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/api/resource"
-	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
@@ -43,13 +41,13 @@ func Test_buildThreshold(t *testing.T) {
 				Name:             "test",
 				Timeframe:        "30d",
 				TargetThreshold:  resource.MustParse("99.999"),
-				WarningThreshold: ptr.To(resource.MustParse("95.010001")),
+				WarningThreshold: new(resource.MustParse("95.010001")),
 			},
 			expectedResult: []datadogV1.SLOThreshold{
 				{
 					Target:    99.999,
 					Timeframe: datadogV1.SLOTimeframe("30d"),
-					Warning:   ptr.To(95.010001),
+					Warning:   new(95.010001),
 				},
 			},
 		},
@@ -79,7 +77,7 @@ func Test_buildSLO(t *testing.T) {
 			crdSLO: &v1alpha1.DatadogSLO{
 				Spec: v1alpha1.DatadogSLOSpec{
 					Name:        "metric-slo",
-					Description: ptrString("a metric SLO"),
+					Description: new("a metric SLO"),
 					Type:        v1alpha1.DatadogSLOTypeMetric,
 					Query: &v1alpha1.DatadogSLOQuery{
 						Numerator:   "sum:good.events{*}.as_count()",
@@ -143,7 +141,7 @@ func Test_buildSLO(t *testing.T) {
 			crdSLO: &v1alpha1.DatadogSLO{
 				Spec: v1alpha1.DatadogSLOSpec{
 					Name:        "timeslice-slo",
-					Description: ptrString("a time slice SLO"),
+					Description: new("a time slice SLO"),
 					Type:        v1alpha1.DatadogSLOTypeTimeSlice,
 					TimeSlice: &v1alpha1.DatadogSLOTimeSlice{
 						Query:      "trace.servlet.request{env:prod}",
@@ -171,7 +169,7 @@ func Test_buildSLO(t *testing.T) {
 
 				condition := timeSliceSpec.TimeSlice
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator(">"), condition.Comparator)
-				assert.Equal(t, float64(5), condition.Threshold)
+				assert.InDelta(t, float64(5), condition.Threshold, 1e-9)
 
 				// Verify auto-generated formula references the auto-generated query name
 				assert.Len(t, condition.Query.Formulas, 1)
@@ -194,7 +192,7 @@ func Test_buildSLO(t *testing.T) {
 
 				condition := sliSpec.SLOTimeSliceSpec.TimeSlice
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator(">"), condition.Comparator)
-				assert.Equal(t, float64(5), condition.Threshold)
+				assert.InDelta(t, float64(5), condition.Threshold, 1e-9)
 				assert.Equal(t, "trace.servlet.request{env:prod}", condition.Query.Queries[0].FormulaAndFunctionMetricQueryDefinition.Query)
 			},
 		},
@@ -218,7 +216,7 @@ func Test_buildSLO(t *testing.T) {
 				condition := sliSpec.SLOTimeSliceSpec.TimeSlice
 
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator("<="), condition.Comparator)
-				assert.Equal(t, 0.5, condition.Threshold)
+				assert.InDelta(t, 0.5, condition.Threshold, 1e-9)
 
 				assert.Len(t, condition.Query.Formulas, 1)
 				assert.Equal(t, "query1", condition.Query.Formulas[0].Formula)
@@ -231,7 +229,7 @@ func Test_buildSLO(t *testing.T) {
 				sliSpec := slo.GetSliSpecification()
 				condition := sliSpec.SLOTimeSliceSpec.TimeSlice
 				assert.Equal(t, datadogV1.SLOTimeSliceComparator("<="), condition.Comparator)
-				assert.Equal(t, 0.5, condition.Threshold)
+				assert.InDelta(t, 0.5, condition.Threshold, 1e-9)
 			},
 		},
 	}

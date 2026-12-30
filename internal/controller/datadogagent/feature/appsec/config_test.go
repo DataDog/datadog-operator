@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
@@ -23,24 +22,24 @@ import (
 // inherits an annotation value for a field it leaves unset.
 func TestConfigFromInjector(t *testing.T) {
 	inj := &v2alpha1.AppsecInjectorConfig{
-		Enabled:    ptr.To(true),
-		AutoDetect: ptr.To(false),
+		Enabled:    new(true),
+		AutoDetect: new(false),
 		Proxies:    []string{"gke-gateway"},
-		Mode:       ptr.To("external"),
+		Mode:       new("external"),
 		Processor: &v2alpha1.AppsecInjectorProcessorConfig{
-			Address: ptr.To("processor.example.com"),
-			Port:    ptr.To(int32(8443)),
+			Address: new("processor.example.com"),
+			Port:    new(int32(8443)),
 			Service: &v2alpha1.AppsecInjectorProcessorServiceConfig{
-				Name:      ptr.To("appsec-processor"),
-				Namespace: ptr.To("datadog"),
+				Name:      new("appsec-processor"),
+				Namespace: new("datadog"),
 			},
 		},
 		Sidecar: &v2alpha1.AppsecInjectorSidecarConfig{
-			Image:                ptr.To("ghcr.io/datadog/callout"),
-			ImageTag:             ptr.To("v2.8.2"),
-			Port:                 ptr.To(int32(8080)),
-			HealthPort:           ptr.To(int32(8081)),
-			BodyParsingSizeLimit: ptr.To(int64(1048576)),
+			Image:                new("ghcr.io/datadog/callout"),
+			ImageTag:             new("v2.8.2"),
+			Port:                 new(int32(8080)),
+			HealthPort:           new(int32(8081)),
+			BodyParsingSizeLimit: new(int64(1048576)),
 			Resources: &corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{
 					corev1.ResourceCPU:    resource.MustParse("100m"),
@@ -52,7 +51,7 @@ func TestConfigFromInjector(t *testing.T) {
 				},
 			},
 		},
-		Nginx: &v2alpha1.AppsecInjectorNginxConfig{ModuleMountPath: ptr.To("/modules_mount")},
+		Nginx: &v2alpha1.AppsecInjectorNginxConfig{ModuleMountPath: new("/modules_mount")},
 		GKE: &v2alpha1.AppsecInjectorGKEConfig{
 			GatewayClasses: []string{"gke-l7-global-external-managed", "gke-l7-regional-external-managed"},
 		},
@@ -60,7 +59,7 @@ func TestConfigFromInjector(t *testing.T) {
 
 	want := Config{
 		Enabled:                        true,
-		AutoDetect:                     ptr.To(false),
+		AutoDetect:                     new(false),
 		Proxies:                        []string{"gke-gateway"},
 		ProcessorAddress:               "processor.example.com",
 		ProcessorPort:                  8443,
@@ -344,7 +343,7 @@ func TestGKEGatewayQAScenarios(t *testing.T) {
 			Mode:           "sidecar",
 		}
 
-		assert.NoError(t, cfg.Validate(), "gatewayClasses alone must not require external mode")
+		require.NoError(t, cfg.Validate(), "gatewayClasses alone must not require external mode")
 		assert.True(t, cfg.requiresGKESupport(), "gatewayClasses alone must require GKE support")
 	})
 

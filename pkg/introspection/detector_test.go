@@ -153,7 +153,7 @@ func TestDetector_ProviderAndStartedAt(t *testing.T) {
 	// Before any detection: unambiguously not-ready.
 	p, ok := d.Provider()
 	assert.False(t, ok)
-	assert.Equal(t, "", p)
+	assert.Empty(t, p)
 
 	// Before Start: not started.
 	_, started := d.StartedAt()

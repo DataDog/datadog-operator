@@ -35,7 +35,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 				DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 					DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-							Replicas: ptr.To[int32](2),
+							Replicas: new(int32(2)),
 							Env: []corev1.EnvVar{
 								{Name: envPipelineDestinationEndpoint, Value: "http://byoc-indexer:7280"},
 							},
@@ -54,9 +54,9 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 							},
 							Annotations: map[string]string{},
 							PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-								MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+								MaxUnavailable: new(intstr.FromInt32(1)),
 							},
-							TerminationGracePeriodSeconds: ptr.To[int64](70),
+							TerminationGracePeriodSeconds: new(int64(70)),
 						},
 						Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 							VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -69,22 +69,22 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 							},
 						},
 					},
-					PipelineID: ptr.To("existing-pipeline"),
+					PipelineID: new("existing-pipeline"),
 					Ports: []datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerPort{
 						{Name: "otlp-grpc", Port: 4317, Protocol: corev1.ProtocolTCP},
 						{Name: "otlp-http", Port: 4318, Protocol: corev1.ProtocolTCP},
 					},
 				},
 				Datadog: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerDatadogSpec{
-					Site: ptr.To("datadoghq.eu"),
+					Site: new("datadoghq.eu"),
 					APIKeySecretRef: &corev1.SecretKeySelector{
 						LocalObjectReference: corev1.LocalObjectReference{Name: "datadog-secret"},
 						Key:                  "api-key",
 					},
 				},
 				Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-					Repository: ptr.To("registry.example.com/observability-pipelines-worker"),
-					Tag:        ptr.To("2.10.0"),
+					Repository: new("registry.example.com/observability-pipelines-worker"),
+					Tag:        new("2.10.0"),
 					PullPolicy: ptr.To(corev1.PullIfNotPresent),
 				},
 			},
@@ -106,7 +106,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		{
 			name: "single custom port without implicit OTLP ports",
 			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
-				PipelineID: ptr.To("existing-pipeline"),
+				PipelineID: new("existing-pipeline"),
 				Ports: []datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerPort{
 					{Name: "splunk-tcp", Port: 9998},
 				},
@@ -123,7 +123,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		{
 			name: "multiple custom ports preserve protocol and order",
 			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
-				PipelineID: ptr.To("existing-pipeline"),
+				PipelineID: new("existing-pipeline"),
 				Ports: []datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerPort{
 					{Name: "syslog", Port: 1514, Protocol: corev1.ProtocolUDP},
 					{Name: "http-server", Port: 8080, Protocol: corev1.ProtocolTCP},
@@ -141,7 +141,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		},
 		{
 			name:     "pipeline with defaults",
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:    defaultImage,
 			want:     wantDefaultWorker(),
 		},
@@ -153,7 +153,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 						Service: &datadoghqv1alpha1.DatadogBYOCClusterServiceSpec{TrafficDistribution: ptr.To(corev1.ServiceTrafficDistributionPreferSameZone)},
 					},
 				},
-				PipelineID: ptr.To("existing-pipeline"),
+				PipelineID: new("existing-pipeline"),
 				Ports:      testPipelinePorts(),
 			},
 			image: defaultImage,
@@ -165,18 +165,18 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		},
 		{
 			name:     "pipeline identity",
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
-			identity: &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("opw-logs")},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
+			identity: &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("opw-logs")},
 			image:    defaultImage,
 			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				want := wantDefaultWorker()
-				want.Spec.Identity = &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: ptr.To("opw-logs")}
+				want.Spec.Identity = &datadoghqv1alpha1.DatadogBYOCClusterIdentitySpec{ServiceAccountName: new("opw-logs")}
 				return want
 			}(),
 		},
 		{
 			name:     "pipeline API key Secret",
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			pipelineDatadog: &datadoghqv1alpha1.DatadogBYOCClusterPipelineDatadogSpec{
 				APIKeySecretRef: &corev1.SecretKeySelector{
 					LocalObjectReference: corev1.LocalObjectReference{Name: "pipeline-secret"},
@@ -193,7 +193,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		{
 			name:                "REST TLS uses HTTPS",
 			nodeConfigOverrides: &runtime.RawExtension{Raw: []byte(`{"rest":{"tls":{"cert_path":"/etc/tls/tls.crt","key_path":"/etc/tls/tls.key"}}}`)},
-			pipeline:            &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline:            &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:               defaultImage,
 			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				want := wantDefaultWorker()
@@ -204,7 +204,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		{
 			name:     "traces signal uses BYOC traces endpoint",
 			signal:   ptr.To(datadoghqv1alpha1.DatadogBYOCClusterSignalTraces),
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:    defaultImage,
 			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				want := wantDefaultWorker()
@@ -217,7 +217,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 			name:                "traces signal with REST TLS uses HTTPS",
 			signal:              ptr.To(datadoghqv1alpha1.DatadogBYOCClusterSignalTraces),
 			nodeConfigOverrides: &runtime.RawExtension{Raw: []byte(`{"rest":{"tls":{"cert_path":"/etc/tls/tls.crt","key_path":"/etc/tls/tls.key"}}}`)},
-			pipeline:            &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline:            &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:               defaultImage,
 			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				want := wantDefaultWorker()
@@ -231,7 +231,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 			global: datadoghqv1alpha1.DatadogBYOCClusterGlobalSpec{
 				Env: []corev1.EnvVar{{Name: envPipelineDestinationEndpoint, Value: "http://user-set:7280"}},
 			},
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:    defaultImage,
 			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				want := wantDefaultWorker()
@@ -248,7 +248,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 			global: datadoghqv1alpha1.DatadogBYOCClusterGlobalSpec{
 				Env: []corev1.EnvVar{{Name: envPipelineDestinationTracesEndpoint, Value: "http://user-set:7280/custom"}},
 			},
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:    defaultImage,
 			want: func() *datadoghqv1alpha1.DatadogObservabilityPipelinesWorker {
 				want := wantDefaultWorker()
@@ -258,7 +258,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		},
 		{
 			name:     "global destination endpoint overrides the indexer Service",
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:    defaultImage,
 			global: datadoghqv1alpha1.DatadogBYOCClusterGlobalSpec{
 				Env: []corev1.EnvVar{{Name: envPipelineDestinationEndpoint, Value: "https://byoc-indexer.testing.svc.cluster.local:7280"}},
@@ -272,7 +272,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		{
 			name: "destination endpoint keeps its position after the variables it references",
 			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
-				PipelineID: ptr.To("existing-pipeline"),
+				PipelineID: new("existing-pipeline"),
 				Ports:      testPipelinePorts(),
 				DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
@@ -300,7 +300,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
     cert_path: /etc/tls/tls.crt
     key_path: /etc/tls/tls.key
 `)},
-			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:    defaultImage,
 			want:     wantDefaultWorker(),
 		},
@@ -308,7 +308,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 			name: "existing pipeline with resolved image configuration",
 			pipeline: &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 				Ports:      testPipelinePorts(),
-				PipelineID: ptr.To("existing-pipeline"),
+				PipelineID: new("existing-pipeline"),
 			},
 			image: byocimage.ResolvedImage{
 				Repository:       "registry.example.com/observability-pipelines-worker",
@@ -323,7 +323,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 					DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 						DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 							DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-								Replicas: ptr.To[int32](2),
+								Replicas: new(int32(2)),
 								Env: []corev1.EnvVar{
 									{Name: envPipelineDestinationEndpoint, Value: "http://byoc-indexer:7280"},
 								},
@@ -342,9 +342,9 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 								},
 								Annotations: map[string]string{},
 								PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-									MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+									MaxUnavailable: new(intstr.FromInt32(1)),
 								},
-								TerminationGracePeriodSeconds: ptr.To[int64](70),
+								TerminationGracePeriodSeconds: new(int64(70)),
 							},
 							Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 								VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -357,22 +357,22 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 								},
 							},
 						},
-						PipelineID: ptr.To("existing-pipeline"),
+						PipelineID: new("existing-pipeline"),
 						Ports: []datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerPort{
 							{Name: "otlp-grpc", Port: 4317, Protocol: corev1.ProtocolTCP},
 							{Name: "otlp-http", Port: 4318, Protocol: corev1.ProtocolTCP},
 						},
 					},
 					Datadog: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerDatadogSpec{
-						Site: ptr.To("datadoghq.eu"),
+						Site: new("datadoghq.eu"),
 						APIKeySecretRef: &corev1.SecretKeySelector{
 							LocalObjectReference: corev1.LocalObjectReference{Name: "datadog-secret"},
 							Key:                  "api-key",
 						},
 					},
 					Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-						Repository:       ptr.To("registry.example.com/observability-pipelines-worker"),
-						Digest:           ptr.To(digest),
+						Repository:       new("registry.example.com/observability-pipelines-worker"),
+						Digest:           new(digest),
 						PullPolicy:       ptr.To(corev1.PullAlways),
 						ImagePullSecrets: []corev1.LocalObjectReference{{Name: "registry-credentials"}},
 					},
@@ -431,7 +431,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 					DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 						DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 							DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-								Replicas: ptr.To[int32](2),
+								Replicas: new(int32(2)),
 								Env: []corev1.EnvVar{
 									{Name: "SHARED_SETTING", Value: "pipeline"},
 									{Name: "GLOBAL_SETTING", Value: "global"},
@@ -463,12 +463,12 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 								},
 								Annotations: map[string]string{"example.com/owner": "pipeline"},
 								PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-									MaxUnavailable: ptr.To(intstr.FromInt32(1)),
+									MaxUnavailable: new(intstr.FromInt32(1)),
 								},
 								TopologySpreadConstraints: []corev1.TopologySpreadConstraint{
 									{TopologyKey: "zone", WhenUnsatisfiable: corev1.DoNotSchedule, MaxSkew: 1},
 								},
-								TerminationGracePeriodSeconds: ptr.To[int64](70),
+								TerminationGracePeriodSeconds: new(int64(70)),
 							},
 							Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 								VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -487,15 +487,15 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 						},
 					},
 					Datadog: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerDatadogSpec{
-						Site: ptr.To("datadoghq.eu"),
+						Site: new("datadoghq.eu"),
 						APIKeySecretRef: &corev1.SecretKeySelector{
 							LocalObjectReference: corev1.LocalObjectReference{Name: "datadog-secret"},
 							Key:                  "api-key",
 						},
 					},
 					Image: &datadoghqv1alpha1.DatadogObservabilityPipelinesWorkerImageSpec{
-						Repository: ptr.To("registry.example.com/observability-pipelines-worker"),
-						Tag:        ptr.To("2.10.0"),
+						Repository: new("registry.example.com/observability-pipelines-worker"),
+						Tag:        new("2.10.0"),
 						PullPolicy: ptr.To(corev1.PullIfNotPresent),
 					},
 				},
@@ -504,7 +504,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 		{
 			name:                "invalid node config",
 			nodeConfigOverrides: &runtime.RawExtension{Raw: []byte("rest: [")},
-			pipeline:            &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: ptr.To("existing-pipeline"), Ports: testPipelinePorts()},
+			pipeline:            &datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{PipelineID: new("existing-pipeline"), Ports: testPipelinePorts()},
 			image:               defaultImage,
 			wantErr:             "decode spec.nodeConfigOverrides:",
 		},
@@ -516,7 +516,7 @@ func TestBuildObservabilityPipelinesWorker(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "byoc", Namespace: "testing"},
 				Spec: datadoghqv1alpha1.DatadogBYOCClusterSpec{
 					Datadog: &datadoghqv1alpha1.DatadogBYOCClusterDatadogSpec{
-						Site: ptr.To("datadoghq.eu"),
+						Site: new("datadoghq.eu"),
 						APIKeySecretRef: &corev1.SecretKeySelector{
 							LocalObjectReference: corev1.LocalObjectReference{Name: "datadog-secret"},
 							Key:                  "api-key",

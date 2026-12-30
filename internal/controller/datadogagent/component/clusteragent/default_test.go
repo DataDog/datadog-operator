@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -13,7 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/images"
@@ -25,8 +22,8 @@ const (
 	testDdaNamespace = "bar"
 )
 
-func defaultDatadogAgent() *datadoghqv2alpha1.DatadogAgent {
-	dda := &datadoghqv2alpha1.DatadogAgent{}
+func defaultDatadogAgent() *v2alpha1.DatadogAgent {
+	dda := &v2alpha1.DatadogAgent{}
 	dda.SetName("foo")
 	dda.SetNamespace("bar")
 	dda.SetCreationTimestamp(metav1.Now())
@@ -53,7 +50,7 @@ func Test_getPodDisruptionBudget(t *testing.T) {
 	assert.Nil(t, testpdb.Spec.MaxUnavailable)
 }
 
-func clusterAgentExpectedPodTemplate(dda *datadoghqv2alpha1.DatadogAgent) *corev1.PodTemplateSpec {
+func clusterAgentExpectedPodTemplate(dda *v2alpha1.DatadogAgent) *corev1.PodTemplateSpec {
 	podTemplate := &corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{
 			Labels: map[string]string{
@@ -74,7 +71,7 @@ func clusterAgentExpectedPodTemplate(dda *datadoghqv2alpha1.DatadogAgent) *corev
 	return podTemplate
 }
 
-func clusterAgentDefaultPodSpec(dda *datadoghqv2alpha1.DatadogAgent) corev1.PodSpec {
+func clusterAgentDefaultPodSpec(dda *v2alpha1.DatadogAgent) corev1.PodSpec {
 	return corev1.PodSpec{
 		// from default
 		Affinity:           DefaultAffinity(),
@@ -106,8 +103,8 @@ func clusterAgentDefaultPodSpec(dda *datadoghqv2alpha1.DatadogAgent) corev1.PodS
 				ReadinessProbe: defaultReadinessProbe(),
 				StartupProbe:   defaultStartupProbe(),
 				SecurityContext: &corev1.SecurityContext{
-					ReadOnlyRootFilesystem:   ptr.To(true),
-					AllowPrivilegeEscalation: ptr.To(false),
+					ReadOnlyRootFilesystem:   new(true),
+					AllowPrivilegeEscalation: new(false),
 				},
 			},
 		},
@@ -214,7 +211,7 @@ func defaultStartupProbe() *corev1.Probe {
 	}
 }
 
-func clusterAgentDefaultEnvVars(dda *datadoghqv2alpha1.DatadogAgent) []corev1.EnvVar {
+func clusterAgentDefaultEnvVars(dda *v2alpha1.DatadogAgent) []corev1.EnvVar {
 	return []corev1.EnvVar{
 		{
 			Name:  "DD_AUTH_TOKEN_FILE_PATH",

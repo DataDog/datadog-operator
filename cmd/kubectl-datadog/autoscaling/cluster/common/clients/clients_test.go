@@ -148,7 +148,7 @@ users:
 			}
 
 			got, err := getAccountIDFromKubeconfig(flags)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantAccountID, got)
 		})
 	}

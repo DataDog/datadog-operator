@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -110,7 +109,7 @@ func TestCoreAgentDogstatsdDisabled(t *testing.T) {
 			spec.Override[v2alpha1.NodeAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{}
 		}
 		spec.Override[v2alpha1.NodeAgentComponentName].CustomConfigurations = map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
-			v2alpha1.AgentGeneralConfigFile: {ConfigData: ptr.To(configData)},
+			v2alpha1.AgentGeneralConfigFile: {ConfigData: new(configData)},
 		}
 		return spec
 	}
@@ -154,7 +153,7 @@ func TestIsDataPlaneEnabled(t *testing.T) {
 	withDataPlaneEnabled := func(enabled bool) *v2alpha1.DatadogAgentSpec {
 		return &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
-				DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: ptr.To(enabled)},
+				DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: new(enabled)},
 			},
 		}
 	}
@@ -192,7 +191,7 @@ func TestIsDataPlaneEnabled(t *testing.T) {
 		{name: "runtime default enables compatible pinned Agent RC image", spec: withNodeAgentImage("7.84.0-rc.1"), defaultEnabled: true, want: true},
 		{name: "explicit CRD enable overrides incompatible pinned Agent image", spec: func() *v2alpha1.DatadogAgentSpec {
 			spec := withNodeAgentImage("7.81.0")
-			spec.Features = &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: ptr.To(true)}}
+			spec.Features = &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: new(true)}}
 			return spec
 		}(), defaultEnabled: true, want: true},
 		{name: "legacy enable annotation", annotations: map[string]string{EnableADPAnnotation: "true"}, spec: &v2alpha1.DatadogAgentSpec{}, want: true},
@@ -203,7 +202,7 @@ func TestIsDataPlaneEnabled(t *testing.T) {
 		{name: "runtime default enables when DogStatsD is explicitly enabled in the Core Agent", spec: withNodeAgentEnv(useDogstatsd("true")), defaultEnabled: true, want: true},
 		{name: "explicit CRD enable overrides DogStatsD disabled in the Core Agent", spec: func() *v2alpha1.DatadogAgentSpec {
 			spec := withNodeAgentEnv(useDogstatsd("false"))
-			spec.Features = &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: ptr.To(true)}}
+			spec.Features = &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: new(true)}}
 			return spec
 		}(), defaultEnabled: true, want: true},
 		{name: "legacy enable annotation overrides DogStatsD disabled in the Core Agent", annotations: map[string]string{EnableADPAnnotation: "true"}, spec: withNodeAgentEnv(useDogstatsd("false")), defaultEnabled: true, want: true},
@@ -220,7 +219,7 @@ func TestResolveDataPlane(t *testing.T) {
 	withDataPlaneDogstatsd := func(enabled bool) *v2alpha1.DatadogAgentSpec {
 		return &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
-				DataPlane: &v2alpha1.DataPlaneFeatureConfig{Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: ptr.To(enabled)}},
+				DataPlane: &v2alpha1.DataPlaneFeatureConfig{Dogstatsd: &v2alpha1.DataPlaneDogstatsdConfig{Enabled: new(enabled)}},
 			},
 		}
 	}
@@ -237,7 +236,7 @@ func TestResolveDataPlane(t *testing.T) {
 			name: "explicit enable is required even without an active pipeline",
 			spec: func() *v2alpha1.DatadogAgentSpec {
 				spec := withDataPlaneDogstatsd(false)
-				spec.Features.DataPlane.Enabled = ptr.To(true)
+				spec.Features.DataPlane.Enabled = new(true)
 				return spec
 			}(),
 			wantEnabled: true,
@@ -245,7 +244,7 @@ func TestResolveDataPlane(t *testing.T) {
 		},
 		{
 			name:           "explicit disable wins over the default",
-			spec:           &v2alpha1.DatadogAgentSpec{Features: &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: ptr.To(false)}}},
+			spec:           &v2alpha1.DatadogAgentSpec{Features: &v2alpha1.DatadogFeatures{DataPlane: &v2alpha1.DataPlaneFeatureConfig{Enabled: new(false)}}},
 			defaultEnabled: true,
 			wantReason:     "disabled by spec.features.dataPlane.enabled",
 		},
@@ -392,7 +391,7 @@ func kubernetesActionsSpec(enabled bool, communication *v2alpha1.KubernetesActio
 	spec := &v2alpha1.DatadogAgentSpec{
 		Features: &v2alpha1.DatadogFeatures{
 			KubernetesActions: &v2alpha1.KubernetesActionsFeatureConfig{
-				Enabled:       ptr.To(enabled),
+				Enabled:       new(enabled),
 				Communication: communication,
 			},
 		},
@@ -415,9 +414,9 @@ func TestIsKubernetesActionsRCEnabled(t *testing.T) {
 		{name: "feature not configured", spec: &v2alpha1.DatadogAgentSpec{Features: &v2alpha1.DatadogFeatures{}}, want: false},
 		{name: "feature disabled", spec: kubernetesActionsSpec(false, nil, ""), want: false},
 		{name: "communication unset defaults to true", spec: kubernetesActionsSpec(true, nil, ""), want: true},
-		{name: "remoteConfiguration unset defaults to true", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{Enabled: ptr.To(true)}}, ""), want: true},
+		{name: "remoteConfiguration unset defaults to true", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{Enabled: new(true)}}, ""), want: true},
 		{name: "remoteConfiguration set without enabled defaults to true", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{RemoteConfiguration: &v2alpha1.KubernetesActionsRemoteConfigurationConfig{}}, ""), want: true},
-		{name: "remoteConfiguration disabled", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{RemoteConfiguration: &v2alpha1.KubernetesActionsRemoteConfigurationConfig{Enabled: ptr.To(false)}}, ""), want: false},
+		{name: "remoteConfiguration disabled", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{RemoteConfiguration: &v2alpha1.KubernetesActionsRemoteConfigurationConfig{Enabled: new(false)}}, ""), want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -427,7 +426,7 @@ func TestIsKubernetesActionsRCEnabled(t *testing.T) {
 }
 
 func TestIsKubernetesActionsPAREnabled(t *testing.T) {
-	par := &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{Enabled: ptr.To(true)}}
+	par := &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{Enabled: new(true)}}
 	tests := []struct {
 		name          string
 		spec          *v2alpha1.DatadogAgentSpec
@@ -438,7 +437,7 @@ func TestIsKubernetesActionsPAREnabled(t *testing.T) {
 		{name: "communication unset defaults to true", spec: kubernetesActionsSpec(true, nil, ""), wantRequested: true, wantEnabled: true},
 		{name: "privateActionRunner set without enabled defaults to true", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{}}, ""), wantRequested: true, wantEnabled: true},
 		{name: "default on a cluster agent without Kubernetes Actions support", spec: kubernetesActionsSpec(true, nil, "7.83.0"), wantRequested: true, wantEnabled: false},
-		{name: "privateActionRunner disabled", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{Enabled: ptr.To(false)}}, "")},
+		{name: "privateActionRunner disabled", spec: kubernetesActionsSpec(true, &v2alpha1.KubernetesActionsCommunicationConfig{PrivateActionRunner: &v2alpha1.KubernetesActionsPrivateActionRunnerConfig{Enabled: new(false)}}, "")},
 		{name: "feature disabled", spec: kubernetesActionsSpec(false, par, "")},
 		{name: "privateActionRunner enabled on the default cluster agent", spec: kubernetesActionsSpec(true, par, ""), wantRequested: true, wantEnabled: true},
 		{name: "privateActionRunner enabled at the minimum cluster agent version", spec: kubernetesActionsSpec(true, par, "7.84.0"), wantRequested: true, wantEnabled: true},

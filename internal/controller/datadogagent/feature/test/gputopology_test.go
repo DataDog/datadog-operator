@@ -23,14 +23,15 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kaischeduler"
-	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kueue"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
+
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kaischeduler"
+	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/kueue"
 )
 
 // gpuTopologyDDA enables Kueue, KAI Scheduler and the GPU topology with the given GPU topology configuration.
@@ -50,7 +51,8 @@ func gpuTopologyDDA(config string) *v2alpha1.DatadogAgent {
 
 // schedulerFeatures returns the enabled Kueue and KAI Scheduler features.
 func schedulerFeatures(t *testing.T, dda *v2alpha1.DatadogAgent, opts *feature.Options) []feature.Feature {
-	_, enabled, _, _ := feature.BuildFeatures(dda, &dda.Spec, nil, opts)
+	_, enabled, _, unsupported := feature.BuildFeatures(dda, &dda.Spec, nil, opts)
+	require.Empty(t, unsupported)
 	var feats []feature.Feature
 	for _, f := range enabled {
 		if f.ID() == feature.KueueIDType || f.ID() == feature.KAISchedulerIDType {

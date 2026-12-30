@@ -8,7 +8,10 @@ package tcpqueuelength
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -20,11 +23,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/providercaps"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 )
 
 func Test_tcpQueueLengthFeature_Configure(t *testing.T) {
@@ -33,14 +31,14 @@ func Test_tcpQueueLengthFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				TCPQueueLength: &v2alpha1.TCPQueueLengthFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
 	}
 	ddaTCPQLEnabled := ddaTCPQLDisabled.DeepCopy()
 	{
-		ddaTCPQLEnabled.Spec.Features.TCPQueueLength.Enabled = ptr.To(true)
+		ddaTCPQLEnabled.Spec.Features.TCPQueueLength.Enabled = new(true)
 	}
 
 	tcpQueueLengthAgentNodeWantFunc := func(t testing.TB, mgrInterface feature.PodTemplateManagers) {

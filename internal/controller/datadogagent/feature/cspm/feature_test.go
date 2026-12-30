@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -27,10 +28,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	pkgutils "github.com/DataDog/datadog-operator/pkg/utils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func Test_cspmFeature_Configure(t *testing.T) {
@@ -38,14 +35,14 @@ func Test_cspmFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				CSPM: &v2alpha1.CSPMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
 	}
 	ddaCSPMEnabled := ddaCSPMDisabled.DeepCopy()
 	{
-		ddaCSPMEnabled.Spec.Features.CSPM.Enabled = ptr.To(true)
+		ddaCSPMEnabled.Spec.Features.CSPM.Enabled = new(true)
 		ddaCSPMEnabled.Spec.Features.CSPM.CustomBenchmarks = &v2alpha1.CustomConfig{
 			ConfigMap: &v2alpha1.ConfigMapConfig{
 				Name: "custom_test",
@@ -58,13 +55,13 @@ func Test_cspmFeature_Configure(t *testing.T) {
 			},
 		}
 		ddaCSPMEnabled.Spec.Features.CSPM.CheckInterval = &metav1.Duration{Duration: 20 * time.Minute}
-		ddaCSPMEnabled.Spec.Features.CSPM.HostBenchmarks = &v2alpha1.CSPMHostBenchmarksConfig{Enabled: ptr.To(true)}
-		ddaCSPMEnabled.Spec.Features.CSPM.RunInSystemProbe = ptr.To(false)
+		ddaCSPMEnabled.Spec.Features.CSPM.HostBenchmarks = &v2alpha1.CSPMHostBenchmarksConfig{Enabled: new(true)}
+		ddaCSPMEnabled.Spec.Features.CSPM.RunInSystemProbe = new(false)
 	}
 
 	ddaCSPMDirectSendEnabled := ddaCSPMDisabled.DeepCopy()
 	{
-		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.Enabled = ptr.To(true)
+		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.Enabled = new(true)
 		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.CustomBenchmarks = &v2alpha1.CustomConfig{
 			ConfigMap: &v2alpha1.ConfigMapConfig{
 				Name: "custom_test",
@@ -77,19 +74,19 @@ func Test_cspmFeature_Configure(t *testing.T) {
 			},
 		}
 		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.CheckInterval = &metav1.Duration{Duration: 20 * time.Minute}
-		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.HostBenchmarks = &v2alpha1.CSPMHostBenchmarksConfig{Enabled: ptr.To(true)}
-		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.RunInSystemProbe = ptr.To(true)
+		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.HostBenchmarks = &v2alpha1.CSPMHostBenchmarksConfig{Enabled: new(true)}
+		ddaCSPMDirectSendEnabled.Spec.Features.CSPM.RunInSystemProbe = new(true)
 	}
 
 	ddaCSPMDBBenchmarksEnabled := ddaCSPMDisabled.DeepCopy()
 	{
-		ddaCSPMDBBenchmarksEnabled.Spec.Features.CSPM.Enabled = ptr.To(true)
-		ddaCSPMDBBenchmarksEnabled.Spec.Features.CSPM.DatabaseBenchmarks = &v2alpha1.CSPMDatabaseBenchmarksConfig{Enabled: ptr.To(true)}
-		ddaCSPMDBBenchmarksEnabled.Spec.Features.CSPM.RunInSystemProbe = ptr.To(false)
+		ddaCSPMDBBenchmarksEnabled.Spec.Features.CSPM.Enabled = new(true)
+		ddaCSPMDBBenchmarksEnabled.Spec.Features.CSPM.DatabaseBenchmarks = &v2alpha1.CSPMDatabaseBenchmarksConfig{Enabled: new(true)}
+		ddaCSPMDBBenchmarksEnabled.Spec.Features.CSPM.RunInSystemProbe = new(false)
 	}
 
 	ddaCSPMDBBenchmarksInSystemProbe := ddaCSPMDBBenchmarksEnabled.DeepCopy()
-	ddaCSPMDBBenchmarksInSystemProbe.Spec.Features.CSPM.RunInSystemProbe = ptr.To(true)
+	ddaCSPMDBBenchmarksInSystemProbe.Spec.Features.CSPM.RunInSystemProbe = new(true)
 
 	tests := test.FeatureTestSuite{
 
@@ -164,9 +161,9 @@ func Test_cspmFeature_RequiredNodeContainers(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						CSPM: &v2alpha1.CSPMFeatureConfig{
-							Enabled:            ptr.To(true),
-							RunInSystemProbe:   ptr.To(tt.runInSystemProbe),
-							DatabaseBenchmarks: &v2alpha1.CSPMDatabaseBenchmarksConfig{Enabled: ptr.To(tt.databaseBenchmarks)},
+							Enabled:            new(true),
+							RunInSystemProbe:   new(tt.runInSystemProbe),
+							DatabaseBenchmarks: &v2alpha1.CSPMDatabaseBenchmarksConfig{Enabled: new(tt.databaseBenchmarks)},
 						},
 					},
 				},
@@ -530,7 +527,7 @@ func Test_cspmFeature_ConfigureFromRemoteConfig(t *testing.T) {
 		Status: v2alpha1.DatadogAgentStatus{
 			RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 				Features: &v2alpha1.DatadogFeatures{
-					CSPM: &v2alpha1.CSPMFeatureConfig{Enabled: ptr.To(true)},
+					CSPM: &v2alpha1.CSPMFeatureConfig{Enabled: new(true)},
 				},
 			},
 		},
@@ -556,8 +553,8 @@ func Test_cspmFeature_RunInSystemProbeDefault(t *testing.T) {
 		{name: "unset, Agent too old", agentTag: "7.76.0", want: false},
 		{name: "unset, Agent recent enough", agentTag: "7.77.0", want: true},
 		{name: "unset, unparsable Agent tag is assumed recent enough", agentTag: "latest", want: true},
-		{name: "explicit false wins", runInSystemProbe: ptr.To(false), want: false},
-		{name: "explicit true wins on an older Agent", agentTag: "7.76.0", runInSystemProbe: ptr.To(true), want: true},
+		{name: "explicit false wins", runInSystemProbe: new(false), want: false},
+		{name: "explicit true wins on an older Agent", agentTag: "7.76.0", runInSystemProbe: new(true), want: true},
 	}
 
 	for _, tt := range tests {
@@ -565,7 +562,7 @@ func Test_cspmFeature_RunInSystemProbeDefault(t *testing.T) {
 			dda := &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
-						CSPM: &v2alpha1.CSPMFeatureConfig{Enabled: ptr.To(true), RunInSystemProbe: tt.runInSystemProbe},
+						CSPM: &v2alpha1.CSPMFeatureConfig{Enabled: new(true), RunInSystemProbe: tt.runInSystemProbe},
 					},
 				},
 			}

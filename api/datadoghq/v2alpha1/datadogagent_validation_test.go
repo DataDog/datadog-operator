@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"k8s.io/utils/ptr"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
@@ -99,7 +99,7 @@ func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
 				Spec: DatadogAgentSpec{
 					Global: &GlobalConfig{
 						Credentials: &DatadogCredentials{
-							APIKey: ptr.To("key"),
+							APIKey: new("key"),
 						},
 						CommonLabels: tt.labels,
 					},
@@ -107,7 +107,7 @@ func TestValidateDatadogAgent_CommonLabels_ReservedKeys(t *testing.T) {
 			}
 			err := ValidateDatadogAgent(dda)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				if tt.errMsgContains != "" {
 					assert.Contains(t, err.Error(), tt.errMsgContains)
 				}

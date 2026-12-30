@@ -8,15 +8,13 @@ package override
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/stretchr/testify/assert"
-
 	v1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
 
 func TestDaemonSet(t *testing.T) {
@@ -27,70 +25,70 @@ func TestDaemonSet(t *testing.T) {
 	}{
 		{
 			daemonSet: makeDaemonSet(
-				ptr.To("RollingUpdate"),
-				ptr.To("50%"),
-				ptr.To("50%"),
+				new("RollingUpdate"),
+				new("50%"),
+				new("50%"),
 			),
 			override: makeOverride(
-				ptr.To("RollingUpdate"),
-				ptr.To("0%"),
-				ptr.To("0%"),
+				new("RollingUpdate"),
+				new("0%"),
+				new("0%"),
 			),
 			expected: makeDaemonSet(
-				ptr.To("RollingUpdate"),
-				ptr.To("0%"),
-				ptr.To("0%"),
+				new("RollingUpdate"),
+				new("0%"),
+				new("0%"),
 			),
 		},
 		{
 			daemonSet: makeDaemonSet(
-				ptr.To("RollingUpdate"),
-				ptr.To("50%"),
-				ptr.To("50%"),
+				new("RollingUpdate"),
+				new("50%"),
+				new("50%"),
 			),
 			override: makeOverride(
-				ptr.To("OnDelete"),
+				new("OnDelete"),
 				nil,
 				nil,
 			),
 			expected: makeDaemonSet(
-				ptr.To("OnDelete"),
+				new("OnDelete"),
 				nil,
-				nil,
-			),
-		},
-		{
-			daemonSet: makeDaemonSet(
-				ptr.To("RollingUpdate"),
-				ptr.To("50%"),
-				ptr.To("50%"),
-			),
-			override: makeOverride(
-				ptr.To("OnDelete"),
-				ptr.To("50%"),
-				nil,
-			),
-			expected: makeDaemonSet(
-				ptr.To("OnDelete"),
-				ptr.To("50%"),
 				nil,
 			),
 		},
 		{
 			daemonSet: makeDaemonSet(
+				new("RollingUpdate"),
+				new("50%"),
+				new("50%"),
+			),
+			override: makeOverride(
+				new("OnDelete"),
+				new("50%"),
+				nil,
+			),
+			expected: makeDaemonSet(
+				new("OnDelete"),
+				new("50%"),
+				nil,
+			),
+		},
+		{
+			daemonSet: makeDaemonSet(
 				nil,
 				nil,
 				nil,
 			),
 			override: makeOverride(
-				ptr.To("OnDelete"),
-				ptr.To("25%"),
-				ptr.To("25%"),
+				new("OnDelete"),
+				new("25%"),
+				new("25%"),
 			),
 			expected: makeDaemonSet(
-				ptr.To("OnDelete"),
-				ptr.To("25%"),
-				ptr.To("25%"),
+				new("OnDelete"),
+				new("25%"),
+				new("25%"),
 			),
 		},
 	}
@@ -98,7 +96,7 @@ func TestDaemonSet(t *testing.T) {
 	for _, test := range tests {
 		DaemonSet(&test.daemonSet, &test.override)
 
-		assert.Equal(t, test.daemonSet, test.expected)
+		assert.Equal(t, test.expected, test.daemonSet)
 	}
 
 	daemonSet := v1.DaemonSet{
@@ -108,7 +106,7 @@ func TestDaemonSet(t *testing.T) {
 	}
 
 	override := v2alpha1.DatadogAgentComponentOverride{
-		Name: ptr.To("new-name"),
+		Name: new("new-name"),
 	}
 
 	DaemonSet(&daemonSet, &override)

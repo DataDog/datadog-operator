@@ -71,7 +71,7 @@ func newDDAForDDCSI(name, namespace string, csiEnabled bool) *v2alpha1.DatadogAg
 		Spec: v2alpha1.DatadogAgentSpec{
 			Global: &v2alpha1.GlobalConfig{
 				CSI: &v2alpha1.CSIConfig{
-					Enabled: ptr.To(csiEnabled),
+					Enabled: new(csiEnabled),
 				},
 			},
 		},
@@ -91,7 +91,7 @@ func TestReconcileDatadogCSIDriver_Disabled(t *testing.T) {
 	dda := newDDAForDDCSI("test-dda", "default", false)
 
 	err := r.reconcileDatadogCSIDriver(context.Background(), dda)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// No DatadogCSIDriver should exist
 	ddcsi := &v1alpha1.DatadogCSIDriver{}
@@ -190,7 +190,7 @@ func TestReconcileDatadogCSIDriver_ImageConfigPropagated(t *testing.T) {
 		{
 			name: "global.registry is propagated",
 			mutate: func(dda *v2alpha1.DatadogAgent) {
-				dda.Spec.Global.Registry = ptr.To("private.example.com/datadog")
+				dda.Spec.Global.Registry = new("private.example.com/datadog")
 			},
 			assert: func(t *testing.T, spec v1alpha1.DatadogCSIDriverSpec) {
 				require.NotNil(t, spec.Registry)
@@ -251,7 +251,7 @@ func TestReconcileDatadogCSIDriver_ImageConfigPropagated(t *testing.T) {
 func TestReconcileDatadogCSIDriver_ImageConfigIsCopied(t *testing.T) {
 	r := newTestReconcilerForDDCSI(testScheme(), platformInfoWithDDCSI())
 	dda := newDDAForDDCSI("test-dda", "default", true)
-	dda.Spec.Global.Registry = ptr.To("private.example.com/datadog")
+	dda.Spec.Global.Registry = new("private.example.com/datadog")
 	dda.Spec.Global.CSI.Image = &v2alpha1.CSIImageConfig{
 		Tag:         "9.9.9",
 		PullPolicy:  ptr.To(corev1.PullAlways),
@@ -285,10 +285,10 @@ func TestReconcileDatadogCSIDriver_SpecFromDDA(t *testing.T) {
 	dsdPath := "/custom/dsd.socket"
 	dda.Spec.Features = &v2alpha1.DatadogFeatures{
 		APM: &v2alpha1.APMFeatureConfig{
-			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: ptr.To(apmPath)},
+			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: new(apmPath)},
 		},
 		Dogstatsd: &v2alpha1.DogstatsdFeatureConfig{
-			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: ptr.To(dsdPath)},
+			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: new(dsdPath)},
 		},
 	}
 	csiTolerations := []corev1.Toleration{
@@ -376,12 +376,12 @@ func TestReconcileDatadogCSIDriver_AutoManageDisabledCleansUpAndDoesNotRecreate(
 	require.NoError(t, r.client.Get(context.Background(), types.NamespacedName{Name: "test-dda", Namespace: "default"}, ddcsi))
 
 	// User opts out of management.
-	dda.Spec.Global.CSI.AutoManage = ptr.To(false)
+	dda.Spec.Global.CSI.AutoManage = new(false)
 	require.NoError(t, r.reconcileDatadogCSIDriver(context.Background(), dda))
 
 	// DDA-owned CR is gone.
 	err := r.client.Get(context.Background(), types.NamespacedName{Name: "test-dda", Namespace: "default"}, ddcsi)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	// Subsequent reconciles with autoManage=false must not recreate it.
 	require.NoError(t, r.reconcileDatadogCSIDriver(context.Background(), dda))
@@ -401,7 +401,7 @@ func TestReconcileDatadogCSIDriver_AutoManageDisabledSkipsForeignCR(t *testing.T
 	require.NoError(t, r.client.Create(context.Background(), foreign))
 
 	dda := newDDAForDDCSI("test-dda", "default", true)
-	dda.Spec.Global.CSI.AutoManage = ptr.To(false)
+	dda.Spec.Global.CSI.AutoManage = new(false)
 
 	require.NoError(t, r.reconcileDatadogCSIDriver(context.Background(), dda))
 
@@ -483,7 +483,7 @@ func TestReconcileDatadogCSIDriver_CleanupOnDisable(t *testing.T) {
 	require.NoError(t, err)
 
 	// Now disable
-	dda.Spec.Global.CSI.Enabled = ptr.To(false)
+	dda.Spec.Global.CSI.Enabled = new(false)
 	err = r.reconcileDatadogCSIDriver(context.Background(), dda)
 	require.NoError(t, err)
 
@@ -537,7 +537,7 @@ func TestReconcileDatadogCSIDriver_UpdateSkipsUnownedCR(t *testing.T) {
 	dda := newDDAForDDCSI("test-dda", "default", true)
 	dda.Spec.Features = &v2alpha1.DatadogFeatures{
 		APM: &v2alpha1.APMFeatureConfig{
-			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: ptr.To("/operator/apm.socket")},
+			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: new("/operator/apm.socket")},
 		},
 	}
 	require.NoError(t, r.reconcileDatadogCSIDriver(context.Background(), dda))
@@ -595,7 +595,7 @@ func TestReconcileDatadogCSIDriver_UpdatePreservesFinalizers(t *testing.T) {
 	// Cause spec drift via the DDA (APM socket path).
 	dda.Spec.Features = &v2alpha1.DatadogFeatures{
 		APM: &v2alpha1.APMFeatureConfig{
-			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: ptr.To("/custom/apm.socket")},
+			UnixDomainSocketConfig: &v2alpha1.UnixDomainSocketConfig{Path: new("/custom/apm.socket")},
 		},
 	}
 	require.NoError(t, r.reconcileDatadogCSIDriver(context.Background(), dda))

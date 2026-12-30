@@ -46,7 +46,7 @@ var (
 func Test_kueueFeature_Configure(t *testing.T) {
 	customConfigData := "init_config:\ninstances:\n  - openmetrics_endpoint: https://kueue:8443/metrics\n"
 
-	tests := test.FeatureTestSuite{
+	baseTests := test.FeatureTestSuite{
 		{
 			Name: "Kueue disabled",
 			DDA: testutils.NewDatadogAgentBuilder().
@@ -327,7 +327,7 @@ func Test_kueueFeature_Configure(t *testing.T) {
 			WantConfigure: false,
 		},
 	}
-	for _, tc := range []struct {
+	invalidConfigs := []struct {
 		name   string
 		config string
 	}{
@@ -341,7 +341,10 @@ func Test_kueueFeature_Configure(t *testing.T) {
 		{name: "ConfigMap item without path", config: `{"conf":{"configMap":{"name":"user-kueue","items":[{"key":"conf.yaml"}]}}}`},
 		{name: "trailing JSON value", config: `{} {}`},
 		{name: "non-boolean clusterAgentEvents", config: `{"clusterAgentEvents":"yes"}`},
-	} {
+	}
+	tests := make(test.FeatureTestSuite, 0, len(baseTests)+len(invalidConfigs))
+	tests = append(tests, baseTests...)
+	for _, tc := range invalidConfigs {
 		tests = append(tests, test.FeatureTest{
 			Name: "Kueue rejects " + tc.name,
 			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
@@ -446,7 +449,8 @@ func clusterAgentWantFunc(wantVolume *corev1.Volume, extraEnvNames ...string) *t
 		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 			mgr := mgrInterface.(*fake.PodTemplateManagers)
 
-			wantEnv := []*corev1.EnvVar{{Name: DDClusterAgentKueueEnabled, Value: "true"}}
+			wantEnv := make([]*corev1.EnvVar, 0, 1+len(extraEnvNames))
+			wantEnv = append(wantEnv, &corev1.EnvVar{Name: DDClusterAgentKueueEnabled, Value: "true"})
 			for _, name := range extraEnvNames {
 				wantEnv = append(wantEnv, &corev1.EnvVar{Name: name, Value: "true"})
 			}

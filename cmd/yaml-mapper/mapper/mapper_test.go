@@ -12,10 +12,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/cmd/yaml-mapper/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	chartutil "helm.sh/helm/v4/pkg/chart/common"
+
+	"github.com/DataDog/datadog-operator/cmd/yaml-mapper/utils"
 )
 
 func TestRun(t *testing.T) {
@@ -649,7 +650,7 @@ func TestInsertAtPath(t *testing.T) {
 			assert.Equal(t, tt.expected, mapNameCopy)
 
 			// Verify that the returned map is the same object as the input map
-			assert.True(t, fmt.Sprintf("%p", result) == fmt.Sprintf("%p", mapNameCopy), "InsertAtPath should return the same map object that was passed in")
+			assert.Equal(t, fmt.Sprintf("%p", result), fmt.Sprintf("%p", mapNameCopy), "InsertAtPath should return the same map object that was passed in")
 		})
 	}
 }
@@ -885,7 +886,7 @@ func TestMergeOrSet(t *testing.T) {
 	}
 	for _, tt := range tests {
 		utils.MergeOrSet(tt.interim, tt.key, tt.val)
-		assert.Equal(t, tt.interim, tt.wantInterim)
+		assert.Equal(t, tt.wantInterim, tt.interim)
 	}
 }
 
@@ -1229,7 +1230,7 @@ func TestMappingProcessors(t *testing.T) {
 			})
 		}
 
-		assert.Equal(t, len(expectedFuncs), len(mapFuncs), "Should have exactly %d mapping functions", len(expectedFuncs))
+		assert.Len(t, mapFuncs, len(expectedFuncs), "Should have exactly %d mapping functions", len(expectedFuncs))
 	})
 
 	// Test individual functions through the dictionary

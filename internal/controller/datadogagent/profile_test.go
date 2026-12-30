@@ -143,7 +143,7 @@ func Test_computeProfileMerge(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -174,7 +174,7 @@ func Test_computeProfileMerge(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -232,7 +232,7 @@ func Test_computeProfileMerge(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -287,12 +287,12 @@ func Test_computeProfileMerge(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.NodeAgentComponentName: {
-							Name: ptr.To("foo-profile-agent"),
+							Name: new("foo-profile-agent"),
 							Affinity: &corev1.Affinity{
 								NodeAffinity: &corev1.NodeAffinity{
 									RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
@@ -342,13 +342,13 @@ func Test_computeProfileMerge(t *testing.T) {
 							},
 						},
 						v2alpha1.ClusterAgentComponentName: {
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 						v2alpha1.ClusterChecksRunnerComponentName: {
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 						v2alpha1.OtelAgentGatewayComponentName: {
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 					},
 				},
@@ -359,13 +359,13 @@ func Test_computeProfileMerge(t *testing.T) {
 	for _, tt := range testCases {
 		// Load CRD from config folder
 		crd, err := getDDAICRDFromConfig(sch)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		fakeClient := fake.NewClientBuilder().WithScheme(sch).WithObjects(&tt.ddai, crd).Build()
 		eventBroadcaster := record.NewBroadcaster()
 		recorder := eventBroadcaster.NewRecorder(sch, corev1.EventSource{Component: "Test_computeProfileMerge"})
 		fieldManager, err := newFieldManager(context.Background(), fakeClient, sch, v1alpha1.GroupVersion.WithKind("DatadogAgentInternal"))
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		t.Run(tt.name, func(t *testing.T) {
 			r := &Reconciler{
@@ -381,10 +381,10 @@ func Test_computeProfileMerge(t *testing.T) {
 					Name: "datadogagentinternals.datadoghq.com",
 				},
 				crd)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			ddai, err := r.computeProfileMerge(context.Background(), &tt.ddai, &tt.profile)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want.Name, ddai.Name)
 			assert.Equal(t, tt.want.Annotations[constants.MD5DDAIDeploymentAnnotationKey], ddai.Annotations[constants.MD5DDAIDeploymentAnnotationKey])
 			assert.Equal(t, tt.want.Spec, ddai.Spec)
@@ -438,7 +438,7 @@ func Test_computeProfileMergeEnforcesAutopilotRegistry(t *testing.T) {
 				Spec: v1alpha1.DatadogAgentProfileSpec{
 					Config: &v2alpha1.DatadogAgentSpec{
 						Global: &v2alpha1.GlobalConfig{
-							Registry: ptr.To(tt.registry),
+							Registry: new(tt.registry),
 						},
 					},
 				},
@@ -482,21 +482,21 @@ func Test_computeProfileMergeHostProfiler(t *testing.T) {
 		{
 			name: "profile enables host profiler",
 			profileHP: &v2alpha1.HostProfilerFeatureConfig{
-				Enabled:     ptr.To(true),
-				RunAsRoot:   ptr.To(false),
-				SELinuxType: ptr.To("custom_t"),
+				Enabled:     new(true),
+				RunAsRoot:   new(false),
+				SELinuxType: new("custom_t"),
 				Seccomp: &v2alpha1.HostProfilerSeccompConfig{
-					Enabled:        ptr.To(false),
-					LoggingEnabled: ptr.To(true),
+					Enabled:        new(false),
+					LoggingEnabled: new(true),
 				},
 			},
 			want: &v2alpha1.HostProfilerFeatureConfig{
-				Enabled:     ptr.To(true),
-				RunAsRoot:   ptr.To(false),
-				SELinuxType: ptr.To("custom_t"),
+				Enabled:     new(true),
+				RunAsRoot:   new(false),
+				SELinuxType: new("custom_t"),
 				Seccomp: &v2alpha1.HostProfilerSeccompConfig{
-					Enabled:        ptr.To(false),
-					LoggingEnabled: ptr.To(true),
+					Enabled:        new(false),
+					LoggingEnabled: new(true),
 				},
 			},
 		},
@@ -504,16 +504,16 @@ func Test_computeProfileMergeHostProfiler(t *testing.T) {
 			name: "profile disables host profiler enabled in DDA, other DDA settings are kept",
 			ddaFeatures: &v2alpha1.DatadogFeatures{
 				HostProfiler: &v2alpha1.HostProfilerFeatureConfig{
-					Enabled:     ptr.To(true),
-					SELinuxType: ptr.To("custom_t"),
+					Enabled:     new(true),
+					SELinuxType: new("custom_t"),
 				},
 			},
 			profileHP: &v2alpha1.HostProfilerFeatureConfig{
-				Enabled: ptr.To(false),
+				Enabled: new(false),
 			},
 			want: &v2alpha1.HostProfilerFeatureConfig{
-				Enabled:     ptr.To(false),
-				SELinuxType: ptr.To("custom_t"),
+				Enabled:     new(false),
+				SELinuxType: new("custom_t"),
 			},
 		},
 	}
@@ -723,7 +723,7 @@ func Test_setProfileSpec(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 						v2alpha1.NodeAgentComponentName: {
-							Name: ptr.To("foo-profile-agent"),
+							Name: new("foo-profile-agent"),
 							Affinity: &corev1.Affinity{
 								NodeAffinity: &corev1.NodeAffinity{
 									RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
@@ -778,13 +778,13 @@ func Test_setProfileSpec(t *testing.T) {
 							},
 						},
 						v2alpha1.ClusterAgentComponentName: {
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 						v2alpha1.ClusterChecksRunnerComponentName: {
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 						v2alpha1.OtelAgentGatewayComponentName: {
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 					},
 				},
@@ -1039,7 +1039,7 @@ func Test_setProfileNodeAgentOverride(t *testing.T) {
 					Namespace: "default",
 				},
 			},
-			expectedNodeAgentComponentNameOverride: ptr.To("my-profile-agent"),
+			expectedNodeAgentComponentNameOverride: new("my-profile-agent"),
 			expectedLabels: map[string]string{
 				constants.ProfileLabelKey: "my-profile",
 			},
@@ -1110,7 +1110,7 @@ func Test_reconcileProfiles(t *testing.T) {
 						Config: &v2alpha1.DatadogAgentSpec{
 							Features: &v2alpha1.DatadogFeatures{
 								GPU: &v2alpha1.GPUFeatureConfig{
-									Enabled: ptr.To(true),
+									Enabled: new(true),
 								},
 							},
 						},
@@ -1158,7 +1158,7 @@ func Test_reconcileProfiles(t *testing.T) {
 						Config: &v2alpha1.DatadogAgentSpec{
 							Features: &v2alpha1.DatadogFeatures{
 								GPU: &v2alpha1.GPUFeatureConfig{
-									Enabled: ptr.To(true),
+									Enabled: new(true),
 								},
 							},
 						},
@@ -1209,7 +1209,7 @@ func Test_reconcileProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:              "profile1",
 						Namespace:         "default",
-						CreationTimestamp: metav1.Time{Time: metav1.Now().Time.Add(-1 * time.Minute)},
+						CreationTimestamp: metav1.Time{Time: metav1.Now().Add(-1 * time.Minute)},
 					},
 					Spec: v1alpha1.DatadogAgentProfileSpec{
 						ProfileAffinity: &v1alpha1.ProfileAffinity{
@@ -1224,7 +1224,7 @@ func Test_reconcileProfiles(t *testing.T) {
 						Config: &v2alpha1.DatadogAgentSpec{
 							Features: &v2alpha1.DatadogFeatures{
 								GPU: &v2alpha1.GPUFeatureConfig{
-									Enabled: ptr.To(true),
+									Enabled: new(true),
 								},
 							},
 						},
@@ -1249,7 +1249,7 @@ func Test_reconcileProfiles(t *testing.T) {
 						Config: &v2alpha1.DatadogAgentSpec{
 							Features: &v2alpha1.DatadogFeatures{
 								GPU: &v2alpha1.GPUFeatureConfig{
-									Enabled: ptr.To(true),
+									Enabled: new(true),
 								},
 							},
 						},
@@ -1303,7 +1303,7 @@ func Test_reconcileProfiles(t *testing.T) {
 						Config: &v2alpha1.DatadogAgentSpec{
 							Features: &v2alpha1.DatadogFeatures{
 								GPU: &v2alpha1.GPUFeatureConfig{
-									Enabled: ptr.To(true),
+									Enabled: new(true),
 								},
 							},
 						},
@@ -1350,7 +1350,7 @@ func Test_reconcileProfiles(t *testing.T) {
 			appliedProfiles, err := r.reconcileProfiles(ctx, dsNSName, maxUnavailable, defaultDDAI)
 
 			assert.Equal(t, tt.wantErr, err)
-			assert.Equal(t, tt.wantAppliedProfiles, len(appliedProfiles))
+			assert.Len(t, appliedProfiles, tt.wantAppliedProfiles)
 
 			for _, existingProfile := range tt.existingProfiles {
 				profile, ok := existingProfile.(*v1alpha1.DatadogAgentProfile)
@@ -1368,7 +1368,7 @@ func Test_reconcileProfiles(t *testing.T) {
 					found := false
 					for _, cond := range got.Status.Conditions {
 						if cond.Type == condType {
-							assert.Equal(t, wantStatus, metav1.ConditionStatus(cond.Status),
+							assert.Equal(t, wantStatus, cond.Status,
 								"profile %s condition %s", profileName, condType)
 							found = true
 							break
@@ -1417,10 +1417,10 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-happy", baseTime, noMatchProfileRequirement("dap-case-happy"), &v2alpha1.APMFeatureConfig{
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:           ptr.To(true),
+						Enabled:           new(true),
 						EnabledNamespaces: []string{"payments"},
 						LibVersions:       map[string]string{"java": "1.43.0"},
-						LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+						LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 					},
 				}),
 			},
@@ -1442,7 +1442,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to apply while leaving the default DDAI node APM disabled.",
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-apm-only", baseTime, noMatchProfileRequirement("dap-case-apm-only"), &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}),
 			},
 			wantProfileApplied: map[string]metav1.ConditionStatus{"dap-case-apm-only": metav1.ConditionTrue},
@@ -1457,9 +1457,9 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to be rejected because it explicitly disables APM while enabling SSI.",
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-apm-disabled", baseTime, noMatchProfileRequirement("dap-case-apm-disabled"), &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 					},
 				}),
 			},
@@ -1472,7 +1472,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to be rejected because base admission controller is required for SSI.",
 			baseSpec: func() *v2alpha1.DatadogAgentSpec {
 				spec := testAPMMatrixBaseSpec()
-				spec.Features.AdmissionController.Enabled = ptr.To(false)
+				spec.Features.AdmissionController.Enabled = new(false)
 				return spec
 			},
 			profiles: []*v1alpha1.DatadogAgentProfile{
@@ -1487,12 +1487,12 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to apply because plain profile APM config stays profile-local and does not need shared SSI admission config.",
 			baseSpec: func() *v2alpha1.DatadogAgentSpec {
 				spec := testAPMMatrixBaseSpec()
-				spec.Features.AdmissionController.Enabled = ptr.To(false)
+				spec.Features.AdmissionController.Enabled = new(false)
 				return spec
 			},
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-no-admission-apm-only", baseTime, noMatchProfileRequirement("dap-case-no-admission-apm-only"), &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}),
 			},
 			wantProfileApplied: map[string]metav1.ConditionStatus{"dap-case-no-admission-apm-only": metav1.ConditionTrue},
@@ -1503,7 +1503,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to be rejected because shared SSI config requires the base Cluster Agent.",
 			baseSpec: func() *v2alpha1.DatadogAgentSpec {
 				spec := testAPMMatrixBaseSpec()
-				spec.Override[v2alpha1.ClusterAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}
+				spec.Override[v2alpha1.ClusterAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}
 				return spec
 			},
 			profiles: []*v1alpha1.DatadogAgentProfile{
@@ -1518,12 +1518,12 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to apply because plain profile APM config stays profile-local and does not need shared SSI Cluster Agent config.",
 			baseSpec: func() *v2alpha1.DatadogAgentSpec {
 				spec := testAPMMatrixBaseSpec()
-				spec.Override[v2alpha1.ClusterAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}
+				spec.Override[v2alpha1.ClusterAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}
 				return spec
 			},
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-no-dca-apm-only", baseTime, noMatchProfileRequirement("dap-case-no-dca-apm-only"), &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}),
 			},
 			wantProfileApplied: map[string]metav1.ConditionStatus{"dap-case-no-dca-apm-only": metav1.ConditionTrue},
@@ -1534,14 +1534,14 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect the DAP to be rejected and the base enabledNamespaces config to remain unchanged.",
 			baseSpec: func() *v2alpha1.DatadogAgentSpec {
 				spec := testAPMMatrixBaseSpec()
-				spec.Features.APM.SingleStepInstrumentation.Enabled = ptr.To(true)
+				spec.Features.APM.SingleStepInstrumentation.Enabled = new(true)
 				spec.Features.APM.SingleStepInstrumentation.EnabledNamespaces = []string{"default"}
 				return spec
 			},
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-ns-conflict", baseTime, noMatchProfileRequirement("dap-case-ns-conflict"), &v2alpha1.APMFeatureConfig{
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:            ptr.To(true),
+						Enabled:            new(true),
 						DisabledNamespaces: []string{"kube-system"},
 					},
 				}),
@@ -1687,7 +1687,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-unnamed-target", baseTime, noMatchProfileRequirement("dap-case-unnamed-target"), &v2alpha1.APMFeatureConfig{
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled: ptr.To(true),
+						Enabled: new(true),
 						Targets: []v2alpha1.SSITarget{
 							{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api"}}},
 						},
@@ -1709,7 +1709,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-enabled-false-ns", baseTime, noMatchProfileRequirement("dap-case-enabled-false-ns"), &v2alpha1.APMFeatureConfig{
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:           ptr.To(false),
+						Enabled:           new(false),
 						EnabledNamespaces: []string{"payments"},
 					},
 				}),
@@ -1741,7 +1741,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			nodes:       []corev1.Node{workerNode},
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-rollback-a", baseTime, workerProfileRequirement(), &v2alpha1.APMFeatureConfig{
-					Enabled:                   ptr.To(false),
+					Enabled:                   new(false),
 					SingleStepInstrumentation: testAPMMatrixLibVersionConfig("java", "1.43.0").SingleStepInstrumentation,
 				}),
 				testAPMMatrixProfile(namespace, "dap-case-rollback-b", metav1.NewTime(baseTime.Add(time.Second)), workerProfileRequirement(), testAPMMatrixLibVersionConfig("python", "2.14.0")),
@@ -1761,7 +1761,7 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			description: "Expect a failed DAP overlay not to poison later valid shared SSI overlays from other profiles.",
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-disjoint-fail", baseTime, noMatchProfileRequirement("dap-case-disjoint-fail"), &v2alpha1.APMFeatureConfig{
-					Enabled:                   ptr.To(false),
+					Enabled:                   new(false),
 					SingleStepInstrumentation: testAPMMatrixLibVersionConfig("java", "1.43.0").SingleStepInstrumentation,
 				}),
 				testAPMMatrixProfile(namespace, "dap-case-disjoint-ok", metav1.NewTime(baseTime.Add(time.Second)), noMatchProfileRequirement("dap-case-disjoint-ok"), testAPMMatrixLibVersionConfig("python", "2.14.0")),
@@ -1799,13 +1799,13 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 			profiles: []*v1alpha1.DatadogAgentProfile{
 				testAPMMatrixProfile(namespace, "dap-case-ns-a", baseTime, noMatchProfileRequirement("dap-case-ns-a"), &v2alpha1.APMFeatureConfig{
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:           ptr.To(true),
+						Enabled:           new(true),
 						EnabledNamespaces: []string{"payments"},
 					},
 				}),
 				testAPMMatrixProfile(namespace, "dap-case-ns-b", metav1.NewTime(baseTime.Add(time.Second)), noMatchProfileRequirement("dap-case-ns-b"), &v2alpha1.APMFeatureConfig{
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:            ptr.To(true),
+						Enabled:            new(true),
 						DisabledNamespaces: []string{"kube-system"},
 					},
 				}),
@@ -1949,12 +1949,12 @@ func Test_reconcileProfiles_APMSharedOverlayMatrix(t *testing.T) {
 func testAPMMatrixBaseSpec() *v2alpha1.DatadogAgentSpec {
 	return &v2alpha1.DatadogAgentSpec{
 		Features: &v2alpha1.DatadogFeatures{
-			AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: ptr.To(true)},
+			AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: new(true)},
 			APM: &v2alpha1.APMFeatureConfig{
-				Enabled: ptr.To(false),
+				Enabled: new(false),
 				SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-					Enabled:           ptr.To(false),
-					LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+					Enabled:           new(false),
+					LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 					Injector:          &v2alpha1.InjectorConfig{},
 				},
 			},
@@ -2004,10 +2004,10 @@ func workerProfileRequirement() corev1.NodeSelectorRequirement {
 func testAPMMatrixHappyConfig() *v2alpha1.APMFeatureConfig {
 	return &v2alpha1.APMFeatureConfig{
 		SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-			Enabled:           ptr.To(true),
+			Enabled:           new(true),
 			EnabledNamespaces: []string{"payments"},
 			LibVersions:       map[string]string{"java": "1.43.0"},
-			LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+			LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 		},
 	}
 }
@@ -2015,7 +2015,7 @@ func testAPMMatrixHappyConfig() *v2alpha1.APMFeatureConfig {
 func testAPMMatrixLibVersionConfig(language, version string) *v2alpha1.APMFeatureConfig {
 	return &v2alpha1.APMFeatureConfig{
 		SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-			Enabled:     ptr.To(true),
+			Enabled:     new(true),
 			LibVersions: map[string]string{language: version},
 		},
 	}
@@ -2024,7 +2024,7 @@ func testAPMMatrixLibVersionConfig(language, version string) *v2alpha1.APMFeatur
 func testAPMMatrixInjectorConfig(imageTag string) *v2alpha1.APMFeatureConfig {
 	return &v2alpha1.APMFeatureConfig{
 		SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-			Enabled:  ptr.To(true),
+			Enabled:  new(true),
 			Injector: &v2alpha1.InjectorConfig{ImageTag: imageTag},
 		},
 	}
@@ -2033,7 +2033,7 @@ func testAPMMatrixInjectorConfig(imageTag string) *v2alpha1.APMFeatureConfig {
 func testAPMMatrixInjectionModeConfig(mode v2alpha1.InjectionModeType) *v2alpha1.APMFeatureConfig {
 	return &v2alpha1.APMFeatureConfig{
 		SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-			Enabled:       ptr.To(true),
+			Enabled:       new(true),
 			InjectionMode: mode,
 		},
 	}
@@ -2042,8 +2042,8 @@ func testAPMMatrixInjectionModeConfig(mode v2alpha1.InjectionModeType) *v2alpha1
 func testAPMMatrixLanguageDetectionConfig(enabled bool) *v2alpha1.APMFeatureConfig {
 	return &v2alpha1.APMFeatureConfig{
 		SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-			Enabled:           ptr.To(true),
-			LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(enabled)},
+			Enabled:           new(true),
+			LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(enabled)},
 		},
 	}
 }
@@ -2051,7 +2051,7 @@ func testAPMMatrixLanguageDetectionConfig(enabled bool) *v2alpha1.APMFeatureConf
 func testAPMMatrixTargetConfig(name, app string, tracerVersions map[string]string, tracerConfigs []corev1.EnvVar) *v2alpha1.APMFeatureConfig {
 	return &v2alpha1.APMFeatureConfig{
 		SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 			Targets: []v2alpha1.SSITarget{
 				{
 					Name: name,

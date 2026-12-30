@@ -90,10 +90,10 @@ func TestManagedAgentInstallationPreflightDetectsExistingInstallations(t *testin
 			err := daemon.validateNoForeignDatadogInstallation(context.Background())
 			require.Error(t, err)
 			var codedError interface{ ErrorCode() string }
-			require.True(t, errors.As(err, &codedError))
+			require.ErrorAs(t, err, &codedError)
 			assert.Equal(t, existingInstallationErrorCode, codedError.ErrorCode())
 			var stateError *stateDoesntMatchError
-			assert.True(t, errors.As(err, &stateError), "existing installations remain INVALID_STATE results")
+			assert.ErrorAs(t, err, &stateError, "existing installations remain INVALID_STATE results")
 		})
 	}
 }
@@ -226,7 +226,7 @@ func TestManagedAgentInstallationPreflightTreatsAPIFailuresSafely(t *testing.T) 
 			err := daemon.validateNoForeignDatadogInstallation(context.Background())
 			require.ErrorContains(t, err, "API unavailable")
 			var codedError interface{ ErrorCode() string }
-			assert.False(t, errors.As(err, &codedError), "API uncertainty must not be reported as an existing installation")
+			assert.NotErrorAs(t, err, &codedError, "API uncertainty must not be reported as an existing installation")
 		})
 	}
 }

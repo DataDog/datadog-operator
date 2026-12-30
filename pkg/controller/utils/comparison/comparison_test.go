@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
@@ -45,14 +44,14 @@ func TestGenerateMD5ForSpecMatchesJSONMarshal(t *testing.T) {
 				"html":    "<tag>&value</tag>",
 				"newline": "line1\nline2\n",
 				"quotes":  `"quoted"\path`,
-				"unicode": "日本語-🚀",
+				"unicode": "日本語-🚀", //nolint:gosmopolitan // intentional Unicode test fixture
 			},
 		},
 		{
 			name: "datadog agent spec",
 			spec: v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					ClusterName: ptr.To("test-cluster"),
+					ClusterName: new("test-cluster"),
 					Tags:        []string{"env:prod", "team:container"},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -109,15 +108,13 @@ func TestGenerateMD5ForSpecConcurrent(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 50 {
 				got, err := GenerateMD5ForSpec(spec)
-				assert.NoError(t, err)
+				assert.NoError(t, err) //nolint:testifylint // runs in a goroutine via wg.Go; require must not be used outside the test goroutine
 				assert.Equal(t, want, got)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

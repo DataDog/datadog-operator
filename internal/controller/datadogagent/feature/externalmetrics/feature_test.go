@@ -8,7 +8,9 @@ package externalmetrics
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -18,10 +20,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
 )
 
 const (
@@ -32,12 +30,12 @@ const (
 func TestExternalMetricsFeature(t *testing.T) {
 
 	secret := v2alpha1.DatadogCredentials{
-		APIKey: ptr.To("12345"),
+		APIKey: new("12345"),
 		APISecret: &v2alpha1.SecretConfig{
 			SecretName: secretName,
 			KeyName:    apiKeyName,
 		},
-		AppKey: ptr.To("09876"),
+		AppKey: new("09876"),
 	}
 
 	tests := test.FeatureTestSuite{
@@ -110,11 +108,11 @@ func newAgent(enabled, registerAPIService, useDDM, wpaController bool, secret v2
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-					Enabled:            ptr.To(enabled),
-					RegisterAPIService: ptr.To(registerAPIService),
-					WPAController:      ptr.To(wpaController),
-					UseDatadogMetrics:  ptr.To(useDDM),
-					Port:               ptr.To[int32](8443),
+					Enabled:            new(enabled),
+					RegisterAPIService: new(registerAPIService),
+					WPAController:      new(wpaController),
+					UseDatadogMetrics:  new(useDDM),
+					Port:               new(int32(8443)),
 					Endpoint: &v2alpha1.Endpoint{
 						Credentials: &secret,
 					},

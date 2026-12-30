@@ -54,7 +54,10 @@ func Test_upsertSoftwareCatalogEntity_marshalling(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var err error
 				capturedBody, err = io.ReadAll(r.Body)
-				require.NoError(t, err)
+				if !assert.NoError(t, err) {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(`{"data":[{"id":"entity-abc","type":"entity","attributes":{"kind":"service","name":"test-service"},"meta":{"createdAt":"2026-01-01T00:00:00Z"}}]}`))
@@ -185,21 +188,21 @@ func Test_deleteSoftwareCatalogEntity_idempotent(t *testing.T) {
 func Test_updateResource_rejectsIdentityChange(t *testing.T) {
 	tests := []struct {
 		name        string
-		newJsonSpec string
+		newJSONSpec string
 		wantErr     bool
 	}{
 		{
 			name:        "same identity, update proceeds",
-			newJsonSpec: `{"apiVersion":"v3","kind":"service","metadata":{"name":"test-service","namespace":"default","owner":"new-team"}}`,
+			newJSONSpec: `{"apiVersion":"v3","kind":"service","metadata":{"name":"test-service","namespace":"default","owner":"new-team"}}`,
 		},
 		{
 			name:        "name changed, rejected",
-			newJsonSpec: `{"apiVersion":"v3","kind":"service","metadata":{"name":"renamed-service","namespace":"default"}}`,
+			newJSONSpec: `{"apiVersion":"v3","kind":"service","metadata":{"name":"renamed-service","namespace":"default"}}`,
 			wantErr:     true,
 		},
 		{
 			name:        "kind changed, rejected",
-			newJsonSpec: `{"apiVersion":"v3","kind":"datastore","metadata":{"name":"test-service","namespace":"default"}}`,
+			newJSONSpec: `{"apiVersion":"v3","kind":"datastore","metadata":{"name":"test-service","namespace":"default"}}`,
 			wantErr:     true,
 		},
 	}
@@ -226,17 +229,17 @@ func Test_updateResource_rejectsIdentityChange(t *testing.T) {
 
 			handler := &SoftwareCatalogEntityHandler{client: client}
 			instance := &v1alpha1.DatadogGenericResource{
-				Spec:   v1alpha1.DatadogGenericResourceSpec{JsonSpec: tt.newJsonSpec},
+				Spec:   v1alpha1.DatadogGenericResourceSpec{JsonSpec: tt.newJSONSpec},
 				Status: v1alpha1.DatadogGenericResourceStatus{Id: "entity-abc"},
 			}
 
 			err := handler.updateResource(auth, instance)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.False(t, upsertCalled, "upsert must not be called when the identity would change")
 				return
 			}
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.True(t, upsertCalled)
 		})
 	}

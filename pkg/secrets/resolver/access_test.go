@@ -87,7 +87,7 @@ func TestResolveJSONAccessDenied(t *testing.T) {
 	res, err = r.ResolveJSON("team", `{"a": "ENC[ns/client;tls.key]", "b": "ENC[team/s;k]"}`)
 	require.ErrorIs(t, err, ErrUnresolved)
 	require.ErrorIs(t, err, ErrDenied)
-	assert.EqualError(t, err, `unable to resolve secret references: secret access denied for namespace "team": ns/client;tls.key`)
+	require.EqualError(t, err, `unable to resolve secret references: secret access denied for namespace "team": ns/client;tls.key`)
 	assert.Empty(t, res)
 	assert.Empty(t, b.runs, "denied payloads never reach the backend")
 }

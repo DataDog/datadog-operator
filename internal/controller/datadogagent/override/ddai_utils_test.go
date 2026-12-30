@@ -8,13 +8,13 @@ package override
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/global"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
-	"github.com/stretchr/testify/assert"
 )
 
 func TestShouldAddDCATokenChecksumAnnotation(t *testing.T) {
@@ -28,7 +28,7 @@ func TestShouldAddDCATokenChecksumAnnotation(t *testing.T) {
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						ClusterAgentToken: ptr.To("token"),
+						ClusterAgentToken: new("token"),
 					},
 				},
 			},
@@ -50,7 +50,7 @@ func TestShouldAddDCATokenChecksumAnnotation(t *testing.T) {
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						ClusterAgentToken: ptr.To("token"),
+						ClusterAgentToken: new("token"),
 						ClusterAgentTokenSecret: &v2alpha1.SecretConfig{
 							SecretName: "secret",
 							KeyName:    "key",
@@ -98,7 +98,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 					},
 					Features: &v2alpha1.DatadogFeatures{
 						ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-							UseClusterChecksRunners: ptr.To(false),
+							UseClusterChecksRunners: new(false),
 						},
 					},
 				},
@@ -109,7 +109,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 				},
 				Features: &v2alpha1.DatadogFeatures{
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						UseClusterChecksRunners: ptr.To(false),
+						UseClusterChecksRunners: new(false),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -135,7 +135,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 					},
 					Features: &v2alpha1.DatadogFeatures{
 						ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-							UseClusterChecksRunners: ptr.To(true),
+							UseClusterChecksRunners: new(true),
 						},
 					},
 				},
@@ -146,7 +146,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 				},
 				Features: &v2alpha1.DatadogFeatures{
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						UseClusterChecksRunners: ptr.To(true),
+						UseClusterChecksRunners: new(true),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -199,7 +199,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 					},
 					Features: &v2alpha1.DatadogFeatures{
 						ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-							UseClusterChecksRunners: ptr.To(false),
+							UseClusterChecksRunners: new(false),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -219,7 +219,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 				},
 				Features: &v2alpha1.DatadogFeatures{
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						UseClusterChecksRunners: ptr.To(false),
+						UseClusterChecksRunners: new(false),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -254,7 +254,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 					},
 					Features: &v2alpha1.DatadogFeatures{
 						ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-							UseClusterChecksRunners: ptr.To(false),
+							UseClusterChecksRunners: new(false),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -274,7 +274,7 @@ func TestSetOverrideFromDDA(t *testing.T) {
 				},
 				Features: &v2alpha1.DatadogFeatures{
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						UseClusterChecksRunners: ptr.To(false),
+						UseClusterChecksRunners: new(false),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{

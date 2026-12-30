@@ -141,13 +141,13 @@ func TestComponentHealth_AggregatesAcrossPods(t *testing.T) {
 		assert.ElementsMatch(t, []string{"pod-a"}, issue.AffectedPods)
 		assert.Equal(t, testComponent, issue.Component)
 	}
-	assert.Equal(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), "first affected pod counts once")
+	assert.InDelta(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), 1e-9, "first affected pod counts once")
 
 	// pod-b hits the same issue: already active -> still one issue, both pods.
 	r.reconcilePod(podKey("pod-b"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-b")})
 	assert.Len(t, activeSnapshot(r), 1, "second affected pod must not create a second component issue")
 	assert.ElementsMatch(t, []string{"pod-a", "pod-b"}, activeIssue(r, componenthealth.IssueOOMKilled).AffectedPods)
-	assert.Equal(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), "second affected pod must not re-count")
+	assert.InDelta(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), 1e-9, "second affected pod must not re-count")
 
 	// pod-a recovers but pod-b still affected -> issue stays active.
 	r.reconcilePod(podKey("pod-a"), testComponent, nil)
@@ -403,7 +403,7 @@ func TestComponentHealth_ResolveHysteresisSuppressesFlapping(t *testing.T) {
 
 	// Six flap cycles: broken, a brief healthy blip, a snapshot landing in the blip,
 	// then broken again — each clear far shorter than the grace window.
-	for i := 0; i < 6; i++ {
+	for range 6 {
 		r.reconcilePod(podKey("pod-a"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-a")})
 		now = now.Add(30 * time.Second)
 		r.reconcilePod(podKey("pod-a"), testComponent, nil) // brief recovery blip
@@ -438,16 +438,16 @@ func TestComponentHealth_FlapDoesNotRecount(t *testing.T) {
 	r.clock = func() time.Time { return now }
 
 	r.reconcilePod(podKey("pod-a"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-a")})
-	require.Equal(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), "first appearance counts once")
+	require.InDelta(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), 1e-9, "first appearance counts once")
 
 	// Flap: clear and re-detect within the grace window several times.
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		now = now.Add(20 * time.Second)
 		r.reconcilePod(podKey("pod-a"), testComponent, nil)
 		now = now.Add(5 * time.Second)
 		r.reconcilePod(podKey("pod-a"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-a")})
 	}
-	assert.Equal(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), "flap re-detections within the grace window must not re-count")
+	assert.InDelta(t, float64(1), detectedCount(t, componenthealth.IssueOOMKilled), 1e-9, "flap re-detections within the grace window must not re-count")
 }
 
 // TestComponentHealth_ReactivationPreservesFirstSeen verifies that when an issue
@@ -562,16 +562,16 @@ func TestComponentHealth_ActiveGauge(t *testing.T) {
 	}
 
 	r.reconcilePod(podKey("pod-a"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-a")})
-	assert.Equal(t, float64(1), gauge())
+	assert.InDelta(t, float64(1), gauge(), 1e-9)
 
 	r.reconcilePod(podKey("pod-b"), testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-b")})
-	assert.Equal(t, float64(2), gauge())
+	assert.InDelta(t, float64(2), gauge(), 1e-9)
 
 	r.reconcilePod(podKey("pod-a"), testComponent, nil)
-	assert.Equal(t, float64(1), gauge())
+	assert.InDelta(t, float64(1), gauge(), 1e-9)
 
 	r.reconcilePod(podKey("pod-b"), testComponent, nil)
-	assert.Equal(t, float64(0), gauge())
+	assert.InDelta(t, float64(0), gauge(), 1e-9)
 }
 
 // TestComponentHealth_ActiveGaugeAggregatesAcrossNamespaces verifies that the
@@ -590,17 +590,17 @@ func TestComponentHealth_ActiveGaugeAggregatesAcrossNamespaces(t *testing.T) {
 	nsB := types.NamespacedName{Namespace: "namespace-b", Name: "pod-b"}
 
 	r.reconcilePod(nsA, testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-a")})
-	assert.Equal(t, float64(1), gauge())
+	assert.InDelta(t, float64(1), gauge(), 1e-9)
 
 	r.reconcilePod(nsB, testComponent, []componenthealth.DetectedIssue{detected(componenthealth.IssueOOMKilled, "pod-b")})
-	assert.Equal(t, float64(2), gauge())
+	assert.InDelta(t, float64(2), gauge(), 1e-9)
 
 	// Resolving namespace B's pod must not clobber namespace A's still-active issue.
 	r.reconcilePod(nsB, testComponent, nil)
-	assert.Equal(t, float64(1), gauge())
+	assert.InDelta(t, float64(1), gauge(), 1e-9)
 
 	r.reconcilePod(nsA, testComponent, nil)
-	assert.Equal(t, float64(0), gauge())
+	assert.InDelta(t, float64(0), gauge(), 1e-9)
 }
 
 // managedPod builds a managed component pod with the given component label and
