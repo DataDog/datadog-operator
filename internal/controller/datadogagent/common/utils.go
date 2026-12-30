@@ -190,3 +190,17 @@ func ShouldCreateAgentLocalService(versionInfo *version.Info, forceEnableLocalSe
 	// Service Internal Traffic Policy is enabled by default since 1.22
 	return utils.IsAboveMinVersion(versionInfo.GitVersion, localServiceDefaultMinimumVersion, nil) || forceEnableLocalService
 }
+
+// IsProfileDDAI reports whether obj is a DatadogAgent or DatadogAgentInternal labeled
+// with a non-default DatadogAgentProfile. Other resource types that also carry
+// ProfileLabelKey (such as Nodes, Pods, or DaemonSets) return false.
+func IsProfileDDAI(obj metav1.Object) bool {
+	switch o := obj.(type) {
+	case *v1alpha1.DatadogAgentInternal:
+		return o != nil && o.GetLabels()[constants.ProfileLabelKey] != ""
+	case *v2alpha1.DatadogAgent:
+		return o != nil && o.GetLabels()[constants.ProfileLabelKey] != ""
+	default:
+		return false
+	}
+}
