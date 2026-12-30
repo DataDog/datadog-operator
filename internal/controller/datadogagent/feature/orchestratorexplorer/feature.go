@@ -78,7 +78,7 @@ type orchestratorExplorerFeature struct {
 const NoProcessAgentMinVersion = "7.51.0-0"
 
 // autoscalingInstanceMinVersion is the first Cluster Agent release whose orchestrator check takes a namespace.
-const autoscalingInstanceMinVersion = "7.87.0-0"
+const autoscalingInstanceMinVersion = "7.88.0-0"
 
 // ID returns the ID of the Feature
 func (f *orchestratorExplorerFeature) ID() feature.IDType {

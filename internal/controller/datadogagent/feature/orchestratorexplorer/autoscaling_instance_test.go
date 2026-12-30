@@ -173,48 +173,55 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 	tests := test.FeatureTestSuite{
 		{
 			Name:                 "experimental annotation not set",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0"}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "experimental annotation false",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &disabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &disabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0"}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "check on the core runners with workload autoscaling",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0"}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(true),
 		},
 		{
 			Name:                 "check on the Cluster Agent",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, clusterAgentTag: "7.87.0"}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, clusterAgentTag: "7.88.0"}),
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "workload autoscaling off",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, runners: true, clusterAgentTag: "7.87.0"}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, runners: true, clusterAgentTag: "7.88.0"}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
 			Name:                 "Cluster Agent without namespaced orchestrator check",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.86.0"}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0"}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
 		},
 		{
+			Name:                 "Cluster Agent release candidate with namespaced orchestrator check",
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0-rc.1"}),
+			FeatureOptions:       coreActivated,
+			WantConfigure:        true,
+			WantDependenciesFunc: wantAutoscalingInstance(true),
+		},
+		{
 			Name:           "configData",
-			DDA:            newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: &v2alpha1.CustomConfig{ConfigData: &customConf}}),
+			DDA:            newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: &v2alpha1.CustomConfig{ConfigData: &customConf}}),
 			FeatureOptions: coreActivated,
 			WantConfigure:  true,
 			WantDependenciesFunc: func(t testing.TB, sc store.StoreClient) {
@@ -226,7 +233,7 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		},
 		{
 			Name:           "empty configData",
-			DDA:            newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: &v2alpha1.CustomConfig{ConfigData: &emptyConf}}),
+			DDA:            newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: &v2alpha1.CustomConfig{ConfigData: &emptyConf}}),
 			FeatureOptions: coreActivated,
 			WantConfigure:  true,
 			WantDependenciesFunc: func(t testing.TB, sc store.StoreClient) {
@@ -236,7 +243,7 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		},
 		{
 			Name:                 "configMap",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: configMapConf}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: configMapConf}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantUserConfigMapUntouched(true),
@@ -244,7 +251,7 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		},
 		{
 			Name:                 "configMap with items",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: configMapConfWithItems}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{annotation: &enabled, workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: configMapConfWithItems}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantUserConfigMapUntouched(true),
@@ -252,7 +259,7 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		},
 		{
 			Name:                 "configData without the annotation",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: &v2alpha1.CustomConfig{ConfigData: &customConf}}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: &v2alpha1.CustomConfig{ConfigData: &customConf}}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantAutoscalingInstance(false),
@@ -260,7 +267,7 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		},
 		{
 			Name:                 "configMap without the annotation",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: configMapConf}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: configMapConf}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantUserConfigMapUntouched(false),
@@ -268,7 +275,7 @@ func Test_orchestratorExplorerFeature_autoscalingInstance(t *testing.T) {
 		},
 		{
 			Name:                 "configMap with items without the annotation",
-			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.87.0", conf: configMapConfWithItems}),
+			DDA:                  newAutoscalingInstanceDDA(autoscalingInstanceDDA{workloadAutoscaling: true, runners: true, clusterAgentTag: "7.88.0", conf: configMapConfWithItems}),
 			FeatureOptions:       coreActivated,
 			WantConfigure:        true,
 			WantDependenciesFunc: wantUserConfigMapUntouched(false),
