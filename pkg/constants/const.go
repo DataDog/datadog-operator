@@ -30,6 +30,14 @@ const (
 	DefaultStartupProbeFailureThreshold    int32 = 6
 	DefaultStartupProbeHTTPPath                  = "/startup"
 
+	// Cluster Agent and Cluster Checks Runner readiness/startup probe defaults
+	DefaultDeploymentReadinessProbeInitialDelaySeconds int32 = 5
+	DefaultDeploymentReadinessProbePeriodSeconds       int32 = 5
+
+	DefaultDeploymentStartupProbeInitialDelaySeconds int32 = 5
+	DefaultDeploymentStartupProbePeriodSeconds       int32 = 5
+	DefaultDeploymentStartupProbeFailureThreshold    int32 = 21
+
 	// Agent Data plane default liveness/readiness probe configs
 	DefaultADPLivenessProbeInitialDelaySeconds int32 = 5
 	DefaultADPLivenessProbePeriodSeconds       int32 = 5

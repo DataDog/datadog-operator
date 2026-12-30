@@ -175,6 +175,23 @@ func GetDefaultStartupProbe() *corev1.Probe {
 	return startupProbe
 }
 
+// GetDefaultDeploymentReadinessProbe creates a defaulted ReadinessProbe for the Cluster Agent and Cluster Checks Runner
+func GetDefaultDeploymentReadinessProbe() *corev1.Probe {
+	readinessProbe := GetDefaultReadinessProbe()
+	readinessProbe.InitialDelaySeconds = DefaultDeploymentReadinessProbeInitialDelaySeconds
+	readinessProbe.PeriodSeconds = DefaultDeploymentReadinessProbePeriodSeconds
+	return readinessProbe
+}
+
+// GetDefaultDeploymentStartupProbe creates a defaulted StartupProbe for the Cluster Agent and Cluster Checks Runner
+func GetDefaultDeploymentStartupProbe() *corev1.Probe {
+	startupProbe := GetDefaultStartupProbe()
+	startupProbe.InitialDelaySeconds = DefaultDeploymentStartupProbeInitialDelaySeconds
+	startupProbe.PeriodSeconds = DefaultDeploymentStartupProbePeriodSeconds
+	startupProbe.FailureThreshold = DefaultDeploymentStartupProbeFailureThreshold
+	return startupProbe
+}
+
 // GetDefaultTraceAgentProbe creates a defaulted liveness/readiness probe for the Trace Agent
 func GetDefaultTraceAgentProbe() *corev1.Probe {
 	probe := &corev1.Probe{

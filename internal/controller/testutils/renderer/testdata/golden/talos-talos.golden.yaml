@@ -2155,7 +2155,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 19e729541f578ba63649983f982a0376
+    agent.datadoghq.com/agentspechash: 56a1cb98e2c16b06815e4bfb13d2c63c
   labels:
     agent.datadoghq.com/component: cluster-agent
     agent.datadoghq.com/name: datadog-agent
@@ -2346,8 +2346,8 @@ spec:
           httpGet:
             path: /ready
             port: 5555
-          initialDelaySeconds: 15
-          periodSeconds: 15
+          initialDelaySeconds: 5
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 5
         resources: {}
@@ -2355,12 +2355,12 @@ spec:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
         startupProbe:
-          failureThreshold: 6
+          failureThreshold: 21
           httpGet:
             path: /startup
             port: 5555
-          initialDelaySeconds: 15
-          periodSeconds: 15
+          initialDelaySeconds: 5
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 5
         volumeMounts:

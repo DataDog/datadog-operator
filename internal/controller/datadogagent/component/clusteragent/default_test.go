@@ -180,8 +180,8 @@ func defaultLivenessProbe() *corev1.Probe {
 
 func defaultReadinessProbe() *corev1.Probe {
 	return &corev1.Probe{
-		InitialDelaySeconds: 15,
-		PeriodSeconds:       15,
+		InitialDelaySeconds: 5,
+		PeriodSeconds:       5,
 		TimeoutSeconds:      5,
 		SuccessThreshold:    1,
 		FailureThreshold:    6,
@@ -198,11 +198,11 @@ func defaultReadinessProbe() *corev1.Probe {
 
 func defaultStartupProbe() *corev1.Probe {
 	return &corev1.Probe{
-		InitialDelaySeconds: 15,
-		PeriodSeconds:       15,
+		InitialDelaySeconds: 5,
+		PeriodSeconds:       5,
 		TimeoutSeconds:      5,
 		SuccessThreshold:    1,
-		FailureThreshold:    6,
+		FailureThreshold:    21,
 		ProbeHandler: corev1.ProbeHandler{
 			HTTPGet: &corev1.HTTPGetAction{
 				Path: "/startup",

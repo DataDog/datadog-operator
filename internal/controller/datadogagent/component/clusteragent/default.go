@@ -128,8 +128,8 @@ func defaultPodSpec(ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, v
 				Env:            envVars,
 				VolumeMounts:   volumeMounts,
 				LivenessProbe:  constants.GetDefaultLivenessProbe(),
-				ReadinessProbe: constants.GetDefaultReadinessProbe(),
-				StartupProbe:   constants.GetDefaultStartupProbe(),
+				ReadinessProbe: constants.GetDefaultDeploymentReadinessProbe(),
+				StartupProbe:   constants.GetDefaultDeploymentStartupProbe(),
 				Command:        nil,
 				Args:           nil,
 				SecurityContext: &corev1.SecurityContext{

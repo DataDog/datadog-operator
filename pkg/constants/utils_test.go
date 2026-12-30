@@ -10,6 +10,7 @@ import (
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 
+	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -58,4 +59,25 @@ func TestServiceAccountNameOverride(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDefaultDeploymentProbes(t *testing.T) {
+	const leaderReadinessBlipSeconds int32 = 15
+
+	startup, nodeStartup := GetDefaultDeploymentStartupProbe(), GetDefaultStartupProbe()
+	assert.Equal(t, int32(5), startup.PeriodSeconds)
+	assert.Equal(t, nodeStartup.ProbeHandler, startup.ProbeHandler)
+	// The kubelet can start a probe up to one period after its initial delay.
+	assert.GreaterOrEqual(t,
+		startup.InitialDelaySeconds+(startup.FailureThreshold-1)*startup.PeriodSeconds,
+		nodeStartup.InitialDelaySeconds+nodeStartup.FailureThreshold*nodeStartup.PeriodSeconds,
+	)
+
+	readiness := GetDefaultDeploymentReadinessProbe()
+	assert.Equal(t, int32(5), readiness.PeriodSeconds)
+	assert.Equal(t, GetDefaultReadinessProbe().ProbeHandler, readiness.ProbeHandler)
+	assert.Greater(t, (readiness.FailureThreshold-1)*readiness.PeriodSeconds, leaderReadinessBlipSeconds)
+
+	assert.Equal(t, int32(15), nodeStartup.PeriodSeconds)
+	assert.Equal(t, int32(15), GetDefaultReadinessProbe().PeriodSeconds)
 }
