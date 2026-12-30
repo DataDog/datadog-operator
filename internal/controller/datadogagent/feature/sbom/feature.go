@@ -40,13 +40,15 @@ func buildSBOMFeature(options *feature.Options) feature.Feature {
 
 	if options != nil {
 		sbomFeature.logger = options.Logger
+		sbomFeature.platformInfo = options.PlatformInfo
 	}
 
 	return sbomFeature
 }
 
 type sbomFeature struct {
-	logger logr.Logger
+	logger       logr.Logger
+	platformInfo kubernetes.PlatformInfo
 
 	enabled                                 bool
 	containerImageEnabled                   bool
@@ -309,6 +311,9 @@ func (f *sbomFeature) manageNodeAgent(managers feature.PodTemplateManagers, sing
 		volMountMgr := managers.VolumeMount()
 
 		hostRootVol, hostRootVolMount := volume.GetVolumes(common.HostRootVolumeName, common.HostRootHostPath, common.HostRootMountPath, true)
+		if f.platformInfo.SupportsRecursiveReadOnlyMounts() {
+			hostRootVolMount.RecursiveReadOnly = new(corev1.RecursiveReadOnlyIfPossible)
+		}
 		volMountMgr.AddVolumeMountToContainer(&hostRootVolMount, apicommon.CoreAgentContainerName)
 		volMgr.AddVolume(&hostRootVol)
 	}

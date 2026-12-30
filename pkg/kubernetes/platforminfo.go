@@ -12,6 +12,10 @@ import (
 
 const appArmorProfileMinimumVersion = "1.30.0-0"
 
+// recursiveReadOnlyMountsMinimumVersion is the first Kubernetes version whose
+// kubelets all run 1.31 or later, where RecursiveReadOnlyMounts is on by default.
+const recursiveReadOnlyMountsMinimumVersion = "1.34.0-0"
+
 type PlatformInfo struct {
 	versionInfo          *version.Info
 	apiPreferredVersions map[string]string
@@ -124,4 +128,14 @@ func (platformInfo *PlatformInfo) SupportsAppArmorProfile() bool {
 	}
 
 	return utils.IsAboveMinVersion(platformInfo.versionInfo.GitVersion, appArmorProfileMinimumVersion, new(false))
+}
+
+// SupportsRecursiveReadOnlyMounts returns whether every kubelet of the cluster
+// accepts recursiveReadOnly on a volume mount.
+func (platformInfo *PlatformInfo) SupportsRecursiveReadOnlyMounts() bool {
+	if platformInfo == nil || platformInfo.versionInfo == nil || platformInfo.versionInfo.GitVersion == "" {
+		return false
+	}
+
+	return utils.IsAboveMinVersion(platformInfo.versionInfo.GitVersion, recursiveReadOnlyMountsMinimumVersion, new(false))
 }

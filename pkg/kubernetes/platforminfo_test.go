@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/version"
 )
 
 func Test_createPlatformInfoFromAPIObjects(t *testing.T) {
@@ -276,4 +277,26 @@ func newApiGroupPointer(apiGroup v1.APIGroup) *v1.APIGroup {
 
 func newApiResourceListPointer(apiResourceList v1.APIResourceList) *v1.APIResourceList {
 	return &apiResourceList
+}
+
+func TestSupportsRecursiveReadOnlyMounts(t *testing.T) {
+	for _, tt := range []struct {
+		gitVersion string
+		want       bool
+	}{
+		{gitVersion: "", want: false},
+		{gitVersion: "v1.30.4", want: false},
+		{gitVersion: "v1.33.5-eks-3cfe0ce", want: false},
+		{gitVersion: "v1.34.0", want: true},
+		{gitVersion: "v1.34.1-gke.1100000", want: true},
+		{gitVersion: "v1.35.0+k3s1", want: true},
+		{gitVersion: "unknown", want: false},
+	} {
+		t.Run(tt.gitVersion, func(t *testing.T) {
+			platformInfo := NewPlatformInfoFromVersionMaps(&version.Info{GitVersion: tt.gitVersion}, nil, nil)
+			assert.Equal(t, tt.want, platformInfo.SupportsRecursiveReadOnlyMounts())
+		})
+	}
+	var platformInfo *PlatformInfo
+	assert.False(t, platformInfo.SupportsRecursiveReadOnlyMounts())
 }
