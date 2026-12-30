@@ -7,6 +7,7 @@ package kueue
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -51,8 +52,10 @@ type kueueFeature struct {
 	collectWorkloadEvents bool
 	// clusterAgentEvents is true when the Cluster Agent leader emits the Workload events.
 	clusterAgentEvents bool
-	serviceName        string
-	serviceNamespace   string
+	// gpuTopology is set when the Cluster Agent reports the GPU topology of the Kueue TAS flavors.
+	gpuTopology      *featureutils.GPUTopologyConfig
+	serviceName      string
+	serviceNamespace string
 
 	clusterAgentServiceAccountName string
 	agentServiceAccountName        string
@@ -150,6 +153,7 @@ func (f *kueueFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.DatadogAge
 	reqComp.ClusterAgent.IsRequired = new(true)
 	reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
 	f.clusterAgentEvents = f.useClusterAgentEvents(kueue, clusterAgentVersion)
+	f.gpuTopology = featureutils.ResolveGPUTopologyConfig(f.logger, dda, clusterAgentVersion)
 	f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 
 	if !constants.IsClusterChecksEnabled(ddaSpec) {
@@ -213,7 +217,11 @@ func (f *kueueFeature) useClusterAgentEvents(kueue kueueConfig, clusterAgentVers
 func (f *kueueFeature) ManageDependencies(managers feature.ResourceManagers) error {
 	ns := f.owner.GetNamespace()
 
-	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ns, getKueueRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kueueClusterAgentRBACPolicyRules); err != nil {
+	clusterAgentRules := kueueClusterAgentRBACPolicyRules
+	if f.gpuTopology != nil {
+		clusterAgentRules = append(slices.Clone(clusterAgentRules), kueueGPUTopologyClusterAgentRBACPolicyRules...)
+	}
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, ns, getKueueRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, clusterAgentRules); err != nil {
 		return fmt.Errorf("failed to add Kueue Cluster Agent RBAC: %w", err)
 	}
 
@@ -254,6 +262,15 @@ func (f *kueueFeature) ManageClusterAgent(managers feature.PodTemplateManagers) 
 			Name:  DDClusterAgentKueueEventsEnabled,
 			Value: "true",
 		})
+	}
+	if f.gpuTopology != nil {
+		envVars, err := f.gpuTopology.EnvVars()
+		if err != nil {
+			return err
+		}
+		for _, envVar := range envVars {
+			managers.EnvVar().AddEnvVarToContainer(apicommon.ClusterAgentContainerName, envVar)
+		}
 	}
 
 	if !f.checkEnabled {

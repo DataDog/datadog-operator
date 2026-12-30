@@ -17,6 +17,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -185,9 +186,102 @@ func Test_kaiSchedulerFeature_Configure(t *testing.T) {
 				Build(),
 			WantConfigure: false,
 		},
+		{
+			Name: "KAI Scheduler with GPU topology",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations("")).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(true),
+			ClusterAgent:         clusterAgentWantFunc(true, featureutils.DDGPUTopologyEnabled),
+		},
+		{
+			Name: "KAI Scheduler with GPU topology configuration",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations(`{"assumedTolerations":[{"key":"dedicated","operator":"Equal","value":"gpu","effect":"NoSchedule"}],"kai":{"nodePoolLabel":"example.com/pool"}}`)).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(true),
+			ClusterAgent: clusterAgentEnvWantFunc([]*corev1.EnvVar{
+				{Name: DDClusterAgentKAISchedulerEnabled, Value: "true"},
+				{Name: featureutils.DDGPUTopologyEnabled, Value: "true"},
+				{Name: featureutils.DDGPUTopologyAssumedTolerations, Value: `[{"key":"dedicated","operator":"Equal","value":"gpu","effect":"NoSchedule"}]`},
+				{Name: featureutils.DDGPUTopologyKAINodePoolLabel, Value: "example.com/pool"},
+			}),
+		},
+		{
+			Name: "KAI Scheduler with GPU topology and Cluster Agent too old",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations("")).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.87.0").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(false),
+			ClusterAgent:         clusterAgentWantFunc(true),
+		},
+		{
+			Name: "KAI Scheduler with invalid GPU topology configuration keeps KAI Scheduler",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations(`{"kai":{"nodePoolLabel":"not a label"}}`)).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(false),
+			ClusterAgent:         clusterAgentWantFunc(true),
+		},
+		{
+			Name: "GPU topology without KAI Scheduler",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(map[string]string{featureutils.EnableGPUTopologyAnnotation: "true"}).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure: false,
+		},
 	}
 
 	tests.Run(t, buildKAISchedulerFeature)
+}
+
+const gpuTopologyClusterAgentImage = "gcr.io/datadoghq/cluster-agent:7.88.0"
+
+// gpuTopologyAnnotations enables KAI Scheduler and the GPU topology, with the given GPU topology configuration if not empty.
+func gpuTopologyAnnotations(config string) map[string]string {
+	annotations := map[string]string{
+		featureutils.EnableKAISchedulerAnnotation: "true",
+		featureutils.EnableGPUTopologyAnnotation:  "true",
+	}
+	if config != "" {
+		annotations[featureutils.GPUTopologyConfigAnnotation] = config
+	}
+	return annotations
+}
+
+// assertGPUTopologyRBAC checks whether the Cluster Agent role grants list/watch on the KAI Topologies.
+func assertGPUTopologyRBAC(want bool) func(testing.TB, store.StoreClient) {
+	return func(t testing.TB, s store.StoreClient) {
+		obj, found := s.Get(kubernetes.ClusterRolesKind, "", dcaRBACName)
+		require.True(t, found, "ClusterRole %s", dcaRBACName)
+		rules := obj.(*rbacv1.ClusterRole).Rules
+		assert.Contains(t, rules, kaiSchedulerClusterAgentRBACPolicyRules[0])
+		for _, rule := range kaiSchedulerGPUTopologyClusterAgentRBACPolicyRules {
+			if want {
+				assert.Contains(t, rules, rule)
+			} else {
+				assert.NotContains(t, rules, rule)
+			}
+		}
+	}
+}
+
+// clusterAgentEnvWantFunc checks the exact Cluster Agent env vars.
+func clusterAgentEnvWantFunc(want []*corev1.EnvVar) *test.ComponentTest {
+	return test.NewDefaultComponentTest().WithWantFunc(
+		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+			mgr := mgrInterface.(*fake.PodTemplateManagers)
+			assert.Equal(t, want, mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName])
+		})
 }
 
 func kaiSchedulerAnnotation(value string) map[string]string {
