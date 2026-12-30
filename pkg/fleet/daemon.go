@@ -14,7 +14,7 @@ import (
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
 	"github.com/DataDog/datadog-agent/pkg/remoteconfig/state"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/types"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
@@ -33,11 +33,23 @@ type stateDoesntMatchError struct {
 
 func (e *stateDoesntMatchError) Error() string { return e.msg }
 
+// isRetryable returns true for errors that are worth retrying (i.e. not permanent).
+func isRetryable(err error) bool {
+	return !apierrors.IsNotFound(err) &&
+		!apierrors.IsForbidden(err) &&
+		!apierrors.IsInvalid(err) &&
+		!apierrors.IsMethodNotSupported(err)
+}
+
+// Removed DatadogAgent experiment methods. Fleet may still send them, so they
+// are rejected explicitly rather than reported as unknown.
 const (
 	methodStartDatadogAgentExperiment   = "operator/start_datadogagent_experiment"
 	methodStopDatadogAgentExperiment    = "operator/stop_datadogagent_experiment"
 	methodPromoteDatadogAgentExperiment = "operator/promote_datadogagent_experiment"
 )
+
+var errDatadogAgentExperimentsUnsupported = errors.New("DatadogAgent experiments are no longer supported")
 
 var _ manager.Runnable = &Daemon{}
 var _ manager.LeaderElectionRunnable = &Daemon{}
@@ -45,16 +57,14 @@ var _ manager.LeaderElectionRunnable = &Daemon{}
 // Daemon subscribes to fleet-specific RC products (installer configs and tasks)
 // and runs after leader election as a controller-runtime Runnable.
 //
-// The daemon processes local managed Agent installation intents and translates
-// RC tasks into experiment annotation writes. It reports both outcomes through RC
-// and never writes status.experiment.phase, which belongs to the reconciler.
+// The daemon processes local managed Agent installation intents and reports
+// their outcome through RC.
 type Daemon struct {
 	rcClient                                     remoteconfig.RCClient
 	client                                       client.Client
 	apiReader                                    client.Reader // bypasses the informer cache; used at startup before the cache is populated
 	cache                                        ctrlcache.Cache
 	recorder                                     record.EventRecorder // Kubernetes-event recorder for fleet-daemon-source events (gated by env var)
-	revisionsEnabled                             bool
 	managedAgentInstallationIdentity             ManagedAgentInstallationIdentity
 	managedAgentInstallationNamespace            string
 	managedAgentInstallationIntentsEnabled       bool
@@ -63,18 +73,14 @@ type Daemon struct {
 	configs                                      map[string]installerConfig // keyed by config ID; replaced on each RC update
 	taskMu                                       sync.Mutex                 // serializes package task-state updates
 	installerStateMu                             sync.Mutex                 // serializes RC installer-state read/modify/write operations
-	transitionMu                                 sync.Mutex                 // serializes DDA managed Agent installation and experiment state transitions
+	transitionMu                                 sync.Mutex                 // serializes DDA managed Agent installation transitions and RC task handling
 	managedAgentInstallationActive               bool                       // reserves installer state while a managed Agent installation mutation is in progress
 	managedAgentInstallationOperationID          string
 	managedAgentInstallationCancel               context.CancelFunc
 	managedAgentInstallationDone                 chan struct{}
 	managedAgentInstallationTaskReserved         bool
-	managedAgentInstallationWaitingForFleet      bool
 	managedAgentInstallationCredentialRetryIndex int
-	// statusUpdates carries DDA informer events to the worker. The worker reads
-	// status.experiment and pending annotations to update RC task state.
-	statusUpdates                   chan ddaStatusSnapshot
-	managedAgentInstallationUpdates chan struct{}
+	managedAgentInstallationUpdates              chan struct{}
 }
 
 // DaemonOption configures optional Fleet daemon transports.
@@ -91,22 +97,18 @@ func WithManagedAgentInstallation(identity ManagedAgentInstallationIdentity, nam
 	}
 }
 
-// NewDaemon creates a new Fleet Daemon. When revisionsEnabled is false, experiment
-// signals are rejected because the reconciler cannot process them without the
-// ControllerRevision machinery.
-func NewDaemon(rcClient remoteconfig.RCClient, mgr manager.Manager, revisionsEnabled bool, options ...DaemonOption) *Daemon {
+// NewDaemon creates a new Fleet Daemon.
+func NewDaemon(rcClient remoteconfig.RCClient, mgr manager.Manager, options ...DaemonOption) *Daemon {
 	daemon := &Daemon{
-		rcClient:         rcClient,
-		client:           mgr.GetClient(),
-		apiReader:        mgr.GetAPIReader(),
-		cache:            mgr.GetCache(), // Informer cache
-		recorder:         mgr.GetEventRecorderFor("fleet-daemon"),
-		revisionsEnabled: revisionsEnabled,
+		rcClient:  rcClient,
+		client:    mgr.GetClient(),
+		apiReader: mgr.GetAPIReader(),
+		cache:     mgr.GetCache(), // Informer cache
+		recorder:  mgr.GetEventRecorderFor("fleet-daemon"),
 		managedAgentInstallationTaskRunner: func(task func()) {
 			go task()
 		},
 		configs:                         make(map[string]installerConfig),
-		statusUpdates:                   make(chan ddaStatusSnapshot, 128),
 		managedAgentInstallationUpdates: make(chan struct{}, 1),
 	}
 	for _, option := range options {
@@ -128,10 +130,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if d.managedAgentInstallationIdentity.Configured() && d.managedAgentInstallationNamespace == "" {
 		return fmt.Errorf("fleet daemon requires a managed Agent installation namespace")
 	}
-	if err := d.installDDAStatusForwarder(ctx); err != nil {
-		return err
-	}
-	logger.Info("DDA status forwarder initialized")
 	if d.managedAgentInstallationIntentsEnabled {
 		if err := d.rehydrateManagedAgentInstallationState(ctx); err != nil {
 			logger.Error(err, "Failed to rehydrate managed Agent installer state")
@@ -139,8 +137,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 	} else if err := d.rehydrateInstallerState(ctx); err != nil {
 		logger.Error(err, "Failed to rehydrate installer state from existing DatadogAgents")
 	}
-	go newOperationTracker(d).run(ctx)
-	logger.Info("DDA status worker initialized")
 	if d.managedAgentInstallationIntentsEnabled {
 		go d.runManagedAgentInstallationIntentWorker(ctx)
 		if err := d.installManagedAgentInstallationIntentForwarder(ctx); err != nil {
@@ -177,99 +173,31 @@ func (d *Daemon) handleTask(ctx context.Context, req remoteAPIRequest) error {
 	// every task FA sent, including those that will be rejected below.
 	d.emitTaskReceivedEvent(ctx, req)
 
-	// Fast rejects that don't warrant waiting on the baseline. Both are re-checked
-	// below under transitionMu/taskMu as the authoritative check; this is only an
-	// optimization to skip the (up to baselineFreshnessBudget) wait below when the
-	// task would be rejected anyway.
-	d.taskMu.Lock()
-	busy := d.managedAgentInstallationActive || d.managedAgentInstallationTaskReserved
-	d.taskMu.Unlock()
-	if busy {
-		err := &stateDoesntMatchError{msg: "a DatadogAgent managed Agent installation transition is already in progress"}
-		d.emitTaskRejectedEvent(ctx, req.Params.NamespacedName, req, err.Error())
-		return err
-	}
-	if err := d.verifyExpectedState(req); err != nil {
-		d.setTaskState(req.Package, req.ID, pbgo.TaskState_INVALID_STATE, err)
-		d.emitTaskRejectedEvent(ctx, req.Params.NamespacedName, req, err.Error())
-		return err
-	}
-
-	// Wait for a fresh baseline before acquiring any lock. This can take up to
-	// baselineFreshnessBudget, and must not block other DDAs' tasks or the
-	// managed-Agent-installation transition path in the meantime.
-	//
-	// A start request whose signal is already on the DDA under the same
-	// experiment ID skips the poll entirely and lets planStart classify it. A
-	// stale current-revision pointer would otherwise fail all three
-	// same-ID paths with TaskState_ERROR before planStart ever ran: the clean
-	// resend must not fail on baseline-not-ready at all, and the malformed and
-	// mismatched paths must surface as INVALID_STATE, not ERROR. Skipping is
-	// safe because planStart still runs its own freshness check on its own read
-	// for the branch that actually pins a new baseline.
-	var baselineErr error
-	if req.Method == methodStartDatadogAgentExperiment && d.revisionsEnabled && req.Params.NamespacedName != (types.NamespacedName{}) {
-		if !d.hasStartSignalForExperiment(ctx, req.Params.NamespacedName, req.Params.Version) {
-			baselineErr = d.waitForBaselineFreshness(ctx, req.Params.NamespacedName)
-		}
-	}
-
 	d.transitionMu.Lock()
 	defer d.transitionMu.Unlock()
 	d.taskMu.Lock()
+	defer d.taskMu.Unlock()
 	if d.managedAgentInstallationActive || d.managedAgentInstallationTaskReserved {
 		err := &stateDoesntMatchError{msg: "a DatadogAgent managed Agent installation transition is already in progress"}
-		d.taskMu.Unlock()
 		d.emitTaskRejectedEvent(ctx, req.Params.NamespacedName, req, err.Error())
 		return err
 	}
-	// A stale task (expected state mismatch) is reported as INVALID_STATE even
-	// when the baseline is also stale, so FA sees the reason it can act on.
 	if err := d.verifyExpectedState(req); err != nil {
 		d.setTaskState(req.Package, req.ID, pbgo.TaskState_INVALID_STATE, err)
-		d.taskMu.Unlock()
 		d.emitTaskRejectedEvent(ctx, req.Params.NamespacedName, req, err.Error())
 		return err
 	}
-	if baselineErr != nil {
-		d.setTaskState(req.Package, req.ID, pbgo.TaskState_ERROR, baselineErr)
-		d.taskMu.Unlock()
-		d.emitTaskRejectedEvent(ctx, req.Params.NamespacedName, req, baselineErr.Error())
-		return baselineErr
-	}
-	pending, err := d.dispatchRemoteAPIRequest(ctx, req)
-	if err != nil {
-		// Expected and current stable/experiment configs don't match.
+	if err := d.dispatchRemoteAPIRequest(ctx, req); err != nil {
 		if _, ok := errors.AsType[*stateDoesntMatchError](err); ok {
 			d.setTaskState(req.Package, req.ID, pbgo.TaskState_INVALID_STATE, err)
 		} else {
 			d.setTaskState(req.Package, req.ID, pbgo.TaskState_ERROR, err)
 		}
-		d.taskMu.Unlock()
 		d.emitTaskRejectedEvent(ctx, req.Params.NamespacedName, req, err.Error())
 		return err
 	}
-	// The request is not relevant (stop a terminated experiment) or the desired
-	// state is already true.
-	if pending == nil {
-		// Nothing is left for the worker to wait on.
-		d.setTaskState(req.Package, req.ID, pbgo.TaskState_DONE, nil)
-		d.taskMu.Unlock()
-		// Synthesize a pendingOperation for the event message so the
-		// timeline shows both ends of this idempotent task (received +
-		// completed). There is no in-flight op because the worker is
-		// never engaged on this path.
-		d.emitTaskCompletedEvent(ctx, pendingOperation{
-			taskID: req.ID,
-			intent: pendingIntent(methodLabel(req.Method)),
-			nsn:    req.Params.NamespacedName,
-		})
-		return nil
-	}
-	// The DDA annotations are already written. From the task handler's point
-	// of view dispatch is done; the worker watches DDA status and updates
-	// Task.State.
-	d.taskMu.Unlock()
+	d.setTaskState(req.Package, req.ID, pbgo.TaskState_DONE, nil)
+	d.emitTaskCompletedEvent(ctx, req)
 	return nil
 }
 
@@ -287,17 +215,6 @@ func (d *Daemon) handleConfigs(ctx context.Context, configs map[string]installer
 	d.configs = newConfigs
 	logger.V(2).Info("Updated installer configs", "count", len(d.configs))
 	return nil
-}
-
-// getConfig returns the installer config with the given ID.
-func (d *Daemon) getConfig(id string) (installerConfig, error) {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	cfg, ok := d.configs[id]
-	if !ok {
-		return installerConfig{}, fmt.Errorf("config %s not found", id)
-	}
-	return cfg, nil
 }
 
 // verifyExpectedState checks that the config versions in the task's expected_state
@@ -318,41 +235,12 @@ func (d *Daemon) verifyExpectedState(req remoteAPIRequest) error {
 	return nil
 }
 
-// hasStartSignalForExperiment reports whether the DDA already carries a start
-// signal for experimentID, which is what makes a start request one of the
-// same-ID idempotency cases planStart classifies. A read failure reports false
-// so the caller falls back to polling freshness normally.
-func (d *Daemon) hasStartSignalForExperiment(ctx context.Context, nn types.NamespacedName, experimentID string) bool {
-	if experimentID == "" {
-		return false
-	}
-	dda := &v2alpha1.DatadogAgent{}
-	if err := d.client.Get(ctx, nn, dda); err != nil {
-		return false
-	}
-	return dda.Annotations[v2alpha1.AnnotationExperimentSignal] == v2alpha1.ExperimentSignalStart &&
-		dda.Annotations[v2alpha1.AnnotationExperimentID] == experimentID
-}
-
-func (d *Daemon) dispatchRemoteAPIRequest(ctx context.Context, req remoteAPIRequest) (*pendingOperation, error) {
+func (d *Daemon) dispatchRemoteAPIRequest(_ context.Context, req remoteAPIRequest) error {
 	switch req.Method {
-	case methodStartDatadogAgentExperiment:
-		if !d.revisionsEnabled {
-			return nil, fmt.Errorf("experiment signals require the CreateControllerRevisions and DatadogAgentInternal feature gates")
-		}
-		return d.startDatadogAgentExperiment(ctx, req)
-	case methodStopDatadogAgentExperiment:
-		if !d.revisionsEnabled {
-			return nil, fmt.Errorf("experiment signals require the CreateControllerRevisions and DatadogAgentInternal feature gates")
-		}
-		return d.stopDatadogAgentExperiment(ctx, req)
-	case methodPromoteDatadogAgentExperiment:
-		if !d.revisionsEnabled {
-			return nil, fmt.Errorf("experiment signals require the CreateControllerRevisions and DatadogAgentInternal feature gates")
-		}
-		return d.promoteDatadogAgentExperiment(ctx, req)
+	case methodStartDatadogAgentExperiment, methodStopDatadogAgentExperiment, methodPromoteDatadogAgentExperiment:
+		return errDatadogAgentExperimentsUnsupported
 	default:
-		return nil, fmt.Errorf("unknown method: %s", req.Method)
+		return fmt.Errorf("unknown method: %s", req.Method)
 	}
 }
 
@@ -402,36 +290,27 @@ func newPackageStateTask(taskID string, taskState pbgo.TaskState, taskErr error)
 	return task
 }
 
-// rehydrateInstallerState seeds the RC installer state from the
-// current DatadogAgent objects on disk. The rcClient's installer state
-// is in-memory only — after a daemon restart it would otherwise report
-// no in-progress experiment even when status.experiment.Phase is still
-// Running. That mismatch causes Fleet Automation to re-send the start
-// task and also makes reconcileTimedOutExperiment a no-op (its guard
-// `pkg.experimentConfigVersion == experiment.ID` never matches).
+// rehydrateInstallerState seeds the RC installer state from the managed
+// DatadogAgent on disk. The rcClient's installer state is in-memory only, so
+// after a daemon restart it would otherwise report no stable config.
 //
 // Reads go through the API reader (not the cache) because the informer
 // cache may not be populated yet at the moment Start runs.
 type installerStateRehydration struct {
-	stable          string
-	experiment      string
-	experimentPhase v2alpha1.ExperimentPhase
-	dda             *v2alpha1.DatadogAgent
-	unmanaged       bool
+	stable    string
+	dda       *v2alpha1.DatadogAgent
+	unmanaged bool
 }
 
 func (d *Daemon) rehydrateInstallerState(ctx context.Context) error {
-	if d.rcClient == nil {
+	if d.rcClient == nil || !d.managedAgentInstallationIdentity.Configured() {
 		return nil
-	}
-	if !d.managedAgentInstallationIdentity.Configured() {
-		return d.rehydrateLegacyInstallerState(ctx)
 	}
 	rehydration, err := d.readInstallerStateRehydration(ctx)
 	if err != nil {
 		return err
 	}
-	d.setPackageConfigVersions(packageDatadogOperator, rehydration.stable, rehydration.experiment)
+	d.setPackageConfigVersions(packageDatadogOperator, rehydration.stable, "")
 	d.recordInstallerStateRehydration(ctx, rehydration)
 	return nil
 }
@@ -470,30 +349,12 @@ func (d *Daemon) readInstallerStateRehydration(ctx context.Context) (installerSt
 		managedAgentInstallationConfigID = dda.Labels[fleetConfigIDLabel]
 	}
 	stable := managedAgentInstallationConfigID
-	experiment := ""
-	experimentPhase := v2alpha1.ExperimentPhase("")
-	exp := dda.Status.Experiment
 	if managedAgentInstallationConfigID != "" && (dda.Labels[fleetManagedAgentInstallationStateLabel] != fleetManagedAgentInstallationStateReady || dda.Annotations[fleetConfigHashAnnotation] == "") {
 		stable = fleetPartialConfigVersionPrefix + managedAgentInstallationConfigID
 	}
-	if exp != nil && exp.ID != "" && !isTerminalPhase(exp.Phase) {
-		experiment = exp.ID
-		experimentPhase = exp.Phase
-	} else if exp != nil && exp.ID != "" && exp.Phase == v2alpha1.ExperimentPhasePromoted && managedAgentInstallationConfigID != "" && managedAgentInstallationConfigID != exp.ID {
-		experiment = exp.ID
-		experimentPhase = exp.Phase
-	}
-	if stable == "" && experiment != "" {
-		stable, _ = d.getPackageConfigVersions(packageDatadogOperator)
-		if stable == "empty" || stable == remoteconfig.InstallerStateUnknownConfigVersion {
-			stable = ""
-		}
-	}
 	return installerStateRehydration{
-		stable:          stable,
-		experiment:      experiment,
-		experimentPhase: experimentPhase,
-		dda:             dda,
+		stable: stable,
+		dda:    dda,
 	}, nil
 }
 
@@ -514,42 +375,7 @@ func (d *Daemon) recordInstallerStateRehydration(ctx context.Context, rehydratio
 		"namespace", rehydration.dda.Namespace,
 		"name", rehydration.dda.Name,
 		"stableConfigVersion", rehydration.stable,
-		"experimentConfigVersion", rehydration.experiment,
 	)
-	if rehydration.experiment != "" {
-		// Pass dda directly — apiReader returned a fully-populated object,
-		// and the informer cache may not be synced yet at this point so
-		// a cache-backed lookup would silently drop this event.
-		d.emitInstallerStateRehydratedEvent(ctx, rehydration.dda, rehydration.experiment, rehydration.experimentPhase)
-	}
-}
-
-func (d *Daemon) rehydrateLegacyInstallerState(ctx context.Context) error {
-	if d.apiReader == nil {
-		return nil
-	}
-	logger := ctrl.LoggerFrom(ctx)
-	ddas := &v2alpha1.DatadogAgentList{}
-	if err := d.apiReader.List(ctx, ddas); err != nil {
-		return fmt.Errorf("list DatadogAgents: %w", err)
-	}
-	for i := range ddas.Items {
-		dda := &ddas.Items[i]
-		experiment := dda.Status.Experiment
-		if experiment == nil || experiment.ID == "" || isTerminalPhase(experiment.Phase) {
-			continue
-		}
-		stable, _ := d.getPackageConfigVersions(packageDatadogOperator)
-		d.setPackageConfigVersions(packageDatadogOperator, stable, experiment.ID)
-		logger.Info("Rehydrated installer state from DatadogAgent",
-			"namespace", dda.Namespace,
-			"name", dda.Name,
-			"experimentID", experiment.ID,
-			"phase", experiment.Phase,
-		)
-		d.emitInstallerStateRehydratedEvent(ctx, dda, experiment.ID, experiment.Phase)
-	}
-	return nil
 }
 
 // packageDatadogOperator is the RC package name the daemon reports for itself.

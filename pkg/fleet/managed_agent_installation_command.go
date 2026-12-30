@@ -12,11 +12,7 @@ import (
 	"fmt"
 
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
 
 type managedAgentInstallationCommand struct {
@@ -56,20 +52,7 @@ func (d *Daemon) validateManagedAgentInstallationCommand(command managedAgentIns
 
 func (d *Daemon) handleManagedAgentInstallationCommand(ctx context.Context, command managedAgentInstallationCommand) error {
 	d.transitionMu.Lock()
-	waitForFleet, err := d.managedAgentInstallationShouldWaitForFleet(ctx, command.Intent.DesiredState)
-	if err != nil {
-		d.transitionMu.Unlock()
-		return err
-	}
-	if waitForFleet {
-		d.taskMu.Lock()
-		d.managedAgentInstallationWaitingForFleet = true
-		d.taskMu.Unlock()
-		d.transitionMu.Unlock()
-		return nil
-	}
 	d.taskMu.Lock()
-	d.managedAgentInstallationWaitingForFleet = false
 	if d.managedAgentInstallationActive {
 		err := &stateDoesntMatchError{msg: "a DatadogAgent managed Agent installation transition is already in progress"}
 		d.taskMu.Unlock()
@@ -170,32 +153,6 @@ func (d *Daemon) executeManagedAgentInstallationCommand(ctx context.Context, com
 	d.taskMu.Unlock()
 	d.emitManagedAgentInstallationCompletedEvent(ctx, command)
 	return nil
-}
-
-func (d *Daemon) managedAgentInstallationShouldWaitForFleet(ctx context.Context, desiredState managedAgentInstallationDesiredState) (bool, error) {
-	if desiredState == managedAgentInstallationDesiredStateInstalled {
-		_, experimentConfig := d.getPackageConfigVersions(packageDatadogOperator)
-		if experimentConfig != "" {
-			return true, nil
-		}
-	}
-
-	dda := &v2alpha1.DatadogAgent{}
-	if err := d.managedAgentInstallationReader().Get(ctx, d.managedAgentInstallationTarget(), dda); err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("check managed Agent installation target for a Fleet task: %w", err)
-	}
-	if _, pending := pendingOperationFromAnnotations(client.ObjectKeyFromObject(dda), dda.Annotations); pending {
-		return true, nil
-	}
-	// Uninstall may supersede an established experiment, but not a Fleet task
-	// that is still dispatching it.
-	if desiredState == managedAgentInstallationDesiredStateAbsent {
-		return false, nil
-	}
-	return dda.Status.Experiment != nil && !isTerminalPhase(dda.Status.Experiment.Phase), nil
 }
 
 func (d *Daemon) finishManagedAgentInstallationTask(operationID string) {

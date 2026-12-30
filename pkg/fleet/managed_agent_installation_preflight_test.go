@@ -149,7 +149,7 @@ func TestManagedAgentInstallationPreflightDoesNotMatchWebhookConfigurationNameAl
 }
 
 func TestManagedAgentInstallationPreflightExcludesCurrentInstallationResources(t *testing.T) {
-	current := testFleetManagedDatadogAgent(t, "", testAddonInstallOperationID)
+	current := testFleetManagedDatadogAgent(t, testAddonInstallOperationID)
 	target := managedAgentInstallationTarget
 	current.Namespace = target.Namespace
 	current.Name = target.Name

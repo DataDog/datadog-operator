@@ -33,7 +33,7 @@ var testInstallerConfig = installerConfig{
 var testRemoteAPIRequest = remoteAPIRequest{
 	ID:     "test",
 	Method: "some_method",
-	Params: experimentParams{},
+	Params: taskParams{},
 }
 
 // callbackMock records calls made by the RC handler callbacks.

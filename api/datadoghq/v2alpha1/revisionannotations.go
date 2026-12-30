@@ -14,9 +14,10 @@ import (
 
 // DatadogAnnotations returns a copy of annotations filtered to only those
 // with `.datadoghq.com/` in the key, which are used for preview features.
-// Experiment signal annotations (experiment.datadoghq.com/) and Fleet
-// pending-operation annotations (fleet.datadoghq.com/) are excluded because
-// they are transient signals, not part of the spec snapshot.
+// Fleet annotations (fleet.datadoghq.com/) are excluded because they are
+// managed installation bookkeeping, not part of the spec snapshot.
+// experiment.datadoghq.com/ is excluded so annotations left by the removed
+// DatadogAgent experiment feature do not create new revisions.
 //
 // Returns nil for an empty filtered set so empty and absent annotation maps
 // hash consistently.
@@ -59,24 +60,7 @@ type RevisionSnapshot struct {
 // BuildRevisionSnapshot marshals a RevisionSnapshot from spec and annotations.
 // Spec must be the raw, user-submitted spec (not the in-memory defaulted copy)
 // so that snapshot comparisons are unaffected by defaulting.
-//
-// This lives in the API package rather than the controller because the Fleet
-// daemon computes the same hash at plan time that the reconciler validates
-// against; a second implementation would be free to drift and defeat the pin.
 func BuildRevisionSnapshot(spec DatadogAgentSpec, allAnnotations map[string]string) ([]byte, error) {
 	snap := RevisionSnapshot{Spec: spec, Annotations: DatadogAnnotations(allAnnotations)}
 	return json.Marshal(snap)
-}
-
-// ComputeSpecHash returns the sha256 hex digest of the canonical revision
-// snapshot (raw spec + filtered Datadog annotations) — the same bytes stored
-// in a ControllerRevision — so hash equality and revision payload equality
-// mean the same thing.
-func ComputeSpecHash(spec DatadogAgentSpec, allAnnotations map[string]string) (string, error) {
-	snapBytes, err := BuildRevisionSnapshot(spec, allAnnotations)
-	if err != nil {
-		return "", fmt.Errorf("failed to build revision snapshot: %w", err)
-	}
-	sum := sha256.Sum256(snapBytes)
-	return fmt.Sprintf("%x", sum), nil
 }

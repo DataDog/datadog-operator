@@ -23,44 +23,32 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
 
-// manageRevision creates a ControllerRevision snapshot of the current spec and
-// garbage collects old revisions. Must be called after manageExperiment.
+// manageRevision ensures a ControllerRevision snapshots the raw spec plus
+// Datadog annotations, garbage collects older revisions, and returns the
+// revision name and annotations hash for the status.currentRevision fields.
 //
 // rawSpec is the user-submitted spec (before in-memory defaulting is applied)
 // and is what gets stored in the ControllerRevision snapshot; instance is
 // still used for labels, annotations, and object identity, which are
 // unaffected by defaulting.
-func (r *Reconciler) manageRevision(ctx context.Context, instance *v2alpha1.DatadogAgent, rawSpec v2alpha1.DatadogAgentSpec, revList []appsv1.ControllerRevision, newStatus *v2alpha1.DatadogAgentStatus) (err error) {
+func (r *Reconciler) manageRevision(ctx context.Context, instance *v2alpha1.DatadogAgent, rawSpec v2alpha1.DatadogAgentSpec, revList []appsv1.ControllerRevision) (revName string, annotationsHash string, err error) {
 	span, ctx := trace.StartSpan(ctx)
 	defer trace.FinishSpan(span, &err)
 
-	revName, err := r.ensureRevision(ctx, instance, rawSpec, revList)
+	revName, err = r.ensureRevision(ctx, instance, rawSpec, revList)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 
-	pins := map[string]bool{revName: true}
-	var checkpoint *v2alpha1.ExperimentCheckpoint
-	var phase v2alpha1.ExperimentPhase
-	if newStatus != nil && newStatus.Experiment != nil {
-		checkpoint = newStatus.Experiment.Checkpoint
-		phase = newStatus.Experiment.Phase
-	}
-	if checkpoint != nil {
-		if !isTerminalPhase(phase) {
-			pins[checkpoint.RollbackTargetRevision] = true
-		}
-	} else if pending := instance.GetAnnotations()[v2alpha1.AnnotationExperimentRollbackTargetRevision]; pending != "" {
-		// A start or rollback signal is pending and status has not copied
-		// the checkpoint yet; keep the nominated baseline alive so it isn't
-		// GC'd out from under the in-flight signal.
-		pins[pending] = true
+	annotationsHash, err = v2alpha1.DatadogAnnotationsHash(instance.GetAnnotations())
+	if err != nil {
+		return "", "", fmt.Errorf("failed to hash Datadog annotations: %w", err)
 	}
 
-	if err := r.gcOldRevisions(ctx, pins, revList); err != nil {
+	if err := r.gcOldRevisions(ctx, map[string]bool{revName: true}, revList); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "Failed to garbage collect old ControllerRevisions, will retry on next reconcile")
 	}
-	return nil
+	return revName, annotationsHash, nil
 }
 
 // ownedByDDA reports whether rev is a ControllerRevision owned by dda: same
@@ -82,62 +70,35 @@ func ownedByDDA(rev *appsv1.ControllerRevision, dda *v2alpha1.DatadogAgent) bool
 	return false
 }
 
-// publishCurrentRevisionBarrier ensures a ControllerRevision exists for the
-// current raw spec plus Datadog-owned annotations, then durably publishes the
-// resulting pointer to status.currentRevision (plus its freshness fields) via
-// a dedicated status patch. This runs before experiment handling so Fleet
-// always reads a fresh, freshness-checkable baseline rather than waiting for
-// the terminal status update at the end of the reconcile.
-//
-// The patch target is a deep copy of instance, never instance itself: the API
-// server's response to the patch carries the persisted, undefaulted spec, and
-// decoding that response into instance would clobber the in-memory defaulting
-// already applied earlier in the reconcile.
-func (r *Reconciler) publishCurrentRevisionBarrier(
-	ctx context.Context,
-	instance *v2alpha1.DatadogAgent,
-	rawSpec v2alpha1.DatadogAgentSpec,
-	revList []appsv1.ControllerRevision,
-) (revName string, annotationsHash string, err error) {
-	revName, err = r.ensureRevision(ctx, instance, rawSpec, revList)
-	if err != nil {
-		return "", "", err
-	}
-
-	annotationsHash, err = v2alpha1.DatadogAnnotationsHash(instance.GetAnnotations())
-	if err != nil {
-		return "", "", fmt.Errorf("failed to hash Datadog annotations: %w", err)
-	}
-
-	if instance.Status.CurrentRevision == revName &&
-		instance.Status.CurrentRevisionObservedGeneration == instance.Generation &&
-		instance.Status.CurrentRevisionObservedAnnotationsHash == annotationsHash {
-		return revName, annotationsHash, nil
-	}
-
-	patchTarget := instance.DeepCopy()
-	original := patchTarget.DeepCopy()
-	patchTarget.Status.CurrentRevision = revName
-	patchTarget.Status.CurrentRevisionObservedGeneration = instance.Generation
-	patchTarget.Status.CurrentRevisionObservedAnnotationsHash = annotationsHash
-
-	if err := r.client.Status().Patch(ctx, patchTarget, client.MergeFrom(original)); err != nil {
-		return "", "", fmt.Errorf("failed to publish current revision pointer: %w", err)
-	}
-	instance.ResourceVersion = patchTarget.ResourceVersion
-
-	return revName, annotationsHash, nil
-}
-
-// applyCurrentRevisionPointer mirrors the barrier's published pointer onto a
-// status object. Called against instance.Status, newDDAStatus, and
-// ddaStatusCopy so that no downstream error path in reconcileInstance can
-// write the pointer back to empty by reusing a status copy captured before
-// the barrier ran.
+// applyCurrentRevisionPointer sets the current revision pointer on a status
+// object. Called against both newDDAStatus and ddaStatusCopy so that every
+// status write in reconcileInstance, including error paths, carries it.
 func applyCurrentRevisionPointer(status *v2alpha1.DatadogAgentStatus, revName string, observedGeneration int64, annotationsHash string) {
 	status.CurrentRevision = revName
 	status.CurrentRevisionObservedGeneration = observedGeneration
 	status.CurrentRevisionObservedAnnotationsHash = annotationsHash
+}
+
+// deleteAllRevisions deletes every ControllerRevision owned by instance. It is
+// used when CreateControllerRevisions has been turned off after being on.
+func (r *Reconciler) deleteAllRevisions(ctx context.Context, instance *v2alpha1.DatadogAgent) error {
+	revList, err := r.listRevisions(ctx, instance)
+	if err != nil {
+		return err
+	}
+	logger := ctrl.LoggerFrom(ctx)
+	for i := range revList {
+		rev := &revList[i]
+		logger.Info("Deleting ControllerRevision because ControllerRevisions are disabled",
+			"object.kind", "ControllerRevision",
+			"object.namespace", rev.Namespace,
+			"object.name", rev.Name,
+		)
+		if err := r.client.Delete(ctx, rev); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed to delete ControllerRevision %s: %w", rev.Name, err)
+		}
+	}
+	return nil
 }
 
 func (r *Reconciler) listRevisions(ctx context.Context, instance *v2alpha1.DatadogAgent) ([]appsv1.ControllerRevision, error) {
@@ -273,11 +234,8 @@ func (r *Reconciler) ensureRevision(
 // gcOldRevisions deletes all but the pinned revisions and the single most
 // recent unpinned one (kept as "previous").
 //
-// pins is a set of revision names that must never be deleted: the caller
-// includes status.currentRevision, the active experiment checkpoint's
-// rollback target (while non-terminal), and a pending start/rollback
-// signal's rollback-target annotation before status has copied the
-// checkpoint.
+// pins is a set of revision names that must never be deleted, such as the
+// current revision.
 func (r *Reconciler) gcOldRevisions(
 	ctx context.Context,
 	pins map[string]bool,

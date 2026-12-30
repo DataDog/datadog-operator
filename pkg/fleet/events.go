@@ -35,8 +35,6 @@ const (
 	eventReasonRemoteTaskCompleted         = "RemoteTaskCompleted"
 	eventReasonManagedInstallationRejected = "ManagedAgentInstallationRejected"
 	eventReasonManagedInstallationComplete = "ManagedAgentInstallationCompleted"
-	eventReasonLocalTerminationPublishedRC = "LocalTerminationPublishedToRC"
-	eventReasonInstallerStateRehydrated    = "InstallerStateRehydrated"
 )
 
 // recordDDAEventf records a Kubernetes event on a DDA the caller has
@@ -82,14 +80,14 @@ func (d *Daemon) emitDDAEventf(ctx context.Context, nsn types.NamespacedName, ev
 func (d *Daemon) emitTaskReceivedEvent(ctx context.Context, req remoteAPIRequest) {
 	d.emitDDAEventf(ctx, req.Params.NamespacedName,
 		corev1.EventTypeNormal, eventReasonRemoteTaskReceived,
-		"Received %s task %q for experiment %q", methodLabel(req.Method), req.ID, req.Params.Version)
+		"Received task %q (%s)", req.ID, req.Method)
 }
 
 // emitTaskRejectedEvent records that handleTask refused a task.
 func (d *Daemon) emitTaskRejectedEvent(ctx context.Context, nsn types.NamespacedName, req remoteAPIRequest, reason string) {
 	d.emitDDAEventf(ctx, nsn,
 		corev1.EventTypeWarning, eventReasonRemoteTaskRejected,
-		"Rejected task %q (%s): %s", req.ID, methodLabel(req.Method), reason)
+		"Rejected task %q (%s): %s", req.ID, req.Method, reason)
 }
 
 func (d *Daemon) emitManagedAgentInstallationRejectedEvent(ctx context.Context, command managedAgentInstallationCommand, reason string) {
@@ -106,49 +104,8 @@ func (d *Daemon) emitManagedAgentInstallationCompletedEvent(ctx context.Context,
 
 // emitTaskCompletedEvent records that the daemon reported DONE for a
 // Fleet task to RC. Fires after setTaskState(DONE) commits.
-func (d *Daemon) emitTaskCompletedEvent(ctx context.Context, op pendingOperation) {
-	d.emitDDAEventf(ctx, op.nsn,
+func (d *Daemon) emitTaskCompletedEvent(ctx context.Context, req remoteAPIRequest) {
+	d.emitDDAEventf(ctx, req.Params.NamespacedName,
 		corev1.EventTypeNormal, eventReasonRemoteTaskCompleted,
-		"Task %q (%s) reported to Fleet Automation as DONE", op.taskID, op.intent)
-}
-
-// emitLocalTerminationPublishedEvent records that reconcileLocallyTerminatedExperiment
-// successfully published a controller-driven terminal state (timeout or abort)
-// to RC — both task-state ERROR on StartTaskID and experimentConfigVersion
-// clear have shipped.
-func (d *Daemon) emitLocalTerminationPublishedEvent(ctx context.Context, nsn types.NamespacedName, experimentID, reason string) {
-	d.emitDDAEventf(ctx, nsn,
-		corev1.EventTypeNormal, eventReasonLocalTerminationPublishedRC,
-		"Published locally-terminated experiment %q (%s) to Fleet Automation", experimentID, reason)
-}
-
-// emitInstallerStateRehydratedEvent records that the daemon's installer
-// state was seeded from an existing DDA's Status.Experiment on startup
-// (recovery after a daemon restart mid-experiment).
-//
-// Takes the DDA object directly rather than a NamespacedName because
-// rehydrate runs before the informer cache is synced; the cache-backed
-// lookup in emitDDAEventf would NotFound and the event would be silently
-// dropped. The dda passed here comes from apiReader.List in
-// rehydrateInstallerState, so the recorder receives a fully-populated
-// object reference.
-func (d *Daemon) emitInstallerStateRehydratedEvent(ctx context.Context, dda *v2alpha1.DatadogAgent, experimentID string, phase v2alpha1.ExperimentPhase) {
-	d.recordDDAEventf(ctx, dda,
-		corev1.EventTypeNormal, eventReasonInstallerStateRehydrated,
-		"Rehydrated installer state from DatadogAgent: experiment %q (phase %s)", experimentID, phase)
-}
-
-// methodLabel maps the wire-format Fleet method to a short word for the
-// event message (start / stop / promote / <method>).
-func methodLabel(method string) string {
-	switch method {
-	case methodStartDatadogAgentExperiment:
-		return "start"
-	case methodStopDatadogAgentExperiment:
-		return "stop"
-	case methodPromoteDatadogAgentExperiment:
-		return "promote"
-	default:
-		return method
-	}
+		"Task %q (%s) reported to Fleet Automation as DONE", req.ID, req.Method)
 }

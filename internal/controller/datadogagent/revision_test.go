@@ -22,7 +22,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
 )
 
 func newRevisionTestScheme(t *testing.T) *runtime.Scheme {
@@ -336,7 +335,7 @@ func TestManageRevision_CreatesRevision(t *testing.T) {
 	r, _ := newRevisionTestReconciler(t)
 
 	instanceA := newRevisionTestOwner("test-dda", "default")
-	err := r.manageRevision(context.Background(), instanceA, instanceA.Spec, mustListRevisions(t, r, instanceA), nil)
+	_, _, err := r.manageRevision(context.Background(), instanceA, instanceA.Spec, mustListRevisions(t, r, instanceA))
 	require.NoError(t, err)
 
 	revList := mustListRevisions(t, r, instanceA)
@@ -346,7 +345,7 @@ func TestManageRevision_CreatesRevision(t *testing.T) {
 	instanceB := newRevisionTestOwner("test-dda", "default")
 	instanceB.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{}}
 
-	err = r.manageRevision(context.Background(), instanceB, instanceB.Spec, mustListRevisions(t, r, instanceB), nil)
+	_, _, err = r.manageRevision(context.Background(), instanceB, instanceB.Spec, mustListRevisions(t, r, instanceB))
 	require.NoError(t, err)
 
 	revList = mustListRevisions(t, r, instanceB)
@@ -357,9 +356,9 @@ func TestManageRevision_Idempotent(t *testing.T) {
 	r, _ := newRevisionTestReconciler(t)
 	instance := newRevisionTestOwner("test-dda", "default")
 
-	err := r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance), nil)
+	_, _, err := r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance))
 	require.NoError(t, err)
-	err = r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance), nil)
+	_, _, err = r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance))
 	require.NoError(t, err)
 
 	revList := mustListRevisions(t, r, instance)
@@ -373,7 +372,7 @@ func TestManageRevision_CurrentDeletedIsRecreated(t *testing.T) {
 	r, c := newRevisionTestReconciler(t)
 	instance := newRevisionTestOwner("test-dda", "default")
 
-	err := r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance), nil)
+	_, _, err := r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance))
 	require.NoError(t, err)
 
 	revList := mustListRevisions(t, r, instance)
@@ -384,7 +383,7 @@ func TestManageRevision_CurrentDeletedIsRecreated(t *testing.T) {
 	require.NoError(t, c.Delete(context.Background(), &revList[0]))
 
 	// Next reconcile should re-create the revision.
-	err = r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance), nil)
+	_, _, err = r.manageRevision(context.Background(), instance, instance.Spec, mustListRevisions(t, r, instance))
 	require.NoError(t, err)
 
 	revList = mustListRevisions(t, r, instance)
@@ -405,9 +404,9 @@ func TestManageRevision_PreviousDeletedContinuesNormally(t *testing.T) {
 	instanceB := newRevisionTestOwner("test-dda", "default")
 	instanceB.Spec = v2alpha1.DatadogAgentSpec{Global: &v2alpha1.GlobalConfig{}}
 
-	err := r.manageRevision(context.Background(), instanceA, instanceA.Spec, mustListRevisions(t, r, instanceA), nil)
+	_, _, err := r.manageRevision(context.Background(), instanceA, instanceA.Spec, mustListRevisions(t, r, instanceA))
 	require.NoError(t, err)
-	err = r.manageRevision(context.Background(), instanceB, instanceB.Spec, mustListRevisions(t, r, instanceB), nil)
+	_, _, err = r.manageRevision(context.Background(), instanceB, instanceB.Spec, mustListRevisions(t, r, instanceB))
 	require.NoError(t, err)
 
 	revList := mustListRevisions(t, r, instanceB)
@@ -423,7 +422,7 @@ func TestManageRevision_PreviousDeletedContinuesNormally(t *testing.T) {
 	require.NoError(t, c.Delete(context.Background(), &prev))
 
 	// Next reconcile on the same spec should succeed and keep only the current.
-	err = r.manageRevision(context.Background(), instanceB, instanceB.Spec, mustListRevisions(t, r, instanceB), nil)
+	_, _, err = r.manageRevision(context.Background(), instanceB, instanceB.Spec, mustListRevisions(t, r, instanceB))
 	require.NoError(t, err)
 
 	revList = mustListRevisions(t, r, instanceB)
@@ -432,7 +431,7 @@ func TestManageRevision_PreviousDeletedContinuesNormally(t *testing.T) {
 }
 
 // TestGCOldRevisions_AlwaysKeepsPrevious verifies that GC always keeps the
-// current and previous revisions regardless of experiment phase.
+// current and previous revisions.
 func TestGCOldRevisions_AlwaysKeepsPrevious(t *testing.T) {
 	r, c := newRevisionTestReconciler(t)
 
@@ -507,42 +506,6 @@ func TestEnsureRevision_CommonLabelsApplied(t *testing.T) {
 	assert.Equal(t, "ops", rev.Labels["cost-center"], "extraLabel cost-center must be on ControllerRevision")
 	// Operator-owned label must still be present and not overridden
 	assert.Equal(t, "datadog", rev.Labels["agent.datadoghq.com/datadogagent"])
-}
-
-// TestBarrier_StatusPatchDoesNotClobberDefaultedSpec guards against a
-// regression where publishCurrentRevisionBarrier's status patch is issued
-// against the defaulted `instance` directly instead of a throwaway deep
-// copy. The fake client's Patch response decodes the object as persisted on
-// the server (the raw, undefaulted spec); if that response were decoded into
-// `instance` itself, the caller's in-memory defaulting would be silently
-// clobbered immediately after the barrier runs.
-func TestBarrier_StatusPatchDoesNotClobberDefaultedSpec(t *testing.T) {
-	scheme := newRevisionTestScheme(t)
-	c := fake.NewClientBuilder().
-		WithScheme(scheme).
-		WithStatusSubresource(&v2alpha1.DatadogAgent{}).
-		Build()
-	r := &Reconciler{client: c, scheme: scheme}
-
-	raw := newRevisionTestOwner("test-dda", "default")
-	raw.Spec = v2alpha1.DatadogAgentSpec{}
-	require.NoError(t, c.Create(context.Background(), raw))
-
-	// Mirror reconcileInstance: rawSpec is captured before defaulting,
-	// instance carries the defaulted copy.
-	rawSpec := raw.Spec
-	instance := raw.DeepCopy()
-	defaults.DefaultDatadogAgentSpec(&instance.Spec)
-	require.NotNil(t, instance.Spec.Global)
-	require.NotNil(t, instance.Spec.Global.Registry, "defaulting must set a registry for this assertion to be meaningful")
-
-	revName, hash, err := r.publishCurrentRevisionBarrier(context.Background(), instance, rawSpec, nil)
-	require.NoError(t, err)
-	assert.NotEmpty(t, revName)
-	assert.NotEmpty(t, hash)
-
-	require.NotNil(t, instance.Spec.Global, "status patch response must not clobber in-memory defaulting")
-	assert.NotNil(t, instance.Spec.Global.Registry, "defaulted registry must survive the barrier's status patch")
 }
 
 func TestEnsureRevision_CommonLabels_CannotOverrideOperatorKey(t *testing.T) {

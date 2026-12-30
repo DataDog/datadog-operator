@@ -37,8 +37,6 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.DogstatsdFeatureConfig":                     schema_datadog_operator_api_datadoghq_v2alpha1_DogstatsdFeatureConfig(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ErrorTrackingStandalone":                    schema_datadog_operator_api_datadoghq_v2alpha1_ErrorTrackingStandalone(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.EventCollectionFeatureConfig":               schema_datadog_operator_api_datadoghq_v2alpha1_EventCollectionFeatureConfig(ref),
-		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentCheckpoint":                       schema_datadog_operator_api_datadoghq_v2alpha1_ExperimentCheckpoint(ref),
-		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentStatus":                           schema_datadog_operator_api_datadoghq_v2alpha1_ExperimentStatus(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.FIPSConfig":                                 schema_datadog_operator_api_datadoghq_v2alpha1_FIPSConfig(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.GPUDriverEventsConfig":                      schema_datadog_operator_api_datadoghq_v2alpha1_GPUDriverEventsConfig(ref),
 		"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.GlobalConfig":                               schema_datadog_operator_api_datadoghq_v2alpha1_GlobalConfig(ref),
@@ -767,12 +765,6 @@ func schema_datadog_operator_api_datadoghq_v2alpha1_DatadogAgentStatus(ref commo
 							Ref:         ref("github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.RemoteConfigConfiguration"),
 						},
 					},
-					"experiment": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Experiment tracks the state of an active or recent Fleet Automation experiment.",
-							Ref:         ref("github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentStatus"),
-						},
-					},
 					"clusterProvider": {
 						SchemaProps: spec.SchemaProps{
 							Description: "ClusterProvider is the detected (or user-specified) cluster provider used to apply provider-specific configuration (e.g. control plane monitoring). Empty means no provider was detected or configured.",
@@ -805,7 +797,7 @@ func schema_datadog_operator_api_datadoghq_v2alpha1_DatadogAgentStatus(ref commo
 			},
 		},
 		Dependencies: []string{
-			"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.DaemonSetStatus", "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.DeploymentStatus", "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentStatus", "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.RemoteConfigConfiguration", "k8s.io/apimachinery/pkg/apis/meta/v1.Condition"},
+			"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.DaemonSetStatus", "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.DeploymentStatus", "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.RemoteConfigConfiguration", "k8s.io/apimachinery/pkg/apis/meta/v1.Condition"},
 	}
 }
 
@@ -1304,91 +1296,6 @@ func schema_datadog_operator_api_datadoghq_v2alpha1_EventCollectionFeatureConfig
 		},
 		Dependencies: []string{
 			"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.EventTypes"},
-	}
-}
-
-func schema_datadog_operator_api_datadoghq_v2alpha1_ExperimentCheckpoint(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "ExperimentCheckpoint is recorded exactly once when an experiment enters phase=running. Both fields are required when the checkpoint is present, so that \"half a checkpoint\" is never a valid in-flight state.",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"rollbackTargetRevision": {
-						SchemaProps: spec.SchemaProps{
-							Description: "RollbackTargetRevision is the pre-experiment baseline ControllerRevision.",
-							Default:     "",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"expectedSpecHash": {
-						SchemaProps: spec.SchemaProps{
-							Description: "ExpectedSpecHash is sha256 hex over the canonical revision snapshot of the raw experiment spec plus selected raw Datadog annotations.",
-							Default:     "",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-				},
-				Required: []string{"rollbackTargetRevision", "expectedSpecHash"},
-			},
-		},
-	}
-}
-
-func schema_datadog_operator_api_datadoghq_v2alpha1_ExperimentStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "ExperimentStatus defines the state of a Fleet Automation experiment.",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"phase": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Phase is the current state of the experiment.",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"id": {
-						SchemaProps: spec.SchemaProps{
-							Description: "ID is the RC task ID that triggered this experiment state.",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"startedAt": {
-						SchemaProps: spec.SchemaProps{
-							Description: "StartedAt is the wall-clock time at which the experiment first transitioned to phase=Running. Used as the anchor for the experiment timeout. Decoupled from ControllerRevision metadata so the timeout decision does not depend on revision creation timestamps (which can be stale for re-used revisions).",
-							Ref:         ref("k8s.io/apimachinery/pkg/apis/meta/v1.Time"),
-						},
-					},
-					"startTaskID": {
-						SchemaProps: spec.SchemaProps{
-							Description: "StartTaskID is the Fleet Automation task identifier that drove the transition into phase=Running. Captured from the daemon's pending annotations and preserved across daemon restarts. On local timeout the daemon uses it to report TaskState_ERROR for the original start task, so Fleet Automation gets an explicit terminal failure tied to the task it sent rather than inferring termination from a cleared experimentConfigVersion.",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"terminationReason": {
-						SchemaProps: spec.SchemaProps{
-							Description: "TerminationReason records why a terminal experiment ended. Set when Phase is \"terminated\" or \"aborted\" and a cause should be reported.",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"checkpoint": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Checkpoint holds the baseline and expected live experiment snapshot. Required while Phase is \"running\"; retained on terminal phases for audit.",
-							Ref:         ref("github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentCheckpoint"),
-						},
-					},
-				},
-			},
-		},
-		Dependencies: []string{
-			"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1.ExperimentCheckpoint", "k8s.io/apimachinery/pkg/apis/meta/v1.Time"},
 	}
 }
 

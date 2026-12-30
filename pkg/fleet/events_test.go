@@ -23,7 +23,7 @@ import (
 func fakeRecorderDaemon(t *testing.T, dda *v2alpha1.DatadogAgent) (*Daemon, *record.FakeRecorder) {
 	t.Helper()
 	rec := record.NewFakeRecorder(16)
-	d, _ := testDaemon(dda, nil)
+	d, _ := testDaemon(dda)
 	d.recorder = rec
 	return d, rec
 }
@@ -39,19 +39,17 @@ func drainOneDaemonEvent(t *testing.T, rec *record.FakeRecorder) (event string, 
 }
 
 func TestEmitDaemonEvent_DisabledByDefault(t *testing.T) {
-	dda := testDDAObject(v2alpha1.ExperimentPhaseRunning)
+	dda := testDDAObject()
 	d, rec := fakeRecorderDaemon(t, dda)
 
-	d.emitTaskReceivedEvent(context.Background(), testStartRequest())
-	d.emitTaskCompletedEvent(context.Background(), pendingOperation{
-		taskID: "t1", intent: pendingIntentStart, nsn: testDDANSN,
-	})
+	d.emitTaskReceivedEvent(context.Background(), testExperimentTaskRequest())
+	d.emitTaskCompletedEvent(context.Background(), testExperimentTaskRequest())
 
 	_, got := drainOneDaemonEvent(t, rec)
 	assert.False(t, got, "no events emitted when DD_FLEET_MANAGEMENT_EVENTS_ENABLED is unset")
 }
 
-// TestEmitDaemonEvent_AllReasons drives each of the five daemon-side
+// TestEmitDaemonEvent_AllReasons drives each of the daemon-side
 // helpers under DD_FLEET_MANAGEMENT_EVENTS_ENABLED=true and asserts the
 // reason + a substring of the message. The fake recorder's channel
 // receives events in `<Type> <Reason> <Message>` form.
@@ -68,63 +66,38 @@ func TestEmitDaemonEvent_AllReasons(t *testing.T) {
 		{
 			name: "RemoteTaskReceived",
 			emit: func(d *Daemon) {
-				d.emitTaskReceivedEvent(context.Background(), testStartRequest())
+				d.emitTaskReceivedEvent(context.Background(), testExperimentTaskRequest())
 			},
 			wantReason: eventReasonRemoteTaskReceived,
 			wantType:   "Normal",
-			wantInMsg:  "start",
+			wantInMsg:  methodStartDatadogAgentExperiment,
 		},
 		{
 			name: "RemoteTaskRejected",
 			emit: func(d *Daemon) {
-				d.emitTaskRejectedEvent(context.Background(), testDDANSN, testStartRequest(),
-					"experiment already terminated")
+				d.emitTaskRejectedEvent(context.Background(), testDDANSN, testExperimentTaskRequest(),
+					errDatadogAgentExperimentsUnsupported.Error())
 			},
 			wantReason: eventReasonRemoteTaskRejected,
 			wantType:   "Warning",
-			wantInMsg:  "experiment already terminated",
+			wantInMsg:  errDatadogAgentExperimentsUnsupported.Error(),
 		},
 		{
 			name: "RemoteTaskCompleted",
 			emit: func(d *Daemon) {
-				d.emitTaskCompletedEvent(context.Background(), pendingOperation{
-					taskID:       "task-xyz",
-					intent:       pendingIntentStart,
-					nsn:          testDDANSN,
-					experimentID: testExperimentID,
-					packageName:  "datadog-operator",
-				})
+				req := testExperimentTaskRequest()
+				req.ID = "task-xyz"
+				d.emitTaskCompletedEvent(context.Background(), req)
 			},
 			wantReason: eventReasonRemoteTaskCompleted,
 			wantType:   "Normal",
 			wantInMsg:  "task-xyz",
 		},
-		{
-			name: "LocalTerminationPublishedToRC",
-			emit: func(d *Daemon) {
-				d.emitLocalTerminationPublishedEvent(context.Background(), testDDANSN,
-					testExperimentID, "experiment "+testExperimentID+" timed out")
-			},
-			wantReason: eventReasonLocalTerminationPublishedRC,
-			wantType:   "Normal",
-			wantInMsg:  "timed out",
-		},
-		{
-			name: "InstallerStateRehydrated",
-			emit: func(d *Daemon) {
-				dda := testDDAObject(v2alpha1.ExperimentPhaseRunning)
-				d.emitInstallerStateRehydratedEvent(context.Background(), dda,
-					testExperimentID, v2alpha1.ExperimentPhaseRunning)
-			},
-			wantReason: eventReasonInstallerStateRehydrated,
-			wantType:   "Normal",
-			wantInMsg:  string(v2alpha1.ExperimentPhaseRunning),
-		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			dda := testDDAObject(v2alpha1.ExperimentPhaseRunning)
+			dda := testDDAObject()
 			d, rec := fakeRecorderDaemon(t, dda)
 
 			tc.emit(d)
@@ -155,64 +128,39 @@ func TestEmitDDAEvent_NoLookupWhenDisabled(t *testing.T) {
 	assert.False(t, got, "no event when env var is unset; also no panic from nil client")
 }
 
-// TestHandleTask_IdempotentDONE_EmitsCompletedEvent verifies that the
-// immediate-DONE path in handleTask (pending == nil, err == nil) emits
-// both the incoming-edge RemoteTaskReceived event AND a terminal
-// RemoteTaskCompleted event. Without the latter, idempotent retries
-// of an already-running experiment would show as half-finished on the
-// kubectl-events timeline.
-func TestHandleTask_IdempotentDONE_EmitsCompletedEvent(t *testing.T) {
+func TestHandleTask_RejectedExperimentEmitsEvents(t *testing.T) {
 	t.Setenv(envFleetManagementEventsEnabled, "true")
 
-	// DDA already in Running with the target experiment ID — so the
-	// next start task for the same ID is an idempotent no-op that goes
-	// straight to TaskState_DONE without engaging the worker.
-	dda := testDDAObject(v2alpha1.ExperimentPhaseRunning)
+	dda := testDDAObject()
 	d, rec := fakeRecorderDaemon(t, dda)
 	d.rcClient = &mockRCClient{state: []*pbgo.PackageState{{Package: "datadog-operator"}}}
-	d.configs = testInstallerConfigWithDDA()
 
-	req := testStartRequest()
-	req.Params.Version = testExperimentID
+	req := testExperimentTaskRequest()
+	require.ErrorIs(t, d.handleTask(context.Background(), req), errDatadogAgentExperimentsUnsupported)
 
-	require.NoError(t, d.handleTask(context.Background(), req))
-
-	// Expect two events, in order: RemoteTaskReceived then RemoteTaskCompleted.
 	ev1, got1 := drainOneDaemonEvent(t, rec)
 	require.True(t, got1, "RemoteTaskReceived should fire on handleTask entry")
 	assert.Contains(t, ev1, eventReasonRemoteTaskReceived)
 
 	ev2, got2 := drainOneDaemonEvent(t, rec)
-	require.True(t, got2, "RemoteTaskCompleted should fire on the immediate-DONE path")
-	assert.Contains(t, ev2, eventReasonRemoteTaskCompleted)
-	assert.Contains(t, ev2, req.ID, "completed event should reference the task ID")
+	require.True(t, got2, "RemoteTaskRejected should fire when the task is rejected")
+	assert.Contains(t, ev2, eventReasonRemoteTaskRejected)
+	assert.Contains(t, ev2, req.ID)
 }
 
-// TestRehydrate_EmitsEventDespiteEmptyCache is the regression test for
-// the cache-vs-apiReader bug. rehydrateInstallerState runs at daemon
-// startup before the informer cache is synced, but the original
-// emitDDAEventf did a cache-backed Get to look up the DDA for the
-// event's involvedObject reference. The Get returned NotFound on a
-// not-yet-synced cache and the event was silently dropped — exactly
-// at the moment it would have been most useful.
-//
-// The fix passes the apiReader-fetched DDA directly to the recorder,
-// bypassing the cache entirely.
-func TestRehydrate_EmitsEventDespiteEmptyCache(t *testing.T) {
+// TestRecordDDAEvent_DoesNotUseClient verifies recordDDAEventf records on the
+// given object without a client lookup, for callers that read the DDA before
+// the informer cache is synced.
+func TestRecordDDAEvent_DoesNotUseClient(t *testing.T) {
 	t.Setenv(envFleetManagementEventsEnabled, "true")
 
-	// Recorder is wired; client is intentionally nil — we must NOT touch
-	// the cache during rehydrate event emission. If the implementation
-	// regresses to cache lookup, this nil dereference would panic.
 	rec := record.NewFakeRecorder(4)
 	d := &Daemon{recorder: rec}
 
-	dda := testDDAObject(v2alpha1.ExperimentPhaseRunning)
-	d.emitInstallerStateRehydratedEvent(context.Background(), dda,
-		testExperimentID, v2alpha1.ExperimentPhaseRunning)
+	d.recordDDAEventf(context.Background(), testDDAObject(), "Normal", "TestReason", "message %s", "body")
 
 	ev, got := drainOneDaemonEvent(t, rec)
-	require.True(t, got, "rehydrate event must fire even when cache is empty")
-	assert.Contains(t, ev, eventReasonInstallerStateRehydrated)
-	assert.Contains(t, ev, testExperimentID)
+	require.True(t, got, "event must fire without a client")
+	assert.Contains(t, ev, "TestReason")
+	assert.Contains(t, ev, "message body")
 }
