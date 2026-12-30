@@ -18,20 +18,14 @@ package componenthealthsuite
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"strings"
 	"time"
 
+	"github.com/DataDog/agent-payload/v5/healthplatform"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/components/datadog/operatorparams"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-
-	"github.com/DataDog/datadog-operator/test/e2e/common"
-	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
-	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
-
-	"github.com/DataDog/agent-payload/v5/healthplatform"
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -41,6 +35,13 @@ import (
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	k8sclient "k8s.io/client-go/kubernetes"
+
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/test/e2e/common"
+	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
+	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
+
+	_ "embed"
 )
 
 const (
@@ -81,10 +82,12 @@ const (
 	// ImagePullBackOff.
 	imagePullBadTag = "this-tag-does-not-exist-e2e"
 
-	detectTimeout  = 5 * time.Minute
-	resolveTimeout = 5 * time.Minute
-	leaderTimeout  = 3 * time.Minute
-	pollInterval   = 10 * time.Second
+	detectTimeout    = 5 * time.Minute
+	resolveTimeout   = 5 * time.Minute
+	leaderTimeout    = 3 * time.Minute
+	pollInterval     = 10 * time.Second
+	operatorReplicas = 2
+	operatorService  = "datadog-operator"
 )
 
 // datadogAgentGVR is the GroupVersionResource for the DatadogAgent CRD.
@@ -111,8 +114,11 @@ type componentHealthSuite struct {
 	e2e.BaseSuite[environments.Kubernetes]
 	local bool
 
-	kubeClient k8sclient.Interface
-	dynClient  dynamic.Interface
+	kubeClient     k8sclient.Interface
+	dynClient      dynamic.Interface
+	clusterID      string
+	operatorPods   []corev1.Pod
+	leaderIdentity string
 }
 
 func (s *componentHealthSuite) SetupSuite() {
@@ -122,6 +128,10 @@ func (s *componentHealthSuite) SetupSuite() {
 	dyn, err := dynamic.NewForConfig(s.Env().KubernetesCluster.KubernetesClient.K8sConfig)
 	s.Require().NoError(err, "failed to build dynamic client")
 	s.dynClient = dyn
+	ns, err := s.kubeClient.CoreV1().Namespaces().Get(s.T().Context(), "kube-system", metav1.GetOptions{})
+	s.Require().NoError(err, "get cluster identity")
+	s.clusterID = string(ns.UID)
+	s.Require().NotEmpty(s.clusterID, "kube-system UID must identify this cluster")
 
 	s.waitForOperator()
 	s.pointIntakeAtFakeintake()
@@ -155,10 +165,7 @@ func (s *componentHealthSuite) waitForOperator() {
 	}, 5*time.Minute, 10*time.Second, "operator pod did not reach Running")
 }
 
-// pointIntakeAtFakeintake patches the operator Deployment to enable the intake
-// emitter and target the fakeintake, then waits for the new pod to roll out. The
-// fakeintake URL is only known after provisioning, so it is injected here rather
-// than baked into the static Helm values.
+// pointIntakeAtFakeintake enables intake on two replicas using the provisioned fakeintake URL.
 func (s *componentHealthSuite) pointIntakeAtFakeintake() {
 	s.Require().NotNil(s.Env().FakeIntake, "fakeintake must be provisioned")
 	url := strings.TrimRight(s.Env().FakeIntake.URL, "/") + agenthealthPath
@@ -170,10 +177,7 @@ func (s *componentHealthSuite) pointIntakeAtFakeintake() {
 	s.Require().NotEmpty(list.Items, "operator deployment not found")
 	dep := &list.Items[0]
 
-	// Enable the intake emitter and point it at the fakeintake. The URL is only known
-	// after provisioning, so it is injected here rather than baked into the static
-	// Helm values. Strategic-merge patch so only these env vars change, leaving the
-	// rest of the Deployment untouched.
+	// Enable intake on two replicas so the suite can observe a leader and a standby.
 	s.Require().True(hasContainer(dep, operatorContainerName), "operator container %q not found in %s", operatorContainerName, dep.Name)
 	patch := envMergePatch(operatorContainerName, []corev1.EnvVar{
 		{Name: envIntakeEnabled, Value: "true"},
@@ -182,31 +186,32 @@ func (s *componentHealthSuite) pointIntakeAtFakeintake() {
 	_, err = deps.Patch(s.T().Context(), dep.Name, k8stypes.StrategicMergePatchType, patch, metav1.PatchOptions{})
 	s.Require().NoError(err, "patch operator deployment with intake env")
 
-	// Wait for the rolled-out pod (one carrying the new intake URL env) to run, and
-	// capture its name so we can then confirm it won leadership.
-	var rolledOutPod string
+	// Wait for both new replicas and the old revision's removal before checking leadership.
 	s.Require().Eventuallyf(func() bool {
+		deployment, err := deps.Get(s.T().Context(), dep.Name, metav1.GetOptions{})
+		if err != nil || deployment.Status.ObservedGeneration < deployment.Generation ||
+			deployment.Status.UpdatedReplicas != operatorReplicas || deployment.Status.ReadyReplicas != operatorReplicas ||
+			deployment.Status.Replicas != operatorReplicas {
+			return false
+		}
 		pods, err := s.kubeClient.CoreV1().Pods(common.NamespaceName).List(s.T().Context(), metav1.ListOptions{
 			LabelSelector: operatorPodSelector,
-			FieldSelector: "status.phase=Running",
 		})
-		if err != nil {
+		if err != nil || len(pods.Items) != operatorReplicas {
 			return false
 		}
 		for i := range pods.Items {
-			if podHasEnv(&pods.Items[i], envIntakeURL) {
-				rolledOutPod = pods.Items[i].Name
-				return true
+			pod := &pods.Items[i]
+			if pod.Status.Phase != corev1.PodRunning || !pod.DeletionTimestamp.IsZero() || !podHasEnv(pod, envIntakeURL) {
+				return false
 			}
 		}
-		return false
-	}, 5*time.Minute, 10*time.Second, "operator did not roll out with the intake URL env")
+		s.operatorPods = pods.Items
+		return true
+	}, 5*time.Minute, pollInterval, "two operator replicas did not roll out with the intake URL env")
 
-	// Running != leader: controller-runtime only emits once it wins the lease
-	// (within LeaseDuration, default ~1m, after the old pod stops renewing). Wait
-	// for this pod to hold the lease before any assertions, so the fakeintake is not
-	// polled during a window where no instance is emitting snapshots.
-	s.waitForLeader(rolledOutPod)
+	// Wait for a new replica to acquire the lease before asserting on its snapshots.
+	s.waitForLeader()
 }
 
 // hasContainer reports whether the Deployment's pod template declares a container
@@ -220,11 +225,11 @@ func hasContainer(dep *appsv1.Deployment, name string) bool {
 	return false
 }
 
-// envMergePatch builds a strategic-merge patch that sets the given env vars on the
-// named container, leaving unrelated containers and env vars intact.
+// envMergePatch enables two replicas and sets the intake env on the named container.
 func envMergePatch(container string, env []corev1.EnvVar) []byte {
 	patch, _ := json.Marshal(map[string]interface{}{
 		"spec": map[string]interface{}{
+			"replicas": operatorReplicas,
 			"template": map[string]interface{}{
 				"spec": map[string]interface{}{
 					"containers": []map[string]interface{}{
@@ -237,18 +242,21 @@ func envMergePatch(container string, env []corev1.EnvVar) []byte {
 	return patch
 }
 
-// waitForLeader waits until the given pod holds the operator's leader-election
-// lease (holderIdentity is "<podname>_<uuid>").
-func (s *componentHealthSuite) waitForLeader(podName string) {
-	s.Require().NotEmpty(podName, "no operator pod to wait for leadership on")
-	s.T().Logf("Waiting for operator pod %q to acquire leader-election lease %q", podName, leaderElectionLease)
+// waitForLeader records which rolled-out replica holds the leader-election lease.
+func (s *componentHealthSuite) waitForLeader() {
 	s.Require().Eventuallyf(func() bool {
 		lease, err := s.kubeClient.CoordinationV1().Leases(common.NamespaceName).Get(s.T().Context(), leaderElectionLease, metav1.GetOptions{})
 		if err != nil || lease.Spec.HolderIdentity == nil {
 			return false
 		}
-		return strings.HasPrefix(*lease.Spec.HolderIdentity, podName+"_")
-	}, leaderTimeout, pollInterval, "operator pod %q did not acquire the leader-election lease %q", podName, leaderElectionLease)
+		for _, pod := range s.operatorPods {
+			if strings.HasPrefix(*lease.Spec.HolderIdentity, pod.Name+"_") {
+				s.leaderIdentity = *lease.Spec.HolderIdentity
+				return true
+			}
+		}
+		return false
+	}, leaderTimeout, pollInterval, "new operator replicas did not acquire lease %q", leaderElectionLease)
 }
 
 // podHasEnv reports whether any container in the pod declares the given env var.
@@ -281,10 +289,8 @@ func (s *componentHealthSuite) registerDatadogResourceCleanup() {
 	})
 }
 
-// applyDatadogAgent server-side-applies the DatadogAgent with the given override
-// (nil = healthy). Re-applying with a different override removes the previous one
-// because the same field manager owns the object.
-func (s *componentHealthSuite) applyDatadogAgent(override map[string]interface{}) {
+// applyDatadogAgent replaces the owned override (nil clears it) and returns the server's action time.
+func (s *componentHealthSuite) applyDatadogAgent(override map[string]interface{}) time.Time {
 	spec := map[string]interface{}{
 		"global": map[string]interface{}{
 			"registry":    "public.ecr.aws/datadog",
@@ -301,9 +307,18 @@ func (s *componentHealthSuite) applyDatadogAgent(override map[string]interface{}
 		"metadata":   map[string]interface{}{"name": ddaName, "namespace": common.NamespaceName},
 		"spec":       spec,
 	}}
-	_, err := s.dynClient.Resource(datadogAgentGVR).Namespace(common.NamespaceName).
+	applied, err := s.dynClient.Resource(datadogAgentGVR).Namespace(common.NamespaceName).
 		Apply(s.T().Context(), ddaName, obj, metav1.ApplyOptions{FieldManager: fieldManager, Force: true})
 	s.Require().NoError(err, "apply DatadogAgent")
+	// Use kind's API-server clock so AWS tests do not depend on the test runner's clock.
+	for _, managed := range applied.GetManagedFields() {
+		if managed.Manager == fieldManager && managed.Time != nil {
+			s.Require().False(managed.Time.IsZero(), "apply timestamp must be populated")
+			return managed.Time.Time
+		}
+	}
+	s.Require().FailNow("applied DatadogAgent has no timestamp for field manager " + fieldManager)
+	return time.Time{}
 }
 
 // clusterAgentImagePullFault pins the Cluster Agent image to a nonexistent tag
@@ -326,9 +341,9 @@ func clusterAgentUnschedulableFault() map[string]interface{} {
 	}
 }
 
-// waitForIssueState polls the fakeintake until a HealthReport issue of issueType
-// is present with the given lifecycle state, failing with msg on timeout.
-func (s *componentHealthSuite) waitForIssueState(issueType string, state healthplatform.IssueState, timeout time.Duration, msg string) {
+// waitForIssueState requires a matching report emitted strictly after the server's action timestamp.
+func (s *componentHealthSuite) waitForIssueState(issueType string, state healthplatform.IssueState, after time.Time, timeout time.Duration, msg string) {
+	issueID := common.NamespaceName + "/" + constants.DefaultClusterAgentResourceSuffix + "/" + issueType
 	s.Require().EventuallyWithTf(func(c *assert.CollectT) {
 		payloads, err := s.Env().FakeIntake.Client().GetAgentHealth()
 		if !assert.NoError(c, err, "GetAgentHealth") {
@@ -336,15 +351,61 @@ func (s *componentHealthSuite) waitForIssueState(issueType string, state healthp
 		}
 		found := false
 		for _, p := range payloads {
-			if p == nil {
+			if p == nil || p.GetService() != operatorService || p.GetHost().GetHostname() != s.clusterID {
 				continue
 			}
-			for _, iss := range p.GetIssues() {
-				if iss.GetIssueType() == issueType && iss.GetPersistedIssue().GetState() == state {
-					found = true
-				}
+			emittedAt, err := time.Parse(time.RFC3339, p.GetEmittedAt())
+			if err != nil || !emittedAt.After(after) {
+				continue
+			}
+			iss := p.GetIssues()[issueID]
+			if iss == nil || iss.GetId() != issueID || iss.GetSource() != operatorService ||
+				iss.GetIssueType() != issueType || iss.GetPersistedIssue().GetState() != state {
+				continue
+			}
+			if state == healthplatform.IssueState_ISSUE_STATE_RESOLVED && iss.GetPersistedIssue().GetFirstSeen() == "" {
+				continue
+			}
+			found = true
+		}
+		assert.Truef(c, found, "no %q issue with state %s emitted after %s for cluster %q", issueID, state, after, s.clusterID)
+	}, timeout, pollInterval, "%s", msg)
+	s.assertOnlyLeaderReports()
+}
+
+// assertOnlyLeaderReports uses per-pod logs because HealthReport has no sender pod identity.
+func (s *componentHealthSuite) assertOnlyLeaderReports() {
+	lease, err := s.kubeClient.CoordinationV1().Leases(common.NamespaceName).Get(s.T().Context(), leaderElectionLease, metav1.GetOptions{})
+	s.Require().NoError(err, "read operator lease")
+	s.Require().NotNil(lease.Spec.HolderIdentity)
+	s.Require().Equal(s.leaderIdentity, *lease.Spec.HolderIdentity, "leadership changed during the issue lifecycle")
+	for _, original := range s.operatorPods {
+		pod, err := s.kubeClient.CoreV1().Pods(common.NamespaceName).Get(s.T().Context(), original.Name, metav1.GetOptions{})
+		s.Require().NoError(err, "get operator pod %s", original.Name)
+		s.Require().Equal(original.UID, pod.UID, "operator pod was replaced")
+		s.Require().True(pod.DeletionTimestamp.IsZero(), "operator pod is terminating")
+		for _, status := range pod.Status.ContainerStatuses {
+			if status.Name == operatorContainerName {
+				s.Require().Zero(status.RestartCount, "operator restarted during the issue lifecycle")
+				s.Require().True(status.Ready, "operator container is not ready")
 			}
 		}
-		assert.Truef(c, found, "no %q issue with state %s in fakeintake yet", issueType, state)
-	}, timeout, pollInterval, "%s", msg)
+		if strings.HasPrefix(s.leaderIdentity, pod.Name+"_") {
+			s.Require().EventuallyWithTf(func(c *assert.CollectT) {
+				logs, err := s.kubeClient.CoreV1().Pods(common.NamespaceName).GetLogs(pod.Name, &corev1.PodLogOptions{
+					Container: operatorContainerName,
+				}).DoRaw(s.T().Context())
+				if assert.NoError(c, err, "read leader logs for %s", pod.Name) {
+					assert.Contains(c, string(logs), "sent component health snapshot", "leader must deliver snapshots")
+				}
+			}, pollInterval, time.Second, "leader did not log successful delivery")
+		} else {
+			logs, err := s.kubeClient.CoreV1().Pods(common.NamespaceName).GetLogs(pod.Name, &corev1.PodLogOptions{
+				Container: operatorContainerName,
+			}).DoRaw(s.T().Context())
+			s.Require().NoError(err, "read standby logs for %s", pod.Name)
+			s.Require().NotContains(string(logs), "Starting component health snapshot loop", "standby must not run the snapshot loop")
+			s.Require().NotContains(string(logs), "sent component health snapshot", "standby must not deliver snapshots")
+		}
+	}
 }
