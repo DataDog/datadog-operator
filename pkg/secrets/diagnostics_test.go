@@ -61,7 +61,7 @@ func TestBackendCollectsOnlyRequestedFailedHandles(t *testing.T) {
 	assert.Nil(t, values)
 	assert.False(t, Retriable(err))
 	// Error keeps backend detail for operator logs; Diagnostic and FailureSummary stay value-free.
-	assert.EqualError(t, err, "an error occurred while decrypting 'rejected': SENSITIVE_ERROR; "+
+	require.EqualError(t, err, "an error occurred while decrypting 'rejected': SENSITIVE_ERROR; "+
 		"secret handle 'missing' was not decrypted by the secret_backend_command; "+
 		"decrypted secret for 'empty' is empty")
 	assert.Equal(t, "secret backend failed", Diagnostic(err))
@@ -72,8 +72,8 @@ func TestBackendCollectsOnlyRequestedFailedHandles(t *testing.T) {
 func TestBackendDiagnosticPreservesCause(t *testing.T) {
 	cause := errors.New("SENSITIVE underlying failure")
 	err := backendError(cause, true, "secret backend timed out")
-	assert.EqualError(t, err, "SENSITIVE underlying failure")
+	require.EqualError(t, err, "SENSITIVE underlying failure")
 	assert.Equal(t, "secret backend timed out", Diagnostic(err))
-	assert.ErrorIs(t, err, cause)
+	require.ErrorIs(t, err, cause)
 	assert.True(t, Retriable(err))
 }

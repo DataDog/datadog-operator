@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 	"time"
 
@@ -59,14 +58,14 @@ func (w *conflictOnceStatusWriter) Update(ctx context.Context, obj client.Object
 		w.client.remainingConflicts--
 
 		latest := &datadoghqv1alpha1.DatadogGenericResource{}
-		if err := w.client.Client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
+		if err := w.client.Get(ctx, client.ObjectKeyFromObject(obj), latest); err != nil {
 			return err
 		}
 		if latest.Annotations == nil {
 			latest.Annotations = map[string]string{}
 		}
 		latest.Annotations["issue-3272-conflict"] = "true"
-		if err := w.client.Client.Update(ctx, latest); err != nil {
+		if err := w.client.Update(ctx, latest); err != nil {
 			return err
 		}
 
@@ -106,20 +105,20 @@ func TestReconcileGenericResource_RetriesCreatedStatusAfterConflict(t *testing.T
 
 	instance := mockGenericResource()
 	instance.Finalizers = []string{datadogGenericResourceFinalizer}
-	assert.NoError(t, r.client.Create(context.TODO(), instance))
+	require.NoError(t, r.client.Create(context.TODO(), instance))
 
 	conflictingClient.remainingConflicts = 1
 	result, err := reconcileRequest(r, context.TODO(), newRequest(resourcesNamespace, resourcesName))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultRequeuePeriod}, result)
 	assert.Equal(t, 0, conflictingClient.remainingConflicts, "the injected status conflict should be consumed")
 
-	assert.NoError(t, r.client.Get(context.TODO(), client.ObjectKeyFromObject(instance), instance))
+	require.NoError(t, r.client.Get(context.TODO(), client.ObjectKeyFromObject(instance), instance))
 	assert.Equal(t, mockResourceID, instance.Status.Id, "the ID returned by the successful create must be persisted")
 	assert.Equal(t, "true", instance.Annotations["issue-3272-conflict"], "the concurrent metadata update must be preserved")
 
 	_, err = reconcileRequest(r, context.TODO(), newRequest(resourcesNamespace, resourcesName))
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 1, mockCreateCalls, "a status conflict must not cause a second Datadog create")
 }
 
@@ -160,7 +159,7 @@ func TestReconcileGenericResource_Reconcile(t *testing.T) {
 				request: newRequest(resourcesNamespace, resourcesName),
 				firstAction: func(c client.Client) {
 					_ = c.Create(context.TODO(), mockGenericResource())
-					mockCreateErr = fmt.Errorf("error creating mock resource: 429 Too Many Requests")
+					errMockCreate = fmt.Errorf("error creating mock resource: 429 Too Many Requests")
 				},
 				// reconcile 1: add finalizer; 2: create remote resource and fail
 				firstReconcileCount: 2,
@@ -242,10 +241,10 @@ func TestReconcileGenericResource_Reconcile(t *testing.T) {
 				firstReconcileCount: 2,
 				secondAction: func(c client.Client) {
 					mockResourceID = "mock-id-recreated"
-					mockUpdateErr = fmt.Errorf("error updating mock resource: 404 Not Found")
+					errMockUpdate = fmt.Errorf("error updating mock resource: 404 Not Found")
 					obj := &datadoghqv1alpha1.DatadogGenericResource{}
 					err := c.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, obj)
-					assert.NoError(t, err)
+					require.NoError(t, err)
 					obj.Spec.JsonSpec = "{\"bar\": \"baz\"}"
 					err = c.Update(context.TODO(), obj)
 					assert.NoError(t, err)
@@ -320,7 +319,7 @@ func TestReconcileGenericResource_Reconcile(t *testing.T) {
 					past := metav1.NewTime(time.Now().Add(-2 * defaultRequeuePeriod))
 					obj.Status.StateLastUpdateTime = &past
 					_ = c.Status().Update(context.TODO(), obj)
-					mockRefreshStateErr = fmt.Errorf("error getting mock resource: 503 Service Unavailable")
+					errMockRefreshState = fmt.Errorf("error getting mock resource: 503 Service Unavailable")
 					mockRefreshStateResult = nil
 				},
 				secondReconcileCount: 1,
@@ -376,10 +375,8 @@ func TestReconcileGenericResource_Reconcile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			resetMockHandlerState()
 
-			os.Setenv("DD_API_KEY", "DUMMY_API_KEY")
-			os.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
-			defer os.Unsetenv("DD_API_KEY")
-			defer os.Unsetenv("DD_APP_KEY")
+			t.Setenv("DD_API_KEY", "DUMMY_API_KEY")
+			t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
 
 			// Use mock handlers so tests don't hit real APIs.
 			r := NewReconciler(
@@ -407,7 +404,7 @@ func TestReconcileGenericResource_Reconcile(t *testing.T) {
 				result, err = reconcileRequest(r, context.TODO(), tt.args.request)
 			}
 
-			assert.NoError(t, err, "unexpected error: %v", err)
+			require.NoError(t, err, "unexpected error: %v", err)
 			assert.Equal(t, tt.wantResult, result, "unexpected result")
 
 			// Second action
@@ -420,7 +417,7 @@ func TestReconcileGenericResource_Reconcile(t *testing.T) {
 			}
 			for i := 0; i < tt.args.secondReconcileCount; i++ {
 				_, err := reconcileRequest(r, context.TODO(), tt.args.request)
-				assert.NoError(t, err, "unexpected error: %v", err)
+				require.NoError(t, err, "unexpected error: %v", err)
 			}
 
 			if tt.wantFunc != nil {
@@ -517,17 +514,17 @@ func TestReconcileGenericResource_ForceSyncPeriodTriggersRemoteUpdate(t *testing
 	}
 
 	err := r.client.Create(context.TODO(), mockGenericResource())
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	req := newRequest(resourcesNamespace, resourcesName)
 
 	// Add finalizer, then create the Datadog resource.
 	result, err := reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, reconcile.Result{Requeue: true}, result)
 
 	result, err = reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, reconcile.Result{RequeueAfter: defaultRequeuePeriod}, result)
 	assert.Equal(t, 1, mockCreateCalls)
 	assert.Equal(t, 0, mockGetCalls)
@@ -535,16 +532,16 @@ func TestReconcileGenericResource_ForceSyncPeriodTriggersRemoteUpdate(t *testing
 
 	obj := &datadoghqv1alpha1.DatadogGenericResource{}
 	err = r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, obj)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	lastForceSyncTime := metav1.NewTime(time.Now().Add(-2 * time.Minute))
 	obj.Status.LastForceSyncTime = &lastForceSyncTime
 	err = r.client.Status().Update(context.TODO(), obj)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Once the configured force-sync period has elapsed, the next reconcile
 	// should force a remote get and update even though the spec hash is unchanged.
 	result, err = reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, reconcile.Result{RequeueAfter: defaultRequeuePeriod}, result)
 	assert.Equal(t, 1, mockGetCalls)
 	assert.Equal(t, 1, mockUpdateCalls)
@@ -577,41 +574,41 @@ func TestReconcileGenericResource_ForceSyncFailureDoesNotDeferRetry(t *testing.T
 	}
 
 	err := r.client.Create(context.TODO(), mockGenericResource())
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	req := newRequest(resourcesNamespace, resourcesName)
 
 	// Add finalizer, then create the Datadog resource.
 	_, err = reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	_, err = reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 1, mockCreateCalls)
 
 	obj := &datadoghqv1alpha1.DatadogGenericResource{}
 	err = r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, obj)
-	assert.NoError(t, err)
-	obj.Status.LastForceSyncTime = ptr.To(metav1.NewTime(time.Now().Add(-2 * time.Minute)))
+	require.NoError(t, err)
+	obj.Status.LastForceSyncTime = new(metav1.NewTime(time.Now().Add(-2 * time.Minute)))
 	err = r.client.Status().Update(context.TODO(), obj)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// Read back the round-tripped (second-precision) value as our baseline, since
 	// metav1.Time truncates to seconds on serialization.
 	err = r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, obj)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	staleLastForceSyncTime := *obj.Status.LastForceSyncTime
 
 	// Simulate a transient failure (e.g. a Datadog API timeout) on the force-synced update.
-	mockUpdateErr = fmt.Errorf("504 Gateway Timeout: stream timeout")
+	errMockUpdate = fmt.Errorf("504 Gateway Timeout: stream timeout")
 
 	result, err := reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 1, mockGetCalls)
 	assert.Equal(t, 1, mockUpdateCalls)
 	assert.Equal(t, ctrl.Result{RequeueAfter: defaultErrRequeuePeriod}, result)
 
 	err = r.client.Get(context.TODO(), types.NamespacedName{Name: resourcesName, Namespace: resourcesNamespace}, obj)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	// LastForceSyncTime must not advance on failure: advancing it would make the
 	// controller wait out a full forceSyncPeriod before retrying, instead of
 	// retrying on the fast error-requeue cadence.
@@ -619,9 +616,9 @@ func TestReconcileGenericResource_ForceSyncFailureDoesNotDeferRetry(t *testing.T
 
 	// The next reconcile should retry the force sync immediately rather than
 	// waiting out the (already-elapsed, but now-irrelevant) forceSyncPeriod window.
-	mockUpdateErr = nil
+	errMockUpdate = nil
 	result, err = reconcileRequest(r, context.TODO(), req)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 2, mockGetCalls)
 	assert.Equal(t, 2, mockUpdateCalls)
 	assert.Equal(t, reconcile.Result{RequeueAfter: defaultRequeuePeriod}, result)
@@ -719,7 +716,7 @@ func TestUpdateStatusIfNeeded_StaleIDConflict(t *testing.T) {
 
 			instance.Status.Id = tt.latestID
 			instance.Status.CurrentHash = "latest-successful-hash"
-			assert.NoError(t, c.Status().Update(ctx, instance))
+			require.NoError(t, c.Status().Update(ctx, instance))
 			latestStatus := instance.Status.DeepCopy()
 			latestVersion := instance.ResourceVersion
 
@@ -729,15 +726,15 @@ func TestUpdateStatusIfNeeded_StaleIDConflict(t *testing.T) {
 			r := &Reconciler{client: c, requeuePeriod: defaultRequeuePeriod}
 			scheduled := ctrl.Result{RequeueAfter: time.Minute}
 			result, err := r.updateStatusIfNeeded(ctx, stale, desired, scheduled)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, scheduled, result)
-			assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(instance), instance))
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(instance), instance))
 			if tt.preserveLatest {
 				assert.Equal(t, tt.latestID, instance.Status.Id)
 				assert.True(t, assert.ObjectsAreEqual(*latestStatus, instance.Status), "preserve the entire newer status, including conditions and hash")
 				assert.Equal(t, latestVersion, instance.ResourceVersion, "skipping must not perform a status write")
 			} else {
-				assert.Equal(t, "", instance.Status.Id)
+				assert.Empty(t, instance.Status.Id)
 				assert.Equal(t, desired.CurrentHash, instance.Status.CurrentHash)
 			}
 			assert.True(t, assert.ObjectsAreEqual(instance.Status, stale.Status), "refresh the caller's status too")
@@ -767,8 +764,8 @@ func TestReconcile_PreCreateAPIRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resetMockHandlerState()
-			mockGetErr = fmt.Errorf("404 Not Found")
-			mockUpdateErr = fmt.Errorf("404 Not Found")
+			errMockGet = fmt.Errorf("404 Not Found")
+			errMockUpdate = fmt.Errorf("404 Not Found")
 			t.Setenv("DD_API_KEY", "DUMMY_API_KEY")
 			t.Setenv("DD_APP_KEY", "DUMMY_APP_KEY")
 			ctx := context.Background()

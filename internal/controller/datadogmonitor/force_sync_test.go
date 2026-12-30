@@ -96,7 +96,11 @@ func (f *fakeMonitorAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.reads++
 		f.ifNoneMatch = append(f.ifNoneMatch, r.Header.Get("If-None-Match"))
 		f.lastGetQuery = r.URL.RawQuery
-		body, _ := json.Marshal(f.monitor)
+		body, err := json.Marshal(f.monitor)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		etag := fmt.Sprintf(`"%x"`, md5.Sum(body))
 		w.Header().Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
@@ -113,7 +117,9 @@ func (f *fakeMonitorAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.monitor["overall_state"] = []string{"OK", "Alert"}[f.reads%2]
 	}
 	f.monitor["modified"] = time.Now().Add(time.Duration(f.reads) * time.Second).Format(time.RFC3339Nano)
-	_ = json.NewEncoder(w).Encode(f.monitor)
+	if err := json.NewEncoder(w).Encode(f.monitor); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }
 
 // editRemote simulates an out-of-band edit of the stored monitor.
@@ -361,7 +367,7 @@ func TestReconcileDatadogMonitor_ETags(t *testing.T) {
 		synced = reconcile(true)
 		assert.NotEmpty(t, synced.Status.Etag)
 		assert.Equal(t, int32(1), api.puts.Load())
-		synced = reconcile(true)
+		reconcile(true)
 		assert.Equal(t, int32(4), api.notModified.Load())
 		assert.Equal(t, int32(1), api.puts.Load())
 	})

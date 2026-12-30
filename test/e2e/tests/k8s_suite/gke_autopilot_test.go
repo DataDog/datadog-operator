@@ -20,9 +20,6 @@ import (
 	kubeComp "github.com/DataDog/datadog-agent/test/e2e-framework/components/kubernetes"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-	"github.com/DataDog/datadog-operator/test/e2e/common"
-	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
-	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
 	"github.com/pulumi/pulumi-kubernetes/sdk/v4/go/kubernetes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,6 +28,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
+
+	"github.com/DataDog/datadog-operator/test/e2e/common"
+	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
+	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
 )
 
 const (
@@ -135,7 +136,7 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 			}
 			ready := false
 			for _, rawCondition := range conditions {
-				condition, ok := rawCondition.(map[string]interface{})
+				condition, ok := rawCondition.(map[string]any)
 				if ok && condition["type"] == "Ready" && condition["status"] == "True" {
 					ready = true
 					break
@@ -234,7 +235,7 @@ func (s *gkeAutopilotSuite) TestAutopilotDDA() {
 			for _, payload := range processPayloads {
 				totalContainers += len(payload.Containers)
 			}
-			assert.Greater(c, totalContainers, 0, "expected fake intake-ingested live containers to not be empty (container payloads: %d, process payloads: %d)", len(payloads), len(processPayloads))
+			assert.Positive(c, totalContainers, "expected fake intake-ingested live containers to not be empty (container payloads: %d, process payloads: %d)", len(payloads), len(processPayloads))
 		}, 5*time.Minute, 30*time.Second, "could not validate GKE Autopilot live containers in time")
 	})
 	if s.T().Failed() {
@@ -341,7 +342,7 @@ func (s *gkeAutopilotSuite) runningAgentPods(selector string) ([]corev1.Pod, err
 	return agentPods.Items, nil
 }
 
-func (s *gkeAutopilotSuite) setDDAField(ddaName string, value interface{}, fields ...string) error {
+func (s *gkeAutopilotSuite) setDDAField(ddaName string, value any, fields ...string) error {
 	client, err := dynamic.NewForConfig(s.Env().KubernetesCluster.KubernetesClient.K8sConfig)
 	if err != nil {
 		return err
@@ -352,7 +353,7 @@ func (s *gkeAutopilotSuite) setDDAField(ddaName string, value interface{}, field
 	if err != nil {
 		return err
 	}
-	if err := unstructured.SetNestedField(dda.Object, value, fields...); err != nil {
+	if err = unstructured.SetNestedField(dda.Object, value, fields...); err != nil {
 		return err
 	}
 	_, err = resource.Update(context.TODO(), dda, metav1.UpdateOptions{})
@@ -378,7 +379,7 @@ func (s *gkeAutopilotSuite) setDDANodeAgentLabel(ddaName, key, value string) err
 		labels = map[string]string{}
 	}
 	labels[key] = value
-	if err := unstructured.SetNestedStringMap(dda.Object, labels, "spec", "override", "nodeAgent", "labels"); err != nil {
+	if err = unstructured.SetNestedStringMap(dda.Object, labels, "spec", "override", "nodeAgent", "labels"); err != nil {
 		return err
 	}
 	_, err = resource.Update(context.TODO(), dda, metav1.UpdateOptions{})
@@ -435,7 +436,7 @@ func (s *gkeAutopilotSuite) logAutopilotWorkloadDiagnostics(ddaName, agentSelect
 
 func (s *gkeAutopilotSuite) verifyAPIMetrics(c *assert.CollectT) {
 	metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-	assert.NoError(c, err)
+	require.NoError(c, err)
 	for _, metricName := range []string{
 		"kubernetes.cpu.usage.total",
 		"nginx.net.request_per_s",            // Autodiscovery from the annotated Nginx workload.
@@ -443,26 +444,26 @@ func (s *gkeAutopilotSuite) verifyAPIMetrics(c *assert.CollectT) {
 	} {
 		assert.Contains(c, metricNames, metricName)
 		metrics, err := s.Env().FakeIntake.Client().FilterMetrics(metricName)
-		assert.NoError(c, err)
+		require.NoError(c, err)
 		assert.NotEmptyf(c, metrics, "expected fake intake-ingested %s metrics to not be empty", metricName)
 	}
 }
 
-func (s *gkeAutopilotSuite) verifyAPILogs(t assert.TestingT) {
+func (s *gkeAutopilotSuite) verifyAPILogs(c *assert.CollectT) {
 	logs, err := s.Env().FakeIntake.Client().FilterLogs("agent")
-	assert.NoError(t, err)
-	assert.NotEmptyf(t, logs, "expected fake intake-ingested logs to not be empty")
+	require.NoError(c, err)
+	assert.NotEmptyf(c, logs, "expected fake intake-ingested logs to not be empty")
 }
 
 func (s *gkeAutopilotSuite) verifyAPIConnections(c *assert.CollectT) {
 	names, err := s.Env().FakeIntake.Client().GetConnectionsNames()
-	assert.NoError(c, err, "GetConnectionsNames() errors")
+	require.NoError(c, err, "GetConnectionsNames() errors")
 	if !assert.NotEmpty(c, names, "expected fake intake-ingested NPM connection payload names to not be empty") {
 		return
 	}
 
 	connections, err := s.Env().FakeIntake.Client().GetConnections()
-	assert.NoError(c, err, "GetConnections() errors")
+	require.NoError(c, err, "GetConnections() errors")
 	if !assert.NotNil(c, connections, "GetConnections() returned nil ConnectionsAggregator") {
 		return
 	}
@@ -473,5 +474,5 @@ func (s *gkeAutopilotSuite) verifyAPIConnections(c *assert.CollectT) {
 			totalConnections += len(payload.Connections)
 		}
 	}
-	assert.Greater(c, totalConnections, 0, "expected fake intake-ingested NPM connections to not be empty")
+	assert.Positive(c, totalConnections, "expected fake intake-ingested NPM connections to not be empty")
 }

@@ -14,7 +14,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/version"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
@@ -59,9 +58,9 @@ func TestShouldEnableAPM(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(false),
+							Enabled: new(false),
 							SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-								Enabled: ptr.To(true),
+								Enabled: new(true),
 							},
 						},
 					},
@@ -86,12 +85,12 @@ func TestAPMConfigureSSIWithoutNodeAPM(t *testing.T) {
 		},
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
-				AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: ptr.To(true)},
+				AdmissionController: &v2alpha1.AdmissionControllerFeatureConfig{Enabled: new(true)},
 				APM: &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:           ptr.To(true),
-						LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+						Enabled:           new(true),
+						LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 					},
 				},
 			},
@@ -127,7 +126,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				Build(),
 			FeatureOptions: &feature.Options{
@@ -140,7 +139,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds and local service",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				Build(),
 			FeatureOptions: &feature.Options{
@@ -153,7 +152,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds, force local service on old k8s",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithForceEnableLocalService(true).
 				Build(),
@@ -167,7 +166,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds with single container strategy",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithSingleContainerStrategy(true).
 				Build(),
@@ -181,7 +180,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds and local service with single container strategy",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithSingleContainerStrategy(true).
 				Build(),
@@ -195,7 +194,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, tcp only with local service",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				// WithAPMUDSEnabled is called with enabled=false to initialize the
 				// UnixDomainSocketConfig struct; Configure unconditionally dereferences
 				// its Path field, so the struct must be non-nil even when UDS is off.
@@ -211,7 +210,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, tcp only, force local service on old k8s",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(false, apmSocketHostPath).
 				WithForceEnableLocalService(true).
 				Build(),
@@ -225,7 +224,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds and host port",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -235,7 +234,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds and host port with single container strategy",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithSingleContainerStrategy(true).
 				BuildWithDefaults(),
@@ -246,7 +245,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds and custom host port",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](1234)).
+				WithAPMHostPortEnabled(true, new(int32(1234))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -256,7 +255,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, use uds and custom host port with single container strategy",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](1234)).
+				WithAPMHostPortEnabled(true, new(int32(1234))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithSingleContainerStrategy(true).
 				BuildWithDefaults(),
@@ -290,7 +289,7 @@ func TestAPMFeature(t *testing.T) {
 				WithAPMEnabled(true).
 				WithAPMHostPortEnabled(true, nil).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -302,7 +301,7 @@ func TestAPMFeature(t *testing.T) {
 				WithAPMEnabled(true).
 				WithAPMHostPortEnabled(true, nil).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				WithSingleContainerStrategy(true).
 				BuildWithDefaults(),
@@ -313,9 +312,9 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, custom host port host network",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](1234)).
+				WithAPMHostPortEnabled(true, new(int32(1234))).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				BuildWithDefaults(),
 			WantConfigure: true,
@@ -325,9 +324,9 @@ func TestAPMFeature(t *testing.T) {
 			Name: "apm enabled, custom host port host network with single container strategy",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](1234)).
+				WithAPMHostPortEnabled(true, new(int32(1234))).
 				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-					HostNetwork: ptr.To(true),
+					HostNetwork: new(true),
 				}).
 				WithSingleContainerStrategy(true).
 				BuildWithDefaults(),
@@ -338,7 +337,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "basic apm single step instrumentation",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAdmissionControllerEnabled(true).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "").
@@ -351,7 +350,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "error apm single step instrumentation without language detection",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAdmissionControllerEnabled(true).
 				WithClusterAgentTag(minInstrumentationTargetsVersion).
@@ -423,7 +422,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "step instrumentation precedence",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(false).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "").
 				WithAdmissionControllerEnabled(true).
@@ -435,7 +434,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "step instrumentation w/o AC",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "").
 				WithAdmissionControllerEnabled(false).
@@ -449,7 +448,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "single step instrumentation namespace specific",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(false, []string{"foo", "bar"}, nil, map[string]string{"java": "1.2.4"}, false, "", nil, "").
 				WithAdmissionControllerEnabled(true).
@@ -461,7 +460,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "single step instrumentation with language detection enabled, process check runs in process agent",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, true, "", nil, "").
 				WithAdmissionControllerEnabled(true).
@@ -486,7 +485,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "single step instrumentation without language detection enabled",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "").
 				WithAdmissionControllerEnabled(true).
@@ -505,7 +504,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "single step instrumentation with language detection enabled, process check runs in core agent",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, true, "", nil, "").
 				WithAdmissionControllerEnabled(true).
@@ -530,7 +529,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "error tracking standalone",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(false, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(false, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithErrorTrackingStandalone(true).
 				Build(),
@@ -541,7 +540,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "single step instrumentation with custom injector image",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "0.27.0", nil, "").
 				WithAdmissionControllerEnabled(true).
@@ -553,7 +552,7 @@ func TestAPMFeature(t *testing.T) {
 			Name: "single step instrumentation with injection mode",
 			DDA: testutils.NewDatadogAgentBuilder().
 				WithAPMEnabled(true).
-				WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+				WithAPMHostPortEnabled(true, new(int32(8126))).
 				WithAPMUDSEnabled(true, apmSocketHostPath).
 				WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "init_container").
 				WithAdmissionControllerEnabled(true).
@@ -566,12 +565,12 @@ func TestAPMFeature(t *testing.T) {
 			DDA: func() *v2alpha1.DatadogAgent {
 				dda := testutils.NewDatadogAgentBuilder().
 					WithAPMEnabled(true).
-					WithAPMHostPortEnabled(true, ptr.To[int32](8126)).
+					WithAPMHostPortEnabled(true, new(int32(8126))).
 					WithAPMUDSEnabled(true, apmSocketHostPath).
 					WithAPMSingleStepInstrumentationEnabled(true, nil, nil, nil, false, "", nil, "").
 					WithAdmissionControllerEnabled(true).
 					Build()
-				dda.Spec.Features.APM.SingleStepInstrumentation.OnDemand = ptr.To(false)
+				dda.Spec.Features.APM.SingleStepInstrumentation.OnDemand = new(false)
 				return dda
 			}(),
 			WantConfigure: true,
@@ -609,50 +608,6 @@ func testTraceAgentEnabled(containerName apicommon.AgentContainerName) *test.Com
 				t,
 				apiutils.IsEqualStruct(agentEnvs, expectedAgentEnvs),
 				"Trace Agent Env \ndiff = %s", cmp.Diff(agentEnvs, expectedAgentEnvs),
-			)
-		},
-	)
-}
-
-func testAgentHostPortOnly() *test.ComponentTest {
-	return test.NewDefaultComponentTest().WithWantFunc(
-		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
-			mgr := mgrInterface.(*fake.PodTemplateManagers)
-
-			agentEnvs := mgr.EnvVarMgr.EnvVarsByC[apicommon.TraceAgentContainerName]
-			expectedAgentEnvs := []*corev1.EnvVar{
-				{
-					Name:  constants.DDAPMEnabled,
-					Value: "true",
-				},
-				{
-					Name:  DDAPMNonLocalTraffic,
-					Value: "true",
-				},
-				{
-					Name:  DDAPMReceiverPort,
-					Value: "8126",
-				},
-			}
-			assert.True(
-				t,
-				apiutils.IsEqualStruct(agentEnvs, expectedAgentEnvs),
-				"Trace Agent ENVs \ndiff = %s", cmp.Diff(agentEnvs, expectedAgentEnvs),
-			)
-
-			agentPorts := mgr.PortMgr.PortsByC[apicommon.TraceAgentContainerName]
-			expectedPorts := []*corev1.ContainerPort{
-				{
-					Name:          "traceport",
-					ContainerPort: 8126,
-					HostPort:      8126,
-					Protocol:      corev1.ProtocolTCP,
-				},
-			}
-			assert.True(
-				t,
-				apiutils.IsEqualStruct(agentPorts, expectedPorts),
-				"Trace Agent Ports \ndiff = %s", cmp.Diff(agentPorts, expectedPorts),
 			)
 		},
 	)

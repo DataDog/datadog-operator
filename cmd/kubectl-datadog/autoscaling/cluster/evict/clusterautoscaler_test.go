@@ -15,7 +15,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
-	"k8s.io/utils/ptr"
 
 	"github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common/clusterinfo"
 )
@@ -78,7 +77,7 @@ func scaleReactor(t *testing.T, client *fake.Clientset, conflictFirstUpdate bool
 			return true, nil, err
 		}
 		dep := obj.(*appsv1.Deployment).DeepCopy()
-		dep.Spec.Replicas = ptr.To(scale.Spec.Replicas)
+		dep.Spec.Replicas = new(scale.Spec.Replicas)
 		if err := tracker.Update(deploymentsGVR, dep, ua.GetNamespace()); err != nil {
 			return true, nil, err
 		}
@@ -91,7 +90,7 @@ func TestScaleDownClusterAutoscaler(t *testing.T) {
 	caDep := func(replicas int32) *appsv1.Deployment {
 		return &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{Name: "cluster-autoscaler", Namespace: "kube-system"},
-			Spec:       appsv1.DeploymentSpec{Replicas: ptr.To(replicas)},
+			Spec:       appsv1.DeploymentSpec{Replicas: new(replicas)},
 		}
 	}
 	caPresent := clusterinfo.ClusterAutoscaler{Present: true, Namespace: "kube-system", Name: "cluster-autoscaler"}
@@ -122,14 +121,14 @@ func TestScaleDownClusterAutoscaler(t *testing.T) {
 			dep:             caDep(0),
 			ca:              caPresent,
 			wantUpdateCalls: 0,
-			wantReplicas:    ptr.To(int32(0)),
+			wantReplicas:    new(int32(0)),
 		},
 		{
 			name:            "scales from 3 to 0",
 			dep:             caDep(3),
 			ca:              caPresent,
 			wantUpdateCalls: 1,
-			wantReplicas:    ptr.To(int32(0)),
+			wantReplicas:    new(int32(0)),
 		},
 		{
 			name:                "retries on Conflict",
@@ -137,7 +136,7 @@ func TestScaleDownClusterAutoscaler(t *testing.T) {
 			ca:                  caPresent,
 			conflictFirstUpdate: true,
 			wantUpdateCalls:     2,
-			wantReplicas:        ptr.To(int32(0)),
+			wantReplicas:        new(int32(0)),
 		},
 		{
 			name:            "dry-run touches nothing",
@@ -145,7 +144,7 @@ func TestScaleDownClusterAutoscaler(t *testing.T) {
 			ca:              caPresent,
 			dryRun:          true,
 			wantUpdateCalls: 0,
-			wantReplicas:    ptr.To(int32(3)),
+			wantReplicas:    new(int32(3)),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -235,7 +234,7 @@ func lingeringStatusReactor(t *testing.T, client *fake.Clientset, lingerPolls in
 			return true, nil, err
 		}
 		dep := obj.(*appsv1.Deployment).DeepCopy()
-		dep.Spec.Replicas = ptr.To(scale.Spec.Replicas)
+		dep.Spec.Replicas = new(scale.Spec.Replicas)
 		if err := tracker.Update(deploymentsGVR, dep, ua.GetNamespace()); err != nil {
 			return true, nil, err
 		}
@@ -249,7 +248,7 @@ func TestScaleDownClusterAutoscalerWaitsForReplicasZero(t *testing.T) {
 	caDep := func() *appsv1.Deployment {
 		return &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{Name: caPresent.Name, Namespace: caPresent.Namespace},
-			Spec:       appsv1.DeploymentSpec{Replicas: ptr.To(int32(3))},
+			Spec:       appsv1.DeploymentSpec{Replicas: new(int32(3))},
 		}
 	}
 

@@ -125,7 +125,7 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 							Key:                  "api-key",
 						},
 						DogstatsdServer: &datadoghqv1alpha1.DatadogBYOCClusterDogstatsdServerSpec{
-							Port: ptr.To[int32](8125),
+							Port: new(int32(8125)),
 						},
 					},
 					Provider: &datadoghqv1alpha1.DatadogBYOCClusterProviderSpec{
@@ -174,47 +174,47 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 						},
 					},
 					Indexer: &datadoghqv1alpha1.DatadogBYOCClusterStatefulSetStatus{
-						ObservedGeneration: ptr.To[int64](0),
-						Replicas:           ptr.To[int32](0),
-						ReadyReplicas:      ptr.To[int32](0),
+						ObservedGeneration: new(int64(0)),
+						Replicas:           new(int32(0)),
+						ReadyReplicas:      new(int32(0)),
 					},
 					Searcher: &datadoghqv1alpha1.DatadogBYOCClusterStatefulSetStatus{
-						ObservedGeneration: ptr.To[int64](0),
-						Replicas:           ptr.To[int32](0),
-						ReadyReplicas:      ptr.To[int32](0),
+						ObservedGeneration: new(int64(0)),
+						Replicas:           new(int32(0)),
+						ReadyReplicas:      new(int32(0)),
 					},
 					Pipelines: []datadoghqv1alpha1.DatadogBYOCClusterPipelineStatus{{
 						Name: "logs", WorkerName: "byoc-pipeline-logs",
 					}},
 					Metastore: &datadoghqv1alpha1.DatadogBYOCClusterDeploymentStatus{
-						Replicas:            ptr.To[int32](0),
-						ReadyReplicas:       ptr.To[int32](0),
-						UnavailableReplicas: ptr.To[int32](0),
-						AvailableReplicas:   ptr.To[int32](0),
+						Replicas:            new(int32(0)),
+						ReadyReplicas:       new(int32(0)),
+						UnavailableReplicas: new(int32(0)),
+						AvailableReplicas:   new(int32(0)),
 					},
 					ControlPlane: &datadoghqv1alpha1.DatadogBYOCClusterDeploymentStatus{
-						Replicas:            ptr.To[int32](0),
-						ReadyReplicas:       ptr.To[int32](0),
-						UnavailableReplicas: ptr.To[int32](0),
-						AvailableReplicas:   ptr.To[int32](0),
+						Replicas:            new(int32(0)),
+						ReadyReplicas:       new(int32(0)),
+						UnavailableReplicas: new(int32(0)),
+						AvailableReplicas:   new(int32(0)),
 					},
 					Janitor: &datadoghqv1alpha1.DatadogBYOCClusterDeploymentStatus{
-						Replicas:            ptr.To[int32](0),
-						ReadyReplicas:       ptr.To[int32](0),
-						UnavailableReplicas: ptr.To[int32](0),
-						AvailableReplicas:   ptr.To[int32](0),
+						Replicas:            new(int32(0)),
+						ReadyReplicas:       new(int32(0)),
+						UnavailableReplicas: new(int32(0)),
+						AvailableReplicas:   new(int32(0)),
 					},
 					ReadOnlyMetastore: &datadoghqv1alpha1.DatadogBYOCClusterDeploymentStatus{
-						Replicas:            ptr.To[int32](0),
-						ReadyReplicas:       ptr.To[int32](0),
-						UnavailableReplicas: ptr.To[int32](0),
-						AvailableReplicas:   ptr.To[int32](0),
+						Replicas:            new(int32(0)),
+						ReadyReplicas:       new(int32(0)),
+						UnavailableReplicas: new(int32(0)),
+						AvailableReplicas:   new(int32(0)),
 					},
 					Compactor: &datadoghqv1alpha1.DatadogBYOCClusterDeploymentStatus{
-						Replicas:            ptr.To[int32](0),
-						ReadyReplicas:       ptr.To[int32](0),
-						UnavailableReplicas: ptr.To[int32](0),
-						AvailableReplicas:   ptr.To[int32](0),
+						Replicas:            new(int32(0)),
+						ReadyReplicas:       new(int32(0)),
+						UnavailableReplicas: new(int32(0)),
+						AvailableReplicas:   new(int32(0)),
 					},
 				},
 			}
@@ -416,7 +416,7 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 				DatadogBYOCClusterPipelineComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 					DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 						DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-							Replicas: ptr.To[int32](3),
+							Replicas: new(int32(3)),
 							Env:      []corev1.EnvVar{{Name: "AUDIT_ONLY", Value: "true"}},
 						},
 					},
@@ -441,7 +441,7 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 			wantLogs := datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 				DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						Replicas: ptr.To[int32](2),
+						Replicas: new(int32(2)),
 						Env: []corev1.EnvVar{
 							{Name: "DD_OP_DESTINATION_CLOUDPREM_ENDPOINT_URL", Value: "http://byoc-indexer:7280"},
 						},
@@ -461,7 +461,7 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 						PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
 							MaxUnavailable: ptr.To(intstr.FromInt32(1)),
 						},
-						TerminationGracePeriodSeconds: ptr.To[int64](70),
+						TerminationGracePeriodSeconds: new(int64(70)),
 					},
 					Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 						VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{
@@ -483,7 +483,7 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 			wantAudit := datadoghqv1alpha1.DatadogBYOCClusterPipelineComponentSpec{
 				DatadogBYOCClusterStatefulComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterStatefulComponentSpec{
 					DatadogBYOCClusterComponentSpec: datadoghqv1alpha1.DatadogBYOCClusterComponentSpec{
-						Replicas: ptr.To[int32](3),
+						Replicas: new(int32(3)),
 						Env: []corev1.EnvVar{
 							{Name: "AUDIT_ONLY", Value: "true"},
 							{Name: "DD_OP_DESTINATION_CLOUDPREM_ENDPOINT_URL", Value: "http://byoc-indexer:7280"},
@@ -504,7 +504,7 @@ var _ = Describe("DatadogBYOCCluster Controller", func() {
 						PodDisruptionBudget: &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
 							MaxUnavailable: ptr.To(intstr.FromInt32(1)),
 						},
-						TerminationGracePeriodSeconds: ptr.To[int64](70),
+						TerminationGracePeriodSeconds: new(int64(70)),
 					},
 					Storage: &datadoghqv1alpha1.DatadogBYOCClusterStorageSpec{
 						VolumeClaimTemplate: &datadoghqv1alpha1.DatadogBYOCClusterEmbeddedPersistentVolumeClaim{

@@ -10,9 +10,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	testutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	assert "github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -24,6 +21,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	testutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
 func Test_buildID(t *testing.T) {
@@ -156,8 +157,8 @@ func TestStore_AddOrUpdate(t *testing.T) {
 				obj:  dummyConfigMap1,
 			},
 			validationFunc: func(t *testing.T, store *Store) {
-				assert.Equal(t, len(store.deps), 1, "store len should be equal to 1, current: %d", len(store.deps))
-				assert.Equal(t, store.deps[kubernetes.ConfigMapKind]["bar/foo"].GetName(), "foo", "name shoud be foo")
+				assert.Len(t, store.deps, 1, "store len should be equal to 1, current: %d", len(store.deps))
+				assert.Equal(t, "foo", store.deps[kubernetes.ConfigMapKind]["bar/foo"].GetName(), "name shoud be foo")
 			},
 		},
 		{
@@ -174,8 +175,8 @@ func TestStore_AddOrUpdate(t *testing.T) {
 				obj:  dummyConfigMap1bis,
 			},
 			validationFunc: func(t *testing.T, store *Store) {
-				assert.Equal(t, len(store.deps), 1, "store len should be equal to 1, current: %d", len(store.deps))
-				assert.Equal(t, store.deps[kubernetes.ConfigMapKind]["bar/foo"].GetName(), "foo", "name shoud be foo")
+				assert.Len(t, store.deps, 1, "store len should be equal to 1, current: %d", len(store.deps))
+				assert.Equal(t, "foo", store.deps[kubernetes.ConfigMapKind]["bar/foo"].GetName(), "name shoud be foo")
 				assert.Equal(t, store.deps[kubernetes.ConfigMapKind]["bar/foo"], dummyConfigMap1bis, "the configmap should has been updated")
 			},
 		},
@@ -194,8 +195,8 @@ func TestStore_AddOrUpdate(t *testing.T) {
 				obj:  dummySecret,
 			},
 			validationFunc: func(t *testing.T, store *Store) {
-				assert.Equal(t, len(store.deps), 2, "store len should be equal to 2, current: %d", len(store.deps))
-				assert.Equal(t, store.deps[kubernetes.ConfigMapKind]["bar/foo"].GetName(), "foo", "name shoud be foo")
+				assert.Len(t, store.deps, 2, "store len should be equal to 2, current: %d", len(store.deps))
+				assert.Equal(t, "foo", store.deps[kubernetes.ConfigMapKind]["bar/foo"].GetName(), "name shoud be foo")
 				assert.Equal(t, store.deps[kubernetes.SecretsKind]["bar/foo"], dummySecret, "the secret shoud be present")
 			},
 		},
@@ -335,7 +336,6 @@ func TestStore_Apply(t *testing.T) {
 		deps map[kubernetes.ObjectKind]map[string]client.Object
 	}
 	type args struct {
-		ctx       context.Context
 		k8sClient client.Client
 	}
 	tests := []struct {
@@ -360,7 +360,6 @@ func TestStore_Apply(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().Build(),
 			},
 		},
@@ -374,7 +373,6 @@ func TestStore_Apply(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 			},
 		},
@@ -385,8 +383,8 @@ func TestStore_Apply(t *testing.T) {
 				deps:   tt.fields.deps,
 				logger: logf.Log.WithName(t.Name()),
 			}
-			got := ds.Apply(tt.args.ctx, tt.args.k8sClient)
-			assert.EqualValues(t, tt.want, got, "Store.Apply() = %v, want %v", got, tt.want)
+			got := ds.Apply(context.TODO(), tt.args.k8sClient)
+			assert.Equal(t, tt.want, got, "Store.Apply() = %v, want %v", got, tt.want)
 		})
 	}
 }
@@ -418,7 +416,6 @@ func TestStore_Cleanup(t *testing.T) {
 		deps map[kubernetes.ObjectKind]map[string]client.Object
 	}
 	type args struct {
-		ctx       context.Context
 		k8sClient client.Client
 		ddaNs     string
 		ddaName   string
@@ -439,7 +436,6 @@ func TestStore_Cleanup(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     dummyNs,
 				ddaName:   dummyName,
@@ -456,7 +452,6 @@ func TestStore_Cleanup(t *testing.T) {
 				},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     dummyNs,
 				ddaName:   dummyName,
@@ -469,7 +464,6 @@ func TestStore_Cleanup(t *testing.T) {
 				deps: map[kubernetes.ObjectKind]map[string]client.Object{},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     dummyNs,
 				ddaName:   dummyName,
@@ -482,7 +476,6 @@ func TestStore_Cleanup(t *testing.T) {
 				deps: map[kubernetes.ObjectKind]map[string]client.Object{},
 			},
 			args: args{
-				ctx:       context.TODO(),
 				k8sClient: fake.NewClientBuilder().WithScheme(s).WithObjects(dummyConfigMap1.DeepCopy()).Build(),
 				ddaNs:     "test",
 				ddaName:   dummyName,
@@ -501,8 +494,8 @@ func TestStore_Cleanup(t *testing.T) {
 					Namespace: tt.args.ddaNs,
 				},
 			}
-			got := ds.Cleanup(tt.args.ctx, tt.args.k8sClient, false)
-			assert.EqualValues(t, tt.want, got, "Store.Cleanup() = %v, want %v", got, tt.want)
+			got := ds.Cleanup(context.TODO(), tt.args.k8sClient, false)
+			assert.Equal(t, tt.want, got, "Store.Cleanup() = %v, want %v", got, tt.want)
 		})
 	}
 }

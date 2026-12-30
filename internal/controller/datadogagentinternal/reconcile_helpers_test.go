@@ -13,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -233,8 +232,8 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			overrides := map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{}
 			if disableDCARBAC {
 				overrides[v2alpha1.ClusterAgentComponentName] = &v2alpha1.DatadogAgentComponentOverride{
-					CreateRbac:         ptr.To(false),
-					ServiceAccountName: ptr.To("custom-dca-sa"),
+					CreateRbac:         new(false),
+					ServiceAccountName: new("custom-dca-sa"),
 				}
 			}
 			return &datadoghqv1alpha1.DatadogAgentInternal{
@@ -248,28 +247,28 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 				},
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						Credentials: &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+						Credentials: &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
 						KubernetesResourcesLabelsAsTags: map[string]map[string]string{
 							"pods": {"app": "app"},
 						},
 					},
 					Features: &v2alpha1.DatadogFeatures{
-						KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true)},
-						OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{Enabled: ptr.To(true)},
-						EventCollection:      &v2alpha1.EventCollectionFeatureConfig{CollectKubernetesEvents: ptr.To(true)},
-						HelmCheck:            &v2alpha1.HelmCheckFeatureConfig{Enabled: ptr.To(true)},
-						AdmissionController:  &v2alpha1.AdmissionControllerFeatureConfig{Enabled: ptr.To(true)},
-						CSPM:                 &v2alpha1.CSPMFeatureConfig{Enabled: ptr.To(true)},
+						KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: new(true)},
+						OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{Enabled: new(true)},
+						EventCollection:      &v2alpha1.EventCollectionFeatureConfig{CollectKubernetesEvents: new(true)},
+						HelmCheck:            &v2alpha1.HelmCheckFeatureConfig{Enabled: new(true)},
+						AdmissionController:  &v2alpha1.AdmissionControllerFeatureConfig{Enabled: new(true)},
+						CSPM:                 &v2alpha1.CSPMFeatureConfig{Enabled: new(true)},
 						APM: &v2alpha1.APMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 							SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-								Enabled:           ptr.To(true),
-								LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: ptr.To(true)},
+								Enabled:           new(true),
+								LanguageDetection: &v2alpha1.LanguageDetectionConfig{Enabled: new(true)},
 							},
 						},
 						ExternalMetricsServer: &v2alpha1.ExternalMetricsServerFeatureConfig{
-							Enabled:            ptr.To(true),
-							RegisterAPIService: ptr.To(true),
+							Enabled:            new(true),
+							RegisterAPIService: new(true),
 						},
 					},
 					Override: overrides,
@@ -301,7 +300,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		// Only NodeAgent ServiceAccount should exist.
 		saList := &corev1.ServiceAccountList{}
 		require.NoError(t, c.List(ctx, saList))
-		var saNames []string
+		saNames := make([]string, 0, len(saList.Items))
 		for _, sa := range saList.Items {
 			saNames = append(saNames, sa.Name)
 		}
@@ -325,7 +324,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		}
 		crList := &rbacv1.ClusterRoleList{}
 		require.NoError(t, c.List(ctx, crList))
-		var actualClusterRoles []string
+		actualClusterRoles := make([]string, 0, len(crList.Items))
 		for _, cr := range crList.Items {
 			actualClusterRoles = append(actualClusterRoles, cr.Name)
 		}
@@ -334,7 +333,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 		// No ClusterRoleBinding should reference custom-dca-sa, and auth-delegator CRB should be absent.
 		crbList := &rbacv1.ClusterRoleBindingList{}
 		require.NoError(t, c.List(ctx, crbList))
-		var actualCRBs []string
+		actualCRBs := make([]string, 0, len(crbList.Items))
 		for _, crb := range crbList.Items {
 			actualCRBs = append(actualCRBs, crb.Name)
 			for _, sub := range crb.Subjects {
@@ -352,22 +351,22 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			},
 			Spec: v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Credentials: &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+					Credentials: &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
 				},
 				Features: &v2alpha1.DatadogFeatures{
 					ClusterChecks: &v2alpha1.ClusterChecksFeatureConfig{
-						Enabled:                 ptr.To(true),
-						UseClusterChecksRunners: ptr.To(true),
+						Enabled:                 new(true),
+						UseClusterChecksRunners: new(true),
 					},
-					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: ptr.To(true)},
-					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{Enabled: ptr.To(true)},
-					HelmCheck:            &v2alpha1.HelmCheckFeatureConfig{Enabled: ptr.To(true)},
-					EventCollection:      &v2alpha1.EventCollectionFeatureConfig{CollectKubernetesEvents: ptr.To(true)},
+					KubeStateMetricsCore: &v2alpha1.KubeStateMetricsCoreFeatureConfig{Enabled: new(true)},
+					OrchestratorExplorer: &v2alpha1.OrchestratorExplorerFeatureConfig{Enabled: new(true)},
+					HelmCheck:            &v2alpha1.HelmCheckFeatureConfig{Enabled: new(true)},
+					EventCollection:      &v2alpha1.EventCollectionFeatureConfig{CollectKubernetesEvents: new(true)},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 					v2alpha1.ClusterChecksRunnerComponentName: {
-						CreateRbac:         ptr.To(false),
-						ServiceAccountName: ptr.To("custom-ccr-sa"),
+						CreateRbac:         new(false),
+						ServiceAccountName: new("custom-ccr-sa"),
 					},
 				},
 			},
@@ -377,7 +376,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 
 		// CCR ServiceAccount should be absent.
 		err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "custom-ccr-sa"}, &corev1.ServiceAccount{})
-		assert.Error(t, err)
+		require.Error(t, err)
 
 		// No ClusterRoleBinding should reference custom-ccr-sa.
 		crbList := &rbacv1.ClusterRoleBindingList{}
@@ -396,7 +395,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			fmt.Sprintf("%s-%s-helm-check-ccr", ns, name),
 		} {
 			err := c.Get(ctx, types.NamespacedName{Name: crName}, &rbacv1.ClusterRole{})
-			assert.Error(t, err, "CCR ClusterRole %s should not be created", crName)
+			require.Error(t, err, "CCR ClusterRole %s should not be created", crName)
 		}
 
 		// ClusterAgent RBACs should still be present.
@@ -411,9 +410,9 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						Credentials: &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+						Credentials: &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
 						SecretBackend: &v2alpha1.SecretBackendConfig{
-							EnableGlobalPermissions: ptr.To(true),
+							EnableGlobalPermissions: new(true),
 						},
 					},
 					Override: overrides,
@@ -423,7 +422,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 
 		// Only ClusterAgent disables RBAC -> ClusterRole stays, bound only to NodeAgent.
 		ddaiPartial := baseDDAI(map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-			v2alpha1.ClusterAgentComponentName: {CreateRbac: ptr.To(false)},
+			v2alpha1.ClusterAgentComponentName: {CreateRbac: new(false)},
 		})
 		cPartial := runDependencyPipeline(t, ddaiPartial)
 		require.NoError(t, cPartial.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRole{}))
@@ -437,11 +436,11 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 
 		// Both ClusterAgent and NodeAgent disable RBAC -> ClusterRole and CRB are deleted.
 		ddaiAll := baseDDAI(map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-			v2alpha1.ClusterAgentComponentName: {CreateRbac: ptr.To(false)},
-			v2alpha1.NodeAgentComponentName:    {CreateRbac: ptr.To(false)},
+			v2alpha1.ClusterAgentComponentName: {CreateRbac: new(false)},
+			v2alpha1.NodeAgentComponentName:    {CreateRbac: new(false)},
 		})
 		cAll := runDependencyPipeline(t, ddaiAll)
-		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRole{}))
+		require.Error(t, cAll.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRole{}))
 		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Name: secretBackendCRName}, &rbacv1.ClusterRoleBinding{}))
 	})
 
@@ -453,11 +452,11 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						Credentials: &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+						Credentials: &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
 						SecretBackend: &v2alpha1.SecretBackendConfig{
 							Roles: []*v2alpha1.SecretBackendRolesConfig{
 								{
-									Namespace: ptr.To(secretNs),
+									Namespace: new(secretNs),
 									Secrets:   []string{"my-secret"},
 								},
 							},
@@ -470,7 +469,7 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 
 		// Only ClusterAgent disables RBAC -> Role in secretNs stays, bound only to NodeAgent.
 		ddaiPartial := baseDDAI(map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-			v2alpha1.ClusterAgentComponentName: {CreateRbac: ptr.To(false)},
+			v2alpha1.ClusterAgentComponentName: {CreateRbac: new(false)},
 		})
 		cPartial := runDependencyPipeline(t, ddaiPartial)
 		require.NoError(t, cPartial.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.Role{}))
@@ -484,11 +483,11 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 
 		// Both ClusterAgent and NodeAgent disable RBAC -> Role and RoleBinding in secretNs are deleted.
 		ddaiAll := baseDDAI(map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-			v2alpha1.ClusterAgentComponentName: {CreateRbac: ptr.To(false)},
-			v2alpha1.NodeAgentComponentName:    {CreateRbac: ptr.To(false)},
+			v2alpha1.ClusterAgentComponentName: {CreateRbac: new(false)},
+			v2alpha1.NodeAgentComponentName:    {CreateRbac: new(false)},
 		})
 		cAll := runDependencyPipeline(t, ddaiAll)
-		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.Role{}))
+		require.Error(t, cAll.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.Role{}))
 		assert.Error(t, cAll.Get(ctx, types.NamespacedName{Namespace: secretNs, Name: secretRoleName}, &rbacv1.RoleBinding{}))
 	})
 
@@ -497,13 +496,13 @@ func TestCreateRbacOverride_FeatureAndGlobalRBAC(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: "ddai-uid"},
 			Spec: v2alpha1.DatadogAgentSpec{
 				Global: &v2alpha1.GlobalConfig{
-					Credentials: &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+					Credentials: &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
 					SecretBackend: &v2alpha1.SecretBackendConfig{
-						EnableGlobalPermissions: ptr.To(true),
+						EnableGlobalPermissions: new(true),
 					},
 				},
 				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-					v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+					v2alpha1.ClusterAgentComponentName: {Disabled: new(true)},
 				},
 			},
 		}
@@ -547,39 +546,39 @@ func TestReconcileComponents_StoreHasPendingChanges(t *testing.T) {
 		{
 			name: "default cluster (DCA enabled, CCR and OTel disabled) leaves no pending store changes",
 			required: feature.RequiredComponents{
-				ClusterAgent: feature.RequiredComponent{IsRequired: ptr.To(true)},
+				ClusterAgent: feature.RequiredComponent{IsRequired: new(true)},
 			},
 			wantPendingChanges: false,
 		},
 		{
 			name: "all components enabled leaves no pending store changes",
 			required: feature.RequiredComponents{
-				ClusterAgent:        feature.RequiredComponent{IsRequired: ptr.To(true)},
-				ClusterChecksRunner: feature.RequiredComponent{IsRequired: ptr.To(true)},
-				OtelAgentGateway:    feature.RequiredComponent{IsRequired: ptr.To(true)},
+				ClusterAgent:        feature.RequiredComponent{IsRequired: new(true)},
+				ClusterChecksRunner: feature.RequiredComponent{IsRequired: new(true)},
+				OtelAgentGateway:    feature.RequiredComponent{IsRequired: new(true)},
 			},
 			wantPendingChanges: false,
 		},
 		{
 			name: "DCA disabled with no shared RBACs only deletes from store (no pending updates for Apply)",
 			required: feature.RequiredComponents{
-				ClusterAgent: feature.RequiredComponent{IsRequired: ptr.To(true)},
-				Agent:        feature.RequiredComponent{IsRequired: ptr.To(true)},
+				ClusterAgent: feature.RequiredComponent{IsRequired: new(true)},
+				Agent:        feature.RequiredComponent{IsRequired: new(true)},
 			},
 			overrides: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-				v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+				v2alpha1.ClusterAgentComponentName: {Disabled: new(true)},
 			},
 			wantPendingChanges: false,
 		},
 		{
 			name:          "DCA disabled with shared secretBackend CRB marks pending store changes after trimming subject",
-			secretBackend: &v2alpha1.SecretBackendConfig{EnableGlobalPermissions: ptr.To(true)},
+			secretBackend: &v2alpha1.SecretBackendConfig{EnableGlobalPermissions: new(true)},
 			required: feature.RequiredComponents{
-				ClusterAgent: feature.RequiredComponent{IsRequired: ptr.To(true)},
-				Agent:        feature.RequiredComponent{IsRequired: ptr.To(true)},
+				ClusterAgent: feature.RequiredComponent{IsRequired: new(true)},
+				Agent:        feature.RequiredComponent{IsRequired: new(true)},
 			},
 			overrides: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
-				v2alpha1.ClusterAgentComponentName: {Disabled: ptr.To(true)},
+				v2alpha1.ClusterAgentComponentName: {Disabled: new(true)},
 			},
 			wantPendingChanges: true,
 		},
@@ -591,7 +590,7 @@ func TestReconcileComponents_StoreHasPendingChanges(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: "ddai-uid"},
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						Credentials:   &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
+						Credentials:   &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
 						SecretBackend: tt.secretBackend,
 					},
 					Override: tt.overrides,
@@ -639,12 +638,12 @@ func TestFIPSConfigData_PersistedInStep1WithoutFlapping(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: "ddai-uid"},
 		Spec: v2alpha1.DatadogAgentSpec{
 			Global: &v2alpha1.GlobalConfig{
-				Credentials:  &v2alpha1.DatadogCredentials{APIKey: ptr.To("fake-api-key")},
-				UseFIPSAgent: ptr.To(false),
+				Credentials:  &v2alpha1.DatadogCredentials{APIKey: new("fake-api-key")},
+				UseFIPSAgent: new(false),
 				FIPS: &v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					CustomFIPSConfig: &v2alpha1.CustomConfig{
-						ConfigData: ptr.To(customCfg),
+						ConfigData: new(customCfg),
 					},
 				},
 			},

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/version"
@@ -405,7 +406,7 @@ func TestApplyOTLPDDASharedDependencies(t *testing.T) {
 	managers := feature.NewResourceManagers(depsStore)
 
 	err := applyOTLPDDASharedDependencies(dda, &dda.Spec, dda, &dda.Spec, managers)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	serviceObject, found := depsStore.Get(kubernetes.ServicesKind, "default", "datadog-agent")
 	if assert.True(t, found) {
@@ -464,7 +465,7 @@ func newAgentSingleContainer(set Settings) *v2alpha1.DatadogAgent {
 
 func withForcedLocalService(dda *v2alpha1.DatadogAgent) *v2alpha1.DatadogAgent {
 	dda.Spec.Global.LocalService = &v2alpha1.LocalService{
-		ForceEnableLocalService: ptr.To(true),
+		ForceEnableLocalService: new(true),
 	}
 	return dda
 }

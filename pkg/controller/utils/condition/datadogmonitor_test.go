@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-
-	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
 
 func TestSetErrorActiveConditions(t *testing.T) {
@@ -136,7 +136,7 @@ func TestSetErrorActiveConditions(t *testing.T) {
 			case test.err == nil && test.status.Conditions[0].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeActive:
 				assert.Equal(t, "DatadogMonitor ready", test.status.Conditions[0].Message)
 			case test.err == nil && test.status.Conditions[0].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeError:
-				assert.Equal(t, "", test.status.Conditions[0].Message)
+				assert.Empty(t, test.status.Conditions[0].Message)
 			case test.err != nil && test.status.Conditions[0].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeActive:
 				assert.Equal(t, "DatadogMonitor error", test.status.Conditions[0].Message)
 			case test.err != nil && test.status.Conditions[0].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeError:
@@ -152,7 +152,7 @@ func TestSetErrorActiveConditions(t *testing.T) {
 				case test.err == nil && test.status.Conditions[1].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeActive:
 					assert.Equal(t, "DatadogMonitor ready", test.status.Conditions[1].Message)
 				case test.err == nil && test.status.Conditions[1].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeError:
-					assert.Equal(t, "", test.status.Conditions[1].Message)
+					assert.Empty(t, test.status.Conditions[1].Message)
 				case test.err != nil && test.status.Conditions[1].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeActive:
 					assert.Equal(t, "DatadogMonitor error", test.status.Conditions[1].Message)
 				case test.err != nil && test.status.Conditions[1].Type == datadoghqv1alpha1.DatadogMonitorConditionTypeError:
@@ -307,7 +307,7 @@ func TestUpdateDatadogMonitorConditions(t *testing.T) {
 	for _, test := range testCases {
 		t.Run(test.name, func(t *testing.T) {
 			UpdateDatadogMonitorConditions(test.status, test.now, test.conditionType, test.conditionStatus, test.desc)
-			assert.Equal(t, test.status, test.expectedStatus)
+			assert.Equal(t, test.expectedStatus, test.status)
 		})
 	}
 

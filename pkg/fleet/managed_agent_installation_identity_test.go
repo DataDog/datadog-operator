@@ -145,14 +145,7 @@ func TestManagedAgentInstallationIdentityFromLoaders(t *testing.T) {
 func clearManagedAgentInstallationIdentityEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{eksManagedAgentInstallationIDEnv, eksManagedAgentInstallationARNHashEnv} {
-		value, exists := os.LookupEnv(name)
+		t.Setenv(name, "")
 		require.NoError(t, os.Unsetenv(name))
-		t.Cleanup(func() {
-			if exists {
-				require.NoError(t, os.Setenv(name, value))
-				return
-			}
-			require.NoError(t, os.Unsetenv(name))
-		})
 	}
 }

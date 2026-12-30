@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -235,7 +236,7 @@ func TestDataPlaneFeatureManageSingleContainerNodeAgent(t *testing.T) {
 	managers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 	feature := &dataPlaneFeature{enabled: true, dogstatsdEnabled: true}
 
-	assert.NoError(t, feature.ManageSingleContainerNodeAgent(managers))
+	require.NoError(t, feature.ManageSingleContainerNodeAgent(managers))
 	assert.ElementsMatch(t, []*corev1.EnvVar{
 		{Name: common.DDDataPlaneEnabled, Value: "true"},
 		{Name: common.DDDataPlaneRemoteAgentEnabled, Value: "true"},
@@ -245,7 +246,7 @@ func TestDataPlaneFeatureManageSingleContainerNodeAgent(t *testing.T) {
 
 	disabledManagers := fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{})
 	disabledFeature := &dataPlaneFeature{}
-	assert.NoError(t, disabledFeature.ManageSingleContainerNodeAgent(disabledManagers))
+	require.NoError(t, disabledFeature.ManageSingleContainerNodeAgent(disabledManagers))
 	assert.Empty(t, disabledManagers.EnvVarMgr.EnvVarsByC[apicommon.UnprivilegedSingleAgentContainerName])
 }
 

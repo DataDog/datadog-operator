@@ -8,17 +8,18 @@ package cws
 import (
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/defaults"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
@@ -27,10 +28,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/images"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	pkgutils "github.com/DataDog/datadog-operator/pkg/utils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func Test_cwsFeature_Configure(t *testing.T) {
@@ -38,21 +35,21 @@ func Test_cwsFeature_Configure(t *testing.T) {
 		Spec: v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				CWS: &v2alpha1.CWSFeatureConfig{
-					Enabled:                   ptr.To(false),
-					DirectSendFromSystemProbe: ptr.To(false),
+					Enabled:                   new(false),
+					DirectSendFromSystemProbe: new(false),
 					Enforcement: &v2alpha1.CWSEnforcementConfig{
-						Enabled: ptr.To(false),
+						Enabled: new(false),
 					},
 				},
 				RemoteConfiguration: &v2alpha1.RemoteConfigurationFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				},
 			},
 		},
 	}
 	ddaCWSLiteEnabled := ddaCWSDisabled.DeepCopy()
 	{
-		ddaCWSLiteEnabled.Spec.Features.CWS.Enabled = ptr.To(true)
+		ddaCWSLiteEnabled.Spec.Features.CWS.Enabled = new(true)
 		ddaCWSLiteEnabled.Spec.Features.CWS.CustomPolicies = &v2alpha1.CustomConfig{
 			ConfigMap: &v2alpha1.ConfigMapConfig{
 				Name: "custom_test",
@@ -64,16 +61,16 @@ func Test_cwsFeature_Configure(t *testing.T) {
 				},
 			},
 		}
-		ddaCWSLiteEnabled.Spec.Features.CWS.SyscallMonitorEnabled = ptr.To(true)
+		ddaCWSLiteEnabled.Spec.Features.CWS.SyscallMonitorEnabled = new(true)
 	}
 	ddaCWSFullEnabled := ddaCWSDisabled.DeepCopy()
 	{
-		ddaCWSFullEnabled.Spec.Features.CWS.Enabled = ptr.To(true)
+		ddaCWSFullEnabled.Spec.Features.CWS.Enabled = new(true)
 		ddaCWSFullEnabled.Spec.Features.CWS.Network = &v2alpha1.CWSNetworkConfig{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 		}
 		ddaCWSFullEnabled.Spec.Features.CWS.SecurityProfiles = &v2alpha1.CWSSecurityProfilesConfig{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 		}
 		ddaCWSFullEnabled.Spec.Features.CWS.CustomPolicies = &v2alpha1.CustomConfig{
 			ConfigMap: &v2alpha1.ConfigMapConfig{
@@ -86,17 +83,17 @@ func Test_cwsFeature_Configure(t *testing.T) {
 				},
 			},
 		}
-		ddaCWSFullEnabled.Spec.Features.CWS.SyscallMonitorEnabled = ptr.To(true)
-		ddaCWSFullEnabled.Spec.Features.RemoteConfiguration.Enabled = ptr.To(true)
+		ddaCWSFullEnabled.Spec.Features.CWS.SyscallMonitorEnabled = new(true)
+		ddaCWSFullEnabled.Spec.Features.RemoteConfiguration.Enabled = new(true)
 	}
 	ddaCWSLiteDirectSendEnabled := ddaCWSLiteEnabled.DeepCopy()
 	{
-		ddaCWSLiteDirectSendEnabled.Spec.Features.CWS.DirectSendFromSystemProbe = ptr.To(true)
+		ddaCWSLiteDirectSendEnabled.Spec.Features.CWS.DirectSendFromSystemProbe = new(true)
 	}
 
 	ddaCWSLiteEnforcementEnabled := ddaCWSLiteEnabled.DeepCopy()
 	{
-		ddaCWSLiteEnforcementEnabled.Spec.Features.CWS.Enforcement.Enabled = ptr.To(true)
+		ddaCWSLiteEnforcementEnabled.Spec.Features.CWS.Enforcement.Enabled = new(true)
 	}
 
 	tests := test.FeatureTestSuite{
@@ -472,7 +469,7 @@ func Test_cwsFeature_ConfigureFromRemoteConfig(t *testing.T) {
 		Status: v2alpha1.DatadogAgentStatus{
 			RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 				Features: &v2alpha1.DatadogFeatures{
-					CWS: &v2alpha1.CWSFeatureConfig{Enabled: ptr.To(true)},
+					CWS: &v2alpha1.CWSFeatureConfig{Enabled: new(true)},
 				},
 			},
 		},
@@ -498,8 +495,8 @@ func Test_cwsFeature_DirectSendFromSystemProbeDefault(t *testing.T) {
 		{name: "unset, Agent too old", agentTag: "7.62.0", want: false},
 		{name: "unset, Agent recent enough", agentTag: "7.63.0", want: true},
 		{name: "unset, unparsable Agent tag is assumed recent enough", agentTag: "latest", want: true},
-		{name: "explicit false wins", directSendFromSystemProbe: ptr.To(false), want: false},
-		{name: "explicit true wins on an older Agent", agentTag: "7.62.0", directSendFromSystemProbe: ptr.To(true), want: true},
+		{name: "explicit false wins", directSendFromSystemProbe: new(false), want: false},
+		{name: "explicit true wins on an older Agent", agentTag: "7.62.0", directSendFromSystemProbe: new(true), want: true},
 	}
 
 	for _, tt := range tests {
@@ -507,7 +504,7 @@ func Test_cwsFeature_DirectSendFromSystemProbeDefault(t *testing.T) {
 			dda := &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Features: &v2alpha1.DatadogFeatures{
-						CWS: &v2alpha1.CWSFeatureConfig{Enabled: ptr.To(true), DirectSendFromSystemProbe: tt.directSendFromSystemProbe},
+						CWS: &v2alpha1.CWSFeatureConfig{Enabled: new(true), DirectSendFromSystemProbe: tt.directSendFromSystemProbe},
 					},
 				},
 			}

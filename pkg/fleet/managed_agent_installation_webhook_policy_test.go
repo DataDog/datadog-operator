@@ -10,16 +10,16 @@ import (
 	"errors"
 	"testing"
 
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/testutils/renderer"
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/testutils/renderer"
 )
 
 type rejectWebhookClient struct {
@@ -103,7 +103,7 @@ func TestManagedAdmissionOverridesRenderLikeOrdinaryAgent(t *testing.T) {
 	dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 		v2alpha1.ClusterAgentComponentName: {
 			EnvFrom:              []corev1.EnvFromSource{{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "customer-env"}}}},
-			CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{v2alpha1.ClusterAgentConfigFile: {ConfigData: ptr.To("admission_controller:\n  webhook_name: from-file\n")}},
+			CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{v2alpha1.ClusterAgentConfigFile: {ConfigData: new("admission_controller:\n  webhook_name: from-file\n")}},
 			Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
 				apicommon.ClusterAgentContainerName: {Env: []corev1.EnvVar{
 					{Name: "DD_ADMISSION_CONTROLLER_WEBHOOK_NAME", Value: "$(CUSTOM_NAME)"},

@@ -15,7 +15,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
@@ -48,7 +47,7 @@ func seedOwnedRevision(t *testing.T, c client.Client, instance *v2alpha1.Datadog
 				Kind:       "DatadogAgent",
 				Name:       instance.GetName(),
 				UID:        instance.GetUID(),
-				Controller: ptr.To(true),
+				Controller: new(true),
 			}},
 		},
 		Revision: 1,
@@ -373,7 +372,7 @@ func TestRollback_AbortsWhenManualEditLandsBeforeFreshRead(t *testing.T) {
 	// rollback's fresh Get: change a spec field so live no longer hashes to
 	// ExpectedSpecHash and does not match the baseline snapshot either.
 	live := mustGetDDA(t, c, staleInstance.Name)
-	live.Spec.Global.Site = ptr.To("user-manual-edit.example.com")
+	live.Spec.Global.Site = new("user-manual-edit.example.com")
 	require.NoError(t, c.Update(context.Background(), live))
 
 	checkpoint := &v2alpha1.ExperimentCheckpoint{
@@ -411,7 +410,7 @@ func TestRestorePreviousSpec_ManualChangeSurfacesAsAbort(t *testing.T) {
 	require.NoError(t, c.Create(context.Background(), staleInstance))
 
 	live := mustGetDDA(t, c, staleInstance.Name)
-	live.Spec.Global.Site = ptr.To("user-manual-edit.example.com")
+	live.Spec.Global.Site = new("user-manual-edit.example.com")
 	require.NoError(t, c.Update(context.Background(), live))
 
 	newStatus := &v2alpha1.DatadogAgentStatus{Experiment: &v2alpha1.ExperimentStatus{

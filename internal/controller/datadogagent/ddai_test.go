@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -17,7 +17,6 @@ import (
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/stretchr/testify/assert"
 )
 
 func Test_generateObjMetaFromDDA(t *testing.T) {
@@ -47,8 +46,8 @@ func Test_generateObjMetaFromDDA(t *testing.T) {
 							Kind:               "DatadogAgent",
 							Name:               "foo",
 							UID:                "",
-							BlockOwnerDeletion: ptr.To(true),
-							Controller:         ptr.To(true),
+							BlockOwnerDeletion: new(true),
+							Controller:         new(true),
 						},
 					},
 					Finalizers: []string{constants.DatadogAgentInternalFinalizer},
@@ -86,8 +85,8 @@ func Test_generateObjMetaFromDDA(t *testing.T) {
 							Kind:               "DatadogAgent",
 							Name:               "foo",
 							UID:                "",
-							BlockOwnerDeletion: ptr.To(true),
-							Controller:         ptr.To(true),
+							BlockOwnerDeletion: new(true),
+							Controller:         new(true),
 						},
 					},
 					Finalizers: []string{constants.DatadogAgentInternalFinalizer},
@@ -125,8 +124,8 @@ func Test_generateObjMetaFromDDA(t *testing.T) {
 							Kind:               "DatadogAgent",
 							Name:               "foo",
 							UID:                "",
-							BlockOwnerDeletion: ptr.To(true),
-							Controller:         ptr.To(true),
+							BlockOwnerDeletion: new(true),
+							Controller:         new(true),
 						},
 					},
 					Finalizers: []string{constants.DatadogAgentInternalFinalizer},
@@ -168,8 +167,8 @@ func Test_generateObjMetaFromDDA(t *testing.T) {
 							Kind:               "DatadogAgent",
 							Name:               "foo",
 							UID:                "",
-							BlockOwnerDeletion: ptr.To(true),
-							Controller:         ptr.To(true),
+							BlockOwnerDeletion: new(true),
+							Controller:         new(true),
 						},
 					},
 					Finalizers: []string{constants.DatadogAgentInternalFinalizer},
@@ -201,7 +200,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
 						Credentials: &v2alpha1.DatadogCredentials{
-							APIKey: ptr.To("key"),
+							APIKey: new("key"),
 						},
 					},
 				},
@@ -235,7 +234,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
 						Credentials: &v2alpha1.DatadogCredentials{
-							APIKey: ptr.To("key"),
+							APIKey: new("key"),
 						},
 					},
 					Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
@@ -243,7 +242,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 							Labels: map[string]string{
 								"foo": "bar",
 							},
-							PriorityClassName: ptr.To("foo-priority-class"),
+							PriorityClassName: new("foo-priority-class"),
 							Affinity: &corev1.Affinity{
 								NodeAffinity: &corev1.NodeAffinity{
 									RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
@@ -262,7 +261,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 							},
 						},
 						v2alpha1.ClusterAgentComponentName: {
-							PriorityClassName: ptr.To("bar-priority-class"),
+							PriorityClassName: new("bar-priority-class"),
 						},
 					},
 				},
@@ -286,7 +285,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 							Labels: map[string]string{
 								"foo": "bar",
 							},
-							PriorityClassName: ptr.To("foo-priority-class"),
+							PriorityClassName: new("foo-priority-class"),
 							Affinity: &corev1.Affinity{
 								NodeAffinity: &corev1.NodeAffinity{
 									RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
@@ -305,7 +304,7 @@ func Test_generateSpecFromDDA(t *testing.T) {
 							},
 						},
 						v2alpha1.ClusterAgentComponentName: {
-							PriorityClassName: ptr.To("bar-priority-class"),
+							PriorityClassName: new("bar-priority-class"),
 						},
 					},
 				},
@@ -367,7 +366,7 @@ func Test_addRemoteConfigStatusToDDAIStatus(t *testing.T) {
 				RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 					Features: &v2alpha1.DatadogFeatures{
 						CSPM: &v2alpha1.CSPMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 				},
@@ -381,7 +380,7 @@ func Test_addRemoteConfigStatusToDDAIStatus(t *testing.T) {
 					RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 						Features: &v2alpha1.DatadogFeatures{
 							CSPM: &v2alpha1.CSPMFeatureConfig{
-								Enabled: ptr.To(true),
+								Enabled: new(true),
 							},
 						},
 					},
@@ -397,7 +396,7 @@ func Test_addRemoteConfigStatusToDDAIStatus(t *testing.T) {
 				RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 					Features: &v2alpha1.DatadogFeatures{
 						CSPM: &v2alpha1.CSPMFeatureConfig{
-							Enabled: ptr.To(true),
+							Enabled: new(true),
 						},
 					},
 				},
@@ -418,7 +417,7 @@ func Test_addRemoteConfigStatusToDDAIStatus(t *testing.T) {
 					RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 						Features: &v2alpha1.DatadogFeatures{
 							CSPM: &v2alpha1.CSPMFeatureConfig{
-								Enabled: ptr.To(true),
+								Enabled: new(true),
 							},
 						},
 					},
@@ -433,11 +432,11 @@ func Test_addRemoteConfigStatusToDDAIStatus(t *testing.T) {
 				client: fakeClient,
 			}
 			_, err := r.addRemoteConfigStatusToDDAIStatus(context.TODO(), &tt.ddaStatus, tt.ddai.ObjectMeta)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			updatedDDAI := &v1alpha1.DatadogAgentInternal{}
 			err = r.client.Get(context.TODO(), types.NamespacedName{Name: tt.ddai.Name, Namespace: tt.ddai.Namespace}, updatedDDAI)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want.Status, updatedDDAI.Status)
 		})
 	}

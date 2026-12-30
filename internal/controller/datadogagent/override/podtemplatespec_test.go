@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -47,7 +45,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				ServiceAccountName: ptr.To("new-service-account"),
+				ServiceAccountName: new("new-service-account"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, "new-service-account", manager.PodTemplateSpec().Spec.ServiceAccountName)
@@ -614,7 +612,7 @@ func TestPodTemplateSpec(t *testing.T) {
 			override: v2alpha1.DatadogAgentComponentOverride{
 				Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
 					apicommon.ClusterAgentContainerName: {
-						LogLevel: ptr.To("trace"),
+						LogLevel: new("trace"),
 					},
 				},
 			},
@@ -667,13 +665,13 @@ func TestPodTemplateSpec(t *testing.T) {
 			existingManager: func() *fake.PodTemplateManagers {
 				manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{})
 				manager.PodTemplateSpec().Spec.SecurityContext = &v1.PodSecurityContext{
-					RunAsUser: ptr.To[int64](1234),
+					RunAsUser: new(int64(1234)),
 				}
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
 				SecurityContext: &v1.PodSecurityContext{
-					RunAsUser: ptr.To[int64](5678),
+					RunAsUser: new(int64(5678)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
@@ -688,7 +686,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				PriorityClassName: ptr.To("new-name"),
+				PriorityClassName: new("new-name"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, "new-name", manager.PodTemplateSpec().Spec.PriorityClassName)
@@ -698,11 +696,11 @@ func TestPodTemplateSpec(t *testing.T) {
 			name: "override runtime class name",
 			existingManager: func() *fake.PodTemplateManagers {
 				manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{})
-				manager.PodTemplateSpec().Spec.RuntimeClassName = ptr.To("old-name")
+				manager.PodTemplateSpec().Spec.RuntimeClassName = new("old-name")
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				RuntimeClassName: ptr.To("new-name"),
+				RuntimeClassName: new("new-name"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, "new-name", *manager.PodTemplateSpec().Spec.RuntimeClassName)
@@ -888,7 +886,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				DNSPolicy: newDNSPolicyPointer(v1.DNSClusterFirstWithHostNet),
+				DNSPolicy: new(v1.DNSClusterFirstWithHostNet),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, v1.DNSClusterFirstWithHostNet, manager.PodTemplateSpec().Spec.DNSPolicy)
@@ -908,11 +906,11 @@ func TestPodTemplateSpec(t *testing.T) {
 					Options: []v1.PodDNSConfigOption{
 						{
 							Name:  "",
-							Value: ptr.To("value-0"),
+							Value: new("value-0"),
 						},
 						{
 							Name:  "",
-							Value: ptr.To("value-1"),
+							Value: new("value-1"),
 						},
 					},
 				}
@@ -929,11 +927,11 @@ func TestPodTemplateSpec(t *testing.T) {
 					Options: []v1.PodDNSConfigOption{
 						{
 							Name:  "DNSResolver1",
-							Value: ptr.To("value-2"),
+							Value: new("value-2"),
 						},
 						{
 							Name:  "DNSResolver2",
-							Value: ptr.To("value-3"),
+							Value: new("value-3"),
 						},
 					},
 				},
@@ -949,11 +947,11 @@ func TestPodTemplateSpec(t *testing.T) {
 					Options: []v1.PodDNSConfigOption{
 						{
 							Name:  "DNSResolver1",
-							Value: ptr.To("value-2"),
+							Value: new("value-2"),
 						},
 						{
 							Name:  "DNSResolver2",
-							Value: ptr.To("value-3"),
+							Value: new("value-3"),
 						},
 					},
 				}
@@ -993,7 +991,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				HostNetwork: ptr.To(true),
+				HostNetwork: new(true),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.True(t, manager.PodTemplateSpec().Spec.HostNetwork)
@@ -1007,7 +1005,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				HostPID: ptr.To(true),
+				HostPID: new(true),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.True(t, manager.PodTemplateSpec().Spec.HostPID)
@@ -1280,10 +1278,6 @@ func assertImageConfigValues(manager *fake.PodTemplateManagers, imageOptions con
 		imageSecrets := []v1.LocalObjectReference{{Name: imageOptions.pullSecretName}}
 		assert.Equal(t, imageSecrets, manager.PodTemplateSpec().Spec.ImagePullSecrets)
 	}
-}
-
-func newDNSPolicyPointer(s v1.DNSPolicy) *v1.DNSPolicy {
-	return &s
 }
 
 // TestPodTemplateSpecHostProfilerImage covers how a Node Agent image override applies to the

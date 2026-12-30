@@ -146,7 +146,7 @@ func TestReconcileGenericResource_OrphanReleasesStuckDeletion(t *testing.T) {
 	}
 
 	// The remote delete keeps failing, so the CR stays terminating.
-	mockDeleteErr = assert.AnError
+	errMockDelete = assert.AnError
 	require.NoError(t, r.client.Delete(ctx, getGenericResource(t, r)))
 	_, err := reconcileRequest(r, ctx, req)
 	require.Error(t, err)

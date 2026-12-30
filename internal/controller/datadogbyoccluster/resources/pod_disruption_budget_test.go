@@ -7,7 +7,6 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 )
@@ -48,7 +47,7 @@ func TestBuildResources_PodDisruptionBudget(t *testing.T) {
 	}{
 		{
 			name: "operator default",
-			want: podDisruptionBudget(nil, ptr.To(intstr.FromInt32(1))),
+			want: podDisruptionBudget(nil, new(intstr.FromInt32(1))),
 		},
 		{
 			name:   "global override",
@@ -92,8 +91,8 @@ func TestBuildResources_PodDisruptionBudget(t *testing.T) {
 func TestBuildResources_PodDisruptionBudgetConflict(t *testing.T) {
 	cluster := testCluster()
 	cluster.Spec.Components.Indexer.PodDisruptionBudget = &datadoghqv1alpha1.DatadogBYOCClusterPodDisruptionBudgetSpec{
-		MinAvailable:   ptr.To(intstr.FromInt32(2)),
-		MaxUnavailable: ptr.To(intstr.FromString("25%")),
+		MinAvailable:   new(intstr.FromInt32(2)),
+		MaxUnavailable: new(intstr.FromString("25%")),
 	}
 
 	if _, err := buildResources(cluster, testImages()); err == nil {

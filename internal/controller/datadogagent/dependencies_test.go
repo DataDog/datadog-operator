@@ -56,10 +56,10 @@ func TestAddDDASharedDependenciesRejectsConflictingProfilePorts(t *testing.T) {
 	dda := testutils.NewInitializedDatadogAgentBuilder("default", "datadog").WithAPMEnabled(false).BuildWithDefaults()
 
 	profileSpecA := dda.Spec.DeepCopy()
-	enableAPMForDependencyTest(profileSpecA, ptr.To[int32](8126))
+	enableAPMForDependencyTest(profileSpecA, new(int32(8126)))
 
 	profileSpecB := dda.Spec.DeepCopy()
-	enableAPMForDependencyTest(profileSpecB, ptr.To[int32](9126))
+	enableAPMForDependencyTest(profileSpecB, new(int32(9126)))
 
 	depsStore := newDependencyTestStore(dda)
 	managers := feature.NewResourceManagers(depsStore)
@@ -99,16 +99,16 @@ func newDependencyTestStore(dda *v2alpha1.DatadogAgent) *store.Store {
 }
 
 func enableAPMForDependencyTest(spec *v2alpha1.DatadogAgentSpec, hostPort *int32) {
-	spec.Features.APM.Enabled = ptr.To(true)
+	spec.Features.APM.Enabled = new(true)
 	spec.Features.APM.HostPortConfig = &v2alpha1.HostPortConfig{
-		Enabled: ptr.To(hostPort != nil),
-		Port:    ptr.To[int32](constants.DefaultApmPort),
+		Enabled: new(hostPort != nil),
+		Port:    new(int32(constants.DefaultApmPort)),
 	}
 	if hostPort != nil {
 		spec.Features.APM.HostPortConfig.Port = hostPort
 	}
 	spec.Features.APM.UnixDomainSocketConfig = &v2alpha1.UnixDomainSocketConfig{
-		Enabled: ptr.To(false),
+		Enabled: new(false),
 		Path:    ptr.To(common.DogstatsdAPMSocketHostPath + "/" + common.APMSocketName),
 	}
 }

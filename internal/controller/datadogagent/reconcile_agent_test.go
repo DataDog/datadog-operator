@@ -7,19 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
-	"github.com/DataDog/datadog-operator/pkg/agentprofile"
-	"github.com/DataDog/datadog-operator/pkg/config"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -30,6 +19,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
+	"github.com/DataDog/datadog-operator/pkg/agentprofile"
+	"github.com/DataDog/datadog-operator/pkg/config"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
 const defaultProvider = kubernetes.DefaultProvider
@@ -187,7 +186,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -203,8 +202,8 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
-							Name:     ptr.To("bar"),
-							Replicas: ptr.To[int32](10),
+							Name:     new("bar"),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -220,8 +219,8 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterAgentComponentName: {
-							Name:     ptr.To("bar"),
-							Replicas: ptr.To[int32](10),
+							Name:     new("bar"),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -701,14 +700,14 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 
 			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, nil)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 
 			nodeList := &corev1.NodeList{}
 			err = fakeClient.List(ctx, nodeList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Len(t, nodeList.Items, len(tt.wantNodeLabels))
 
 			for _, node := range nodeList.Items {
@@ -759,11 +758,11 @@ func Test_labelNodesWithProfiles_ReusesPrefetchedNodes(t *testing.T) {
 	}
 
 	err := r.labelNodesWithProfiles(ctx, profilesByNode, nodes)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, 0, getCalls, "expected zero client.Get calls when all nodes are in prefetched slice")
 
 	updated := &corev1.Node{}
-	assert.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-update"}, updated))
+	require.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-update"}, updated))
 	assert.Equal(t, map[string]string{"existing": "val", constants.ProfileLabelKey: "p2"}, updated.Labels)
 }
 
@@ -1145,11 +1144,11 @@ func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {
 			}
 
 			err := r.cleanupPodsForProfilesThatNoLongerApply(ctx, tt.profilesByNode, tt.ddaNamespace)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			podList := &corev1.PodList{}
 			err = fakeClient.List(ctx, podList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Len(t, podList.Items, len(tt.wantPods))
 			assert.Equal(t, tt.wantPods, podList.Items)
 		})
@@ -1262,7 +1261,7 @@ func Test_cleanupPodsForProfilesThatNoLongerApply_withPodCache(t *testing.T) {
 	cachedPods := make([]client.Object, 0, len(fullPods))
 	for _, pod := range fullPods {
 		cached, err := transform(pod.DeepCopyObject())
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		cachedPods = append(cachedPods, cached.(client.Object))
 	}
 

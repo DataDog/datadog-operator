@@ -199,7 +199,7 @@ func (s *k8sSuite) applyDDASecrets(ctx context.Context) error {
 	}
 	credentials := corev1ac.Secret(ddaCredentialsSecretName, common.NamespaceName).
 		WithStringData(map[string]string{"api-key": apiKey, "app-key": appKey})
-	if _, err := secrets.Apply(ctx, credentials, opts); err != nil {
+	if _, err = secrets.Apply(ctx, credentials, opts); err != nil {
 		return fmt.Errorf("apply %s: %w", ddaCredentialsSecretName, err)
 	}
 
@@ -218,7 +218,7 @@ func (s *k8sSuite) applyDDASecrets(ctx context.Context) error {
 	pullSecret := corev1ac.Secret(imagePullSecretName, common.NamespaceName).
 		WithType(corev1.SecretTypeDockerConfigJson).
 		WithData(map[string][]byte{corev1.DockerConfigJsonKey: dockerConfig})
-	if _, err := secrets.Apply(ctx, pullSecret, opts); err != nil {
+	if _, err = secrets.Apply(ctx, pullSecret, opts); err != nil {
 		return fmt.Errorf("apply %s: %w", imagePullSecretName, err)
 	}
 	return nil
@@ -268,7 +268,7 @@ func buildDatadogAgent(sc scenario, clusterName, fakeIntakeURL string, imagePull
 		state["metadata"] = defaultMetadata
 	} else {
 		stateMetadata := state["metadata"].(map[string]any)
-		if err := mergo.Merge(&stateMetadata, defaultMetadata); err != nil {
+		if err = mergo.Merge(&stateMetadata, defaultMetadata); err != nil {
 			return nil, err
 		}
 	}
@@ -290,7 +290,7 @@ func buildDatadogAgent(sc scenario, clusterName, fakeIntakeURL string, imagePull
 		spec["global"] = defaultGlobal
 	} else {
 		stateGlobal := spec["global"].(map[string]any)
-		if err := mergo.Map(&stateGlobal, defaultGlobal); err != nil {
+		if err = mergo.Map(&stateGlobal, defaultGlobal); err != nil {
 			return nil, err
 		}
 	}
@@ -313,7 +313,7 @@ func buildDatadogAgent(sc scenario, clusterName, fakeIntakeURL string, imagePull
 			continue
 		}
 		stateOverride := spec["override"].(map[string]any)
-		if err := mergo.Map(&stateOverride, override); err != nil {
+		if err = mergo.Map(&stateOverride, override); err != nil {
 			return nil, err
 		}
 	}
@@ -324,7 +324,7 @@ func buildDatadogAgent(sc scenario, clusterName, fakeIntakeURL string, imagePull
 		return nil, err
 	}
 	dda := &unstructured.Unstructured{}
-	if err := dda.UnmarshalJSON(raw); err != nil {
+	if err = dda.UnmarshalJSON(raw); err != nil {
 		return nil, err
 	}
 	return dda, nil
@@ -339,7 +339,7 @@ func perComponent(value func() any) map[string]any {
 }
 
 func fakeIntakeEnvVars(url string) []map[string]any {
-	env := []map[string]any{}
+	env := make([]map[string]any, 0, 8)
 	for _, name := range []string{
 		"DD_DD_URL",
 		"DD_PROCESS_CONFIG_PROCESS_DD_URL",

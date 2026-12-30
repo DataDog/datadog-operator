@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	v2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 )
@@ -26,7 +25,7 @@ func TestBuildStartPatch_EmbedsProvidedHash(t *testing.T) {
 	dda := &v2alpha1.DatadogAgent{
 		ObjectMeta: metav1.ObjectMeta{Name: "dda", Namespace: "ns"},
 		Spec: v2alpha1.DatadogAgentSpec{
-			Global: &v2alpha1.GlobalConfig{ClusterName: ptr.To("before")},
+			Global: &v2alpha1.GlobalConfig{ClusterName: new("before")},
 		},
 	}
 	config := json.RawMessage(`{"spec":{"global":{"clusterName":"after"}}}`)
@@ -62,7 +61,7 @@ func TestExpectedSpecHashAfterInMemoryMerge_MatchesReconcilerComputationWithoutA
 			},
 		},
 		Spec: v2alpha1.DatadogAgentSpec{
-			Global: &v2alpha1.GlobalConfig{ClusterName: ptr.To("before")},
+			Global: &v2alpha1.GlobalConfig{ClusterName: new("before")},
 		},
 	}
 	config := json.RawMessage(`{"spec":{"global":{"clusterName":"after"}}}`)
@@ -71,7 +70,7 @@ func TestExpectedSpecHashAfterInMemoryMerge_MatchesReconcilerComputationWithoutA
 	require.NoError(t, err)
 
 	landed := dda.DeepCopy()
-	landed.Spec.Global.ClusterName = ptr.To("after")
+	landed.Spec.Global.ClusterName = new("after")
 	want, err := v2alpha1.ComputeSpecHash(landed.Spec, landed.Annotations)
 	require.NoError(t, err)
 	assert.Equal(t, want, hash)

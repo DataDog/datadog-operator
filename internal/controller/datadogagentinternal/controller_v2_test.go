@@ -64,7 +64,7 @@ package datadogagentinternal
 
 // 	tests := []struct {
 // 		name     string
-// 		fields   fields
+// 		fields
 // 		loadFunc func(c client.Client) *v1alpha1.DatadogAgentInternal
 // 		want     reconcile.Result
 // 		wantErr  bool

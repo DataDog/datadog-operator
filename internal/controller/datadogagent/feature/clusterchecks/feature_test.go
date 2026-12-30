@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -22,10 +25,6 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestClusterChecksFeature(t *testing.T) {
@@ -257,7 +256,7 @@ func TestRunnerGroupsJSON(t *testing.T) {
 		{Name: "a", Checks: []string{"x"}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, `[{"name":"b","checks":["y","z"]},{"name":"a","checks":["x"]}]`, raw)
+	assert.JSONEq(t, `[{"name":"b","checks":["y","z"]},{"name":"a","checks":["x"]}]`, raw)
 }
 
 func TestClusterAgentChecksumsDifferentForDifferentConfig(t *testing.T) {
@@ -306,7 +305,7 @@ func TestClusterAgentChecksumsDifferentForDifferentConfig(t *testing.T) {
 	}
 
 	// First three cases, when cluster checks is disabled md5 is empty string
-	assert.Equal(t, 3, len(md5Values))
+	assert.Len(t, md5Values, 3)
 }
 
 func wantClusterAgentHasExpectedEnvsAndChecksum(t testing.TB, mgrInterface feature.PodTemplateManagers) {
@@ -325,20 +324,21 @@ func wantClusterAgentHasExpectedEnvs(t testing.TB, mgrInterface feature.PodTempl
 	mgr := mgrInterface.(*fake.PodTemplateManagers)
 
 	clusterAgentEnvs := mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName]
-	expectedClusterAgentEnvs := []*corev1.EnvVar{
-		{
+	expectedClusterAgentEnvs := make([]*corev1.EnvVar, 0, 3+len(extraEnvs))
+	expectedClusterAgentEnvs = append(expectedClusterAgentEnvs,
+		&corev1.EnvVar{
 			Name:  DDClusterChecksEnabled,
 			Value: "true",
 		},
-		{
+		&corev1.EnvVar{
 			Name:  DDExtraConfigProviders,
 			Value: kubeServicesAndEndpointsConfigProviders,
 		},
-		{
+		&corev1.EnvVar{
 			Name:  DDExtraListeners,
 			Value: kubeServicesAndEndpointsListeners,
 		},
-	}
+	)
 	expectedClusterAgentEnvs = append(expectedClusterAgentEnvs, extraEnvs...)
 
 	assert.True(

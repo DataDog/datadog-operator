@@ -12,26 +12,27 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_NewAPIError(t *testing.T) {
 	t.Run("nil error returns nil", func(t *testing.T) {
-		assert.Nil(t, NewAPIError(nil, &http.Response{StatusCode: 400}))
+		assert.NoError(t, NewAPIError(nil, &http.Response{StatusCode: 400}))
 	})
 
 	t.Run("nil response is preserved as a status-less error", func(t *testing.T) {
 		err := NewAPIError(errors.New("network error"), nil)
-		assert.EqualError(t, err, "network error")
+		require.EqualError(t, err, "network error")
 
 		var apiErr *APIError
-		assert.True(t, errors.As(err, &apiErr))
+		require.ErrorAs(t, err, &apiErr)
 		assert.Equal(t, 0, apiErr.StatusCode)
 	})
 
 	t.Run("wrapped error unwraps to the original error", func(t *testing.T) {
 		wrapped := fmt.Errorf("wrapping: %w", errors.New("root cause"))
 		err := NewAPIError(wrapped, &http.Response{StatusCode: 400})
-		assert.True(t, errors.Is(err, wrapped))
+		assert.ErrorIs(t, err, wrapped)
 	})
 }
 

@@ -107,7 +107,7 @@ func TestEnsureRole(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			assert.Equal(t, tc.expectedRoles, len(updatedRoles))
+			assert.Len(t, updatedRoles, tc.expectedRoles)
 
 			found := false
 			for _, role := range updatedRoles {
@@ -133,6 +133,6 @@ func TestEnsureRole_ConfigMapNotFound(t *testing.T) {
 	}
 
 	err := EnsureRole(t.Context(), clientset, roleMapping)
-	assert.Error(t, err)
+	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get aws-auth ConfigMap")
 }

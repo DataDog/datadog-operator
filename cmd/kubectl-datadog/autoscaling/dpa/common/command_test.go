@@ -200,7 +200,7 @@ func TestCommandConfirmation(t *testing.T) {
 		tt := newCommandTest(t, c, pauseSpec, selection{all: true}, "")
 		tt.opts.yes = false
 
-		assert.ErrorIs(t, tt.opts.run(context.Background()), errNoTerminal)
+		require.ErrorIs(t, tt.opts.run(context.Background()), errNoTerminal)
 		assert.NotContains(t, annotationsOf(t, c, "a"), PauseAnnotationKey)
 	})
 
@@ -232,7 +232,7 @@ func TestCommandConfirmation(t *testing.T) {
 		tt := newCommandTest(t, c, pauseSpec, selection{all: true}, "")
 		tt.opts.yes = false
 
-		assert.ErrorIs(t, tt.opts.run(context.Background()), errNoTerminal)
+		require.ErrorIs(t, tt.opts.run(context.Background()), errNoTerminal)
 		assert.NotContains(t, annotationsOf(t, c, "b"), PauseAnnotationKey)
 	})
 
@@ -372,9 +372,9 @@ func TestCommandWait(t *testing.T) {
 
 			err := tt.opts.run(context.Background())
 			if tc.wantErr == "" {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			} else {
-				assert.ErrorContains(t, err, tc.wantErr)
+				require.ErrorContains(t, err, tc.wantErr)
 			}
 			assert.Contains(t, tt.out.String()+tt.errOut.String(), tc.wantOut)
 		})
@@ -483,7 +483,7 @@ func TestWaitForConfirmationInterrupted(t *testing.T) {
 	cancel()
 
 	_, err := tt.opts.waitForConfirmation(ctx, []change{{dpa: *newDPA("ns", "a", nil, nil), value: Set("true")}})
-	assert.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, context.Canceled)
 	assert.NotContains(t, tt.errOut.String(), "Not confirmed", "an interruption is not a Cluster Agent timeout")
 }
 
@@ -553,7 +553,7 @@ func TestCommandInterruptedAtPrompt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(50*time.Millisecond, cancel)
 
-	assert.ErrorIs(t, tt.opts.run(ctx), context.Canceled)
+	require.ErrorIs(t, tt.opts.run(ctx), context.Canceled)
 	assert.NotContains(t, annotationsOf(t, c, "a"), PauseAnnotationKey)
 	assert.NotContains(t, annotationsOf(t, c, "b"), PauseAnnotationKey)
 }
@@ -572,7 +572,7 @@ func TestCommandInterruptedWhilePatching(t *testing.T) {
 		}).Build()
 	tt := newCommandTest(t, c, pauseSpec, selection{all: true}, "")
 
-	assert.ErrorIs(t, tt.opts.run(ctx), context.Canceled)
+	require.ErrorIs(t, tt.opts.run(ctx), context.Canceled)
 	assert.Equal(t, "true", annotationsOf(t, c, "a")[PauseAnnotationKey])
 	assert.NotContains(t, annotationsOf(t, c, "b"), PauseAnnotationKey)
 	assert.Contains(t, tt.errOut.String(), "Interrupted: 1 DatadogPodAutoscaler(s) paused, 0 failed, 2 left untouched.")
@@ -595,7 +595,7 @@ func TestCommandReportsFailedPatches(t *testing.T) {
 	tt := newCommandTest(t, c, pauseSpec, selection{all: true}, "")
 
 	err := tt.opts.run(context.Background())
-	assert.ErrorContains(t, err, "1 DatadogPodAutoscaler(s) could not be paused")
+	require.ErrorContains(t, err, "1 DatadogPodAutoscaler(s) could not be paused")
 	assert.Equal(t, "true", annotationsOf(t, c, "a")[PauseAnnotationKey], "a failure does not stop the other objects")
 	assert.Contains(t, tt.errOut.String(), "ns/b: not paused")
 }
@@ -633,7 +633,7 @@ func TestCommandValueErrorFailsOnlyThatObject(t *testing.T) {
 	}
 	tt := newCommandTest(t, c, spec, selection{all: true}, "")
 
-	assert.ErrorContains(t, tt.opts.run(context.Background()), "1 DatadogPodAutoscaler(s) could not be forced")
+	require.ErrorContains(t, tt.opts.run(context.Background()), "1 DatadogPodAutoscaler(s) could not be forced")
 	assert.Contains(t, tt.errOut.String(), "ns/bad: not forced: cannot compute")
 	assert.Equal(t, "3", annotationsOf(t, c, "good")[ForceReplicasAnnotationKey])
 	assert.NotContains(t, annotationsOf(t, c, "bad"), ForceReplicasAnnotationKey)
