@@ -26,9 +26,19 @@ import (
 
 // Group is an experimental runner group: a dedicated Cluster Checks Runner Deployment that runs only the checks it claims.
 type Group struct {
-	Name     string                                  `json:"name"`
-	Checks   []string                                `json:"checks"`
-	Override *v2alpha1.DatadogAgentComponentOverride `json:"override,omitempty"`
+	Name        string                                  `json:"name"`
+	Checks      []string                                `json:"checks"`
+	Override    *v2alpha1.DatadogAgentComponentOverride `json:"override,omitempty"`
+	Autoscaling *GroupAutoscaling                       `json:"autoscaling,omitempty"`
+}
+
+// GroupAutoscaling configures the DatadogPodAutoscaler of a runner group. Groups are autoscaled by default when the
+// prerequisites are met.
+type GroupAutoscaling struct {
+	Enabled              *bool  `json:"enabled,omitempty"`
+	MinReplicas          *int32 `json:"minReplicas,omitempty"`
+	MaxReplicas          *int32 `json:"maxReplicas,omitempty"`
+	TargetCPUUtilization *int32 `json:"targetCPUUtilization,omitempty"`
 }
 
 // CoreGroupName is the built-in core group's name; a user group with this name replaces it.
@@ -173,6 +183,7 @@ func declaredGroups(obj metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec) ([]Gr
 			if group.Override != nil {
 				core.Override = group.Override.DeepCopy()
 			}
+			core.Autoscaling = group.Autoscaling
 			continue
 		}
 		if reason := invalidName(obj, group.Name); reason != "" {

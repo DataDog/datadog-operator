@@ -16,6 +16,8 @@ type PlatformInfo struct {
 	versionInfo          *version.Info
 	apiPreferredVersions map[string]string
 	apiOtherVersions     map[string]string
+	// servedVersions holds every served version of each kind; the maps above keep only one preferred and one other.
+	servedVersions map[string]map[string]struct{}
 }
 
 func NewPlatformInfo(versionInfo *version.Info, groups []*v1.APIGroup, resources []*v1.APIResourceList) PlatformInfo {
@@ -50,19 +52,39 @@ func NewPlatformInfo(versionInfo *version.Info, groups []*v1.APIGroup, resources
 		}
 	}
 
-	return NewPlatformInfoFromVersionMaps(
+	platformInfo := NewPlatformInfoFromVersionMaps(
 		versionInfo,
 		apiPreferredVersions,
 		apiOtherVersions,
 	)
+	for _, list := range resources {
+		for i := range list.APIResources {
+			platformInfo.addServedVersion(list.APIResources[i].Kind, list.GroupVersion)
+		}
+	}
+	return platformInfo
 }
 
 func NewPlatformInfoFromVersionMaps(versionInfo *version.Info, apiPreferredVersions, apiOtherVersions map[string]string) PlatformInfo {
-	return PlatformInfo{
+	platformInfo := PlatformInfo{
 		versionInfo:          versionInfo,
 		apiPreferredVersions: apiPreferredVersions,
 		apiOtherVersions:     apiOtherVersions,
+		servedVersions:       map[string]map[string]struct{}{},
 	}
+	for _, versions := range []map[string]string{apiPreferredVersions, apiOtherVersions} {
+		for kind, groupVersion := range versions {
+			platformInfo.addServedVersion(kind, groupVersion)
+		}
+	}
+	return platformInfo
+}
+
+func (platformInfo *PlatformInfo) addServedVersion(kind, groupVersion string) {
+	if platformInfo.servedVersions[kind] == nil {
+		platformInfo.servedVersions[kind] = map[string]struct{}{}
+	}
+	platformInfo.servedVersions[kind][groupVersion] = struct{}{}
 }
 
 func (platformInfo *PlatformInfo) UseV1Beta1PDB() bool {
@@ -102,6 +124,12 @@ func (platformInfo *PlatformInfo) IsResourceSupported(resource string) bool {
 		return true
 	}
 	return false
+}
+
+// IsVersionSupported returns whether the server serves the kind in the given group version.
+func (platformInfo *PlatformInfo) IsVersionSupported(kind, groupVersion string) bool {
+	_, ok := platformInfo.servedVersions[kind][groupVersion]
+	return ok
 }
 
 // GetAPIVersions returns the preferred and alternate API versions for a resource.
