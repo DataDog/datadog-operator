@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
@@ -135,7 +136,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, ddai *v1alpha1.DatadogAgentI
 }
 
 func (r *Reconciler) reconcilerOptionsToFeatureOptions(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal) *feature.Options {
-	windowsProfile := isDDAILabeledWithProfile(ddai) && ddai.GetAnnotations()[kubernetes.ProviderAnnotationKey] == kubernetes.WindowsProvider
+	windowsProfile := common.IsProfileDDAI(ddai) && ddai.GetAnnotations()[kubernetes.ProviderAnnotationKey] == kubernetes.WindowsProvider
 
 	return &feature.Options{
 		Logger:                  ctrl.LoggerFrom(ctx),

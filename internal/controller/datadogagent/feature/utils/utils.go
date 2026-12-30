@@ -21,7 +21,6 @@ import (
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
-	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
@@ -111,7 +110,7 @@ func ShouldRunProcessChecksInCoreAgent(dda metav1.Object, ddaSpec *v2alpha1.Data
 }
 
 func isWindowsProfile(obj metav1.Object) bool {
-	return obj.GetLabels()[constants.ProfileLabelKey] != "" &&
+	return common.IsProfileDDAI(obj) &&
 		obj.GetAnnotations()[kubernetes.ProviderAnnotationKey] == kubernetes.WindowsProvider
 }
 
