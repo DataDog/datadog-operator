@@ -20,6 +20,7 @@ import (
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 )
 
@@ -119,8 +120,10 @@ func configurationFromFeature(spec *v2alpha1.PrivateActionRunnerFeatureConfig, c
 
 // readClusterEnrollmentSettings reads only the settings needed to provision identity RBAC.
 // Other raw Agent settings are consumed by the Agent, not interpreted as feature configuration.
+// Profile DDAIs never manage Cluster Agent resources or RBAC, so reading custom configurations
+// (which can issue uncached API calls for ConfigMaps) is skipped and cannot fail Node Agent reconciliation.
 func readClusterEnrollmentSettings(owner metav1.Object, override *v2alpha1.DatadogAgentComponentOverride, reader client.Reader, settings *PrivateActionRunnerConfig) error {
-	if override == nil {
+	if override == nil || common.IsProfileDDAI(owner) {
 		return nil
 	}
 	data, err := customConfigurationData(owner, override.CustomConfigurations[v2alpha1.ClusterAgentConfigFile], v2alpha1.ClusterAgentConfigFile, reader)

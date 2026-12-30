@@ -2788,7 +2788,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 													Values:   []string{"foo-profile"},
 												},
 												{
-													Key:      agentprofile.NodeLabelKey(dda.Namespace),
+													Key:      constants.ProfileLabelKey,
 													Operator: corev1.NodeSelectorOpIn,
 													Values:   []string{"foo-profile"},
 												},
@@ -3013,7 +3013,7 @@ func getDefaultDDAI(dda *v2alpha1.DatadogAgent) v1alpha1.DatadogAgentInternal {
 							{
 								MatchExpressions: []corev1.NodeSelectorRequirement{
 									{
-										Key:      agentprofile.NodeLabelKey(dda.Namespace),
+										Key:      constants.ProfileLabelKey,
 										Operator: corev1.NodeSelectorOpDoesNotExist,
 									},
 								},

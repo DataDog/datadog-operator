@@ -7,7 +7,6 @@ package controller
 
 import (
 	"context"
-	"reflect"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -317,7 +316,7 @@ func (r *DatadogAgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		builder.Watches(
 			&corev1.Node{},
 			handler.EnqueueRequestsFromMapFunc(r.enqueueRequestsForAllDDAs()),
-			ctrlbuilder.WithPredicates(r.enqueueIfNodeLabelsChange()),
+			ctrlbuilder.WithPredicates(predicate.LabelChangedPredicate{}),
 		)
 	}
 
@@ -428,20 +427,6 @@ func enqueueIfOwnedByDatadogAgent(ctx context.Context, obj client.Object) []reco
 	owner := partOfLabelVal.NamespacedName()
 
 	return []reconcile.Request{{NamespacedName: owner}}
-}
-
-func (r *DatadogAgentReconciler) enqueueIfNodeLabelsChange() predicate.Funcs {
-	return predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			return !reflect.DeepEqual(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels())
-		},
-		CreateFunc: func(e event.CreateEvent) bool {
-			return true
-		},
-		DeleteFunc: func(e event.DeleteEvent) bool {
-			return true
-		},
-	}
 }
 
 func (r *DatadogAgentReconciler) enqueueRequestsForAllDDAs() handler.MapFunc {
