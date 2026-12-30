@@ -18,6 +18,14 @@ import (
 // what is exposed as of the v2.0 https://github.com/kubernetes/kube-state-metrics/blob/release-2.0/examples/standard/cluster-role.yaml
 func getRBACPolicyRules(collectorOpts collectorOptions) []rbacv1.PolicyRule {
 	rbacRules := []rbacv1.PolicyRule{
+		// BEGIN crd-integration:watermarkpodautoscaler  (generated, do not edit)
+		// watermarkpodautoscaler: CR metrics for kube-state-metrics core
+		{
+			APIGroups: []string{"datadoghq.com"},
+			Resources: []string{"watermarkpodautoscalers"},
+			Verbs:     []string{"list", "watch"},
+		},
+		// END crd-integration:watermarkpodautoscaler
 		{
 			APIGroups: []string{rbac.CoreAPIGroup},
 			Resources: []string{
