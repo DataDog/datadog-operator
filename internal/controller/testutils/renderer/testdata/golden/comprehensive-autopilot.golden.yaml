@@ -1444,7 +1444,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 53c8ee478c136793b40ef7c1ad45787d
+    agent.datadoghq.com/agentspechash: 28f5e10815db5fd291bef6f0fee1587f
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1547,6 +1547,8 @@ spec:
           value: '["gcp"]'
         - name: DD_PROVIDER_KIND
           value: gke-autopilot
+        - name: DD_DATA_PLANE_ENABLED
+          value: "false"
         - name: DD_LANGUAGE_DETECTION_REPORTING_ENABLED
           value: "false"
         - name: DD_EXTRA_CONFIG_PROVIDERS
@@ -2260,7 +2262,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 317577d16c1155f1681d220e6a5c4fff
+    agent.datadoghq.com/agentspechash: c212e958c55e8512ad617f71e353657f
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2351,6 +2353,8 @@ spec:
             fieldRef:
               fieldPath: spec.nodeName
         - name: DD_APM_ERROR_TRACKING_STANDALONE_ENABLED
+          value: "false"
+        - name: DD_DATA_PLANE_ENABLED
           value: "false"
         - name: DD_CLUSTER_NAME
           value: test-cluster

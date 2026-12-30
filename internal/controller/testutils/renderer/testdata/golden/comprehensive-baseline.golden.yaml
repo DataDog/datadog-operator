@@ -1432,7 +1432,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 80ca4010da55a2f98dd557f5b676d5a2
+    agent.datadoghq.com/agentspechash: b684c2205c4ee14f52ab49423dda5a1e
   labels:
     agent.datadoghq.com/component: agent
     agent.datadoghq.com/name: datadog-agent
@@ -1527,6 +1527,8 @@ spec:
           value: "false"
         - name: DD_CRI_SOCKET_PATH
           value: /host/var/run/containerd/containerd.sock
+        - name: DD_DATA_PLANE_ENABLED
+          value: "false"
         - name: DD_LANGUAGE_DETECTION_REPORTING_ENABLED
           value: "false"
         - name: DD_EXTRA_CONFIG_PROVIDERS
@@ -2292,7 +2294,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: cb269485487ab3b96861df49a6f366a0
+    agent.datadoghq.com/agentspechash: 2f84a27dcf6b898dca692c264c73fdc2
   labels:
     agent.datadoghq.com/component: cluster-checks-runner
     agent.datadoghq.com/name: datadog-agent
@@ -2383,6 +2385,8 @@ spec:
             fieldRef:
               fieldPath: spec.nodeName
         - name: DD_APM_ERROR_TRACKING_STANDALONE_ENABLED
+          value: "false"
+        - name: DD_DATA_PLANE_ENABLED
           value: "false"
         - name: DD_CLUSTER_NAME
           value: test-cluster

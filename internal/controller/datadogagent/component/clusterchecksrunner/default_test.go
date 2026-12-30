@@ -287,3 +287,116 @@ func assertJMXUseContainerSupportEnv(t *testing.T, envVars []corev1.EnvVar, want
 		assert.Zero(t, count)
 	}
 }
+
+func TestDefaultEnvVarsDataPlaneDisabled(t *testing.T) {
+	dataPlaneEnv := func(envVars []corev1.EnvVar) (string, bool) {
+		for _, env := range envVars {
+			if env.Name == common.DDDataPlaneEnabled {
+				return env.Value, true
+			}
+		}
+		return "", false
+	}
+	withCCROverride := func(override v2alpha1.DatadogAgentComponentOverride) *v2alpha1.DatadogAgent {
+		return &v2alpha1.DatadogAgent{
+			ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"},
+			Spec: v2alpha1.DatadogAgentSpec{
+				Override: map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+					v2alpha1.ClusterChecksRunnerComponentName: &override,
+				},
+			},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		dda     *v2alpha1.DatadogAgent
+		wantSet bool
+	}{
+		{
+			name:    "default image runs agent run without a Data Plane",
+			dda:     &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"}},
+			wantSet: true,
+		},
+		{
+			name:    "JMX image, whose checks rely on DogStatsD",
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.80.2-jmx"}}),
+			wantSet: true,
+		},
+		{
+			name:    "old Agent",
+			dda:     withCCROverride(v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.71.0"}}),
+			wantSet: true,
+		},
+		{
+			name: "datadog.yaml ConfigMap can't be checked",
+			dda: withCCROverride(v2alpha1.DatadogAgentComponentOverride{CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+				v2alpha1.AgentGeneralConfigFile: {ConfigMap: &v2alpha1.ConfigMapConfig{Name: "user-datadog-yaml"}},
+			}}),
+			wantSet: true,
+		},
+		{
+			name: "custom datadog.yaml sets data_plane.enabled",
+			dda: withCCROverride(v2alpha1.DatadogAgentComponentOverride{CustomConfigurations: map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{
+				v2alpha1.AgentGeneralConfigFile: {ConfigData: new("data_plane:\n  enabled: true\n")},
+			}}),
+			wantSet: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			value, set := dataPlaneEnv(NewDefaultClusterChecksRunnerPodTemplateSpec(tt.dda, &tt.dda.Spec).Spec.Containers[0].Env)
+			assert.Equal(t, tt.wantSet, set)
+			if tt.wantSet {
+				assert.Equal(t, "false", value)
+			}
+		})
+	}
+}
+
+func TestClusterChecksRunnerGroupDataPlaneDisabled(t *testing.T) {
+	dataPlaneSet := func(dda *v2alpha1.DatadogAgent, group Group) bool {
+		for _, env := range NewClusterChecksRunnerGroupDeployment(dda, &dda.Spec, group).Spec.Template.Spec.Containers[0].Env {
+			if env.Name == common.DDDataPlaneEnabled {
+				assert.Equal(t, "false", env.Value)
+				return true
+			}
+		}
+		return false
+	}
+	customConfig := func(data string) map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig {
+		return map[v2alpha1.AgentConfigFileName]v2alpha1.CustomConfig{v2alpha1.AgentGeneralConfigFile: {ConfigData: new(data)}}
+	}
+	withRunnerConfig := func(data string) *v2alpha1.DatadogAgent {
+		dda := &v2alpha1.DatadogAgent{ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default"}}
+		if data != "" {
+			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.ClusterChecksRunnerComponentName: {CustomConfigurations: customConfig(data)},
+			}
+		}
+		return dda
+	}
+	const setsDataPlane = "data_plane:\n  enabled: true\n"
+	const other = "log_level: debug\n"
+
+	tests := []struct {
+		name        string
+		runnerYAML  string
+		groupYAML   string
+		wantSetting bool
+	}{
+		{name: "no custom datadog.yaml", wantSetting: true},
+		{name: "group datadog.yaml sets data_plane.enabled", groupYAML: setsDataPlane, wantSetting: false},
+		{name: "runner datadog.yaml sets data_plane.enabled", runnerYAML: setsDataPlane, wantSetting: false},
+		{name: "group datadog.yaml replaces a runner one that sets data_plane.enabled", runnerYAML: setsDataPlane, groupYAML: other, wantSetting: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			group := Group{Name: "jmx"}
+			if tt.groupYAML != "" {
+				group.Override = &v2alpha1.DatadogAgentComponentOverride{CustomConfigurations: customConfig(tt.groupYAML)}
+			}
+			assert.Equal(t, tt.wantSetting, dataPlaneSet(withRunnerConfig(tt.runnerYAML), group))
+		})
+	}
+}

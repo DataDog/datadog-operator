@@ -120,7 +120,7 @@ func TestReconcileInstanceActivatesCoreClusterChecksRunnerGroup(t *testing.T) {
 			defaults.DefaultDatadogAgentSpec(&ddai.Spec)
 			objects := []client.Object{ddai}
 			if tt.coreAvailable {
-				core := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, componentccr.CoreGroupName)
+				core := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, componentccr.Group{Name: componentccr.CoreGroupName})
 				core.Generation = 1
 				core.Status = appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
 				objects = append(objects, core)
@@ -171,7 +171,7 @@ func TestReconcileInstanceCoreClusterChecksRunnerGroupStickyUntilTurnedOff(t *te
 		APISecret: &v2alpha1.SecretConfig{SecretName: "datadog-secret", KeyName: "api-key"},
 	}
 	defaults.DefaultDatadogAgentSpec(&ddai.Spec)
-	core := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, componentccr.CoreGroupName)
+	core := componentccr.NewClusterChecksRunnerGroupDeployment(ddai, &ddai.Spec, componentccr.Group{Name: componentccr.CoreGroupName})
 	core.Generation = 1
 	core.Status = appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}
 	sch := testScheme()

@@ -332,6 +332,31 @@ func TestReconcileClusterChecksRunnerGroups_ComponentOverrideApplied(t *testing.
 	assert.Contains(t, runnerImage, "component-override-tag")
 }
 
+// TestReconcileClusterChecksRunnerGroupsDataPlaneDisabled checks DD_DATA_PLANE_ENABLED on runner group Deployments through
+// the group reconciler: false by default, while a group's own env or custom datadog.yaml still wins.
+func TestReconcileClusterChecksRunnerGroupsDataPlaneDisabled(t *testing.T) {
+	groups := []componentccr.Group{
+		{Name: "plain", Checks: []string{"plain_check"}},
+		{Name: "env", Checks: []string{"env_check"}, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{
+			Env: []corev1.EnvVar{{Name: common.DDDataPlaneEnabled, Value: "true"}},
+		}},
+		{Name: "yaml", Checks: []string{"yaml_check"}, Override: &datadoghqv2alpha1.DatadogAgentComponentOverride{
+			CustomConfigurations: map[datadoghqv2alpha1.AgentConfigFileName]datadoghqv2alpha1.CustomConfig{
+				datadoghqv2alpha1.AgentGeneralConfigFile: {ConfigData: new("data_plane:\n  enabled: true\n")},
+			},
+		}},
+	}
+	deployments := reconcileGroups(t, newTestDDAI("foo", groups, false), true)
+
+	for name, want := range map[string]string{"plain": "false", "env": "true", "yaml": ""} {
+		deployment, found := deployments["foo-cluster-checks-runner-"+name]
+		require.True(t, found, "group %s", name)
+		value, set := runnerEnv(t, deployment, common.DDDataPlaneEnabled)
+		assert.Equal(t, want != "", set, "group %s", name)
+		assert.Equal(t, want, value, "group %s", name)
+	}
+}
+
 func TestClusterChecksRunnerGroupsAgentNotReadyToleration(t *testing.T) {
 	groups := []componentccr.Group{{Name: "ksm", Checks: []string{"kubernetes_state_core"}}}
 	name := componentccr.GetClusterChecksRunnerGroupName(newTestDDAI("foo", groups, false), "ksm")
