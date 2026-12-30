@@ -17,17 +17,59 @@ import (
 
 func (f *orchestratorExplorerFeature) buildOrchestratorExplorerConfigMap() (*corev1.ConfigMap, error) {
 	if f.customConfig != nil && f.customConfig.ConfigMap != nil {
-		return nil, nil
-	}
-	if f.customConfig != nil && f.customConfig.ConfigData != nil {
-		return configmap.BuildConfigMapConfigData(f.owner.GetNamespace(), f.customConfig.ConfigData, f.configConfigMapName, orchestratorExplorerConfFileName)
+		if !f.autoscalingInstance {
+			return nil, nil
+		}
+		return &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      f.autoscalingConfigMapName(),
+				Namespace: f.owner.GetNamespace(),
+			},
+			Data: map[string]string{
+				autoscalingConfFileName: autoscalingInstanceCheckConfig(f.owner.GetNamespace()),
+			},
+		}, nil
 	}
 
-	configMap := buildDefaultConfigMap(f.owner.GetNamespace(), f.configConfigMapName, orchestratorExplorerCheckConfig(f.runInClusterChecksRunner, f.customResources))
+	var configMap *corev1.ConfigMap
+	if f.customConfig != nil && f.customConfig.ConfigData != nil {
+		var err error
+		configMap, err = configmap.BuildConfigMapConfigData(f.owner.GetNamespace(), f.customConfig.ConfigData, f.configConfigMapName, orchestratorExplorerConfFileName)
+		if err != nil || configMap == nil {
+			return nil, err
+		}
+	} else {
+		configMap = buildDefaultConfigMap(f.owner.GetNamespace(), f.configConfigMapName, orchestratorExplorerCheckConfig(f.runInClusterChecksRunner, f.customResources))
+	}
 	if f.autoscalingInstance {
 		configMap.Data[autoscalingConfFileName] = autoscalingInstanceCheckConfig(f.owner.GetNamespace())
 	}
 	return configMap, nil
+}
+
+func (f *orchestratorExplorerFeature) autoscalingConfigMapName() string {
+	return fmt.Sprintf("%s-%s", f.owner.GetName(), autoscalingConfigMapSuffix)
+}
+
+// projectAutoscalingInstance joins the instance file and the user's ConfigMap in one volume. The user's comes last so
+// that their file wins if both have the same name.
+func (f *orchestratorExplorerFeature) projectAutoscalingInstance(userVolume corev1.Volume) corev1.Volume {
+	return corev1.Volume{
+		Name: userVolume.Name,
+		VolumeSource: corev1.VolumeSource{
+			Projected: &corev1.ProjectedVolumeSource{
+				Sources: []corev1.VolumeProjection{
+					{ConfigMap: &corev1.ConfigMapProjection{
+						LocalObjectReference: corev1.LocalObjectReference{Name: f.autoscalingConfigMapName()},
+					}},
+					{ConfigMap: &corev1.ConfigMapProjection{
+						LocalObjectReference: userVolume.ConfigMap.LocalObjectReference,
+						Items:                userVolume.ConfigMap.Items,
+					}},
+				},
+			},
+		},
+	}
 }
 
 func buildDefaultConfigMap(namespace, cmName string, content string) *corev1.ConfigMap {

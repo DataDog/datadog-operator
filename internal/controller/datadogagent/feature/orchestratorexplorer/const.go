@@ -16,6 +16,7 @@ const (
 	orchestratorExplorerConfFileName = "orchestrator.yaml"
 	autoscalingConfFileName          = "autoscaling.yaml"
 	autoscalingRBACSuffix            = "dca-autoscaling"
+	autoscalingConfigMapSuffix       = "orchestrator-explorer-autoscaling"
 	orchestratorExplorerFolderName   = "orchestrator.d"
 
 	orchestratorExplorerVolumeName = "orchestrator-explorer-config"

@@ -141,10 +141,8 @@ func (f *orchestratorExplorerFeature) Configure(dda metav1.Object, ddaSpec *v2al
 			reqComp.ClusterChecksRunner.IsRequired = new(true)
 		}
 
-		// A user-provided config may not dispatch the full check, and two instances in the Cluster Agent would skip
-		// each other's resources.
 		f.autoscalingInstance = featureutils.HasFeatureEnableAnnotation(dda, v2alpha1.AnnotationExperimentalClusterAgentAutoscalingInstance) &&
-			f.runInClusterChecksRunner && f.customConfig == nil &&
+			f.runInClusterChecksRunner &&
 			autoscaling != nil && autoscaling.Workload != nil && apiutils.BoolValue(autoscaling.Workload.Enabled) &&
 			utils.IsAboveMinVersion(common.GetComponentVersionFromSpec(ddaSpec, v2alpha1.ClusterAgentComponentName), autoscalingInstanceMinVersion, nil)
 		f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
@@ -235,6 +233,9 @@ func (f *orchestratorExplorerFeature) ManageClusterAgent(managers feature.PodTem
 			f.configConfigMapName,
 			orchestratorExplorerFolderName,
 		)
+		if f.autoscalingInstance {
+			vol = f.projectAutoscalingInstance(vol)
+		}
 	} else {
 		// Otherwise, configMap was created in ManageDependencies (whether from CustomConfig.ConfigData or using defaults, so mount default volume)
 		vol = volume.GetBasicVolume(f.configConfigMapName, orchestratorExplorerVolumeName)
