@@ -168,7 +168,11 @@ func (x *legacyOwnerIndex) owner(ctx context.Context, resourceType v1alpha1.Supp
 		// Its finalizer may still delete the object.
 		return fmt.Sprintf("%s %s manages it and is being deleted. Annotate it with %s=%s to prevent its finalizer from deleting the object if it hasn't already; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
 	}
-	return fmt.Sprintf("%s %s manages it. Annotate it with %s=%s so that it releases the object without deleting it; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan), nil
+	hint := ""
+	if resourceType == v1alpha1.Monitor {
+		hint = fmt.Sprintf(", or run \"kubectl datadog monitor migrate %s -n %s\"", key.Name, key.Namespace)
+	}
+	return fmt.Sprintf("%s %s manages it. Annotate it with %s=%s so that it releases the object without deleting it%s; the adoption then goes ahead", lk.kind, key, v1alpha1.ManagementPolicyAnnotationKey, v1alpha1.ManagementPolicyOrphan, hint), nil
 }
 
 // lookup returns the indexed legacy CR for id, building the kind's index once
