@@ -31,6 +31,8 @@ func (r *Reconciler) deleteResource() finalizer.ResourceDeleteFunc {
 func (r *Reconciler) finalizeDad(ctx context.Context, obj client.Object) error {
 	logger := ctrl.LoggerFrom(ctx)
 
+	r.profileMergeCache.evict(obj.GetNamespace(), obj.GetName())
+
 	if err := r.profilesCleanup(ctx); err != nil {
 		return err
 	}
