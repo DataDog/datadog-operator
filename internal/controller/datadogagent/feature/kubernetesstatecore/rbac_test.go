@@ -39,6 +39,11 @@ func TestGetRBACPolicyRules(t *testing.T) {
 			Resources: []string{rbac.VPAResource},
 			Verbs:     []string{rbac.ListVerb, rbac.WatchVerb},
 		},
+		{
+			APIGroups: []string{rbac.DatadogAPIGroup},
+			Resources: []string{"watermarkpodautoscalers"},
+			Verbs:     []string{rbac.ListVerb, rbac.WatchVerb},
+		},
 	}
 
 	testCases := []struct {
