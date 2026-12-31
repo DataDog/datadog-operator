@@ -47,7 +47,8 @@ const AnnotationExperimentalCoreGroupSizing = "experimental.agent.datadoghq.com/
 
 // AnnotationExperimentalClusterAgentAutoscalingInstance enables, when "true", the Cluster Agent orchestrator instance
 // that collects the Deployments, ReplicaSets and DatadogPodAutoscalers of the DatadogAgent's namespace while the full
-// check runs on runners.
+// check runs on runners. A custom orchestratorExplorer.conf should set `cluster_check: true` so that its check runs on
+// the runners too; otherwise both run in the Cluster Agent and the instance adds no redundancy.
 const AnnotationExperimentalClusterAgentAutoscalingInstance = "experimental.agent.datadoghq.com/cluster-agent-autoscaling-instance-enabled"
 
 // Fleet pending-operation annotations. The fleet daemon writes these
