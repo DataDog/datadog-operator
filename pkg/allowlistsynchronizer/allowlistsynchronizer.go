@@ -18,8 +18,15 @@ import (
 )
 
 // DefaultWorkloadAllowlistVersion is the default version of the Datadog
-// daemonset WorkloadAllowlist.
-const DefaultWorkloadAllowlistVersion = "v1.0.7"
+// daemonset WorkloadAllowlist. v1.0.8 permits read-only /host/etc/passwd mounts
+// for process collection.
+const DefaultWorkloadAllowlistVersion = "v1.0.8"
+
+// previousWorkloadAllowlistVersion remains synchronized while the new default
+// propagates across GKE node versions. On clusters that only have it, pods stay
+// admitted only for Agents below 7.86 or DatadogAgents pinned to v1.0.7: an
+// unpinned 7.86+ Agent mounts host-passwd, which only v1.0.8 allows.
+const previousWorkloadAllowlistVersion = "v1.0.7"
 
 // DefaultCSIWorkloadAllowlistVersion is the default version of the Datadog CSI
 // driver daemonset WorkloadAllowlist. v1.1.2 allows the APM registry auth and
@@ -74,10 +81,10 @@ type AllowlistSynchronizerSpec struct {
 	AllowlistPaths []string `json:"allowlistPaths,omitempty"`
 }
 
-// resolveWorkloadAllowlistVersion returns the requested allowlist version if it
+// ResolveWorkloadAllowlistVersion returns the requested allowlist version if it
 // is non-empty and well-formed, otherwise it falls back to
 // DefaultWorkloadAllowlistVersion (logging the malformed input).
-func resolveWorkloadAllowlistVersion(version string) string {
+func ResolveWorkloadAllowlistVersion(version string) string {
 	return resolveWorkloadAllowlistVersionWithDefault(version, DefaultWorkloadAllowlistVersion)
 }
 
@@ -98,14 +105,25 @@ func resolveWorkloadAllowlistVersionWithDefault(version, defaultVersion string) 
 }
 
 func applyAllowlistSynchronizerResource(k8sClient client.Client, version, partOfLabel string, commonLabels map[string]string) error {
+	// The default also syncs the previous allowlist, like the CSI driver synchronizer.
+	allowlistPaths := make([]string, 0, 2)
+	if version == DefaultWorkloadAllowlistVersion && version != previousWorkloadAllowlistVersion {
+		allowlistPaths = append(allowlistPaths, workloadAllowlistPath(previousWorkloadAllowlistVersion))
+	}
+	allowlistPaths = append(allowlistPaths, workloadAllowlistPath(version))
+
 	return applyAllowlistSynchronizerResourceForPath(
 		k8sClient,
 		agentAllowlistSynchronizerName,
 		agentAllowlistAppNameLabel,
-		[]string{fmt.Sprintf("Datadog/datadog/datadog-datadog-daemonset-exemption-%s.yaml", version)},
+		allowlistPaths,
 		partOfLabel,
 		commonLabels,
 	)
+}
+
+func workloadAllowlistPath(version string) string {
+	return fmt.Sprintf("Datadog/datadog/datadog-datadog-daemonset-exemption-%s.yaml", version)
 }
 
 func applyCSIAllowlistSynchronizerResource(k8sClient client.Client, version, partOfLabel string, commonLabels map[string]string) error {
@@ -178,7 +196,7 @@ func applyAllowlistSynchronizerResourceForPath(k8sClient client.Client, name, ap
 // that required-label admission policies (e.g. Kyverno) do not reject the
 // create/patch. Operator-owned keys take precedence on conflicts.
 func CreateAllowlistSynchronizer(version, partOfLabel string, commonLabels map[string]string) {
-	resolvedVersion := resolveWorkloadAllowlistVersion(version)
+	resolvedVersion := ResolveWorkloadAllowlistVersion(version)
 
 	createAllowlistSynchronizer(resolvedVersion, partOfLabel, commonLabels, applyAllowlistSynchronizerResource)
 }
