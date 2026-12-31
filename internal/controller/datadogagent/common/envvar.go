@@ -21,6 +21,7 @@ const (
 	DDHostRootEnvVar                      = "HOST_ROOT"
 	DDJMXUseContainerSupport              = "DD_JMX_USE_CONTAINER_SUPPORT"
 	DDKubeletHost                         = "DD_KUBERNETES_KUBELET_HOST"
+	DDKubeletNodeName                     = "DD_KUBERNETES_KUBELET_NODENAME"
 	DDLeaderElection                      = "DD_LEADER_ELECTION"
 	DDLogsEnabled                         = "DD_LOGS_ENABLED"
 	DDProcessCollectionEnabled            = "DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED"

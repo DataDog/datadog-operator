@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -143,7 +144,7 @@ func TestCommonEnvVars(t *testing.T) {
 	}
 }
 
-func TestNodeAgentPodNameEnvVar(t *testing.T) {
+func TestNodeAgentDownwardAPIEnvVars(t *testing.T) {
 	dda := &metav1.ObjectMeta{
 		Name:      "foo",
 		Namespace: "default",
@@ -166,18 +167,17 @@ func TestNodeAgentPodNameEnvVar(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var podNameEnv *corev1.EnvVar
-			for i := range tt.container.Env {
-				if tt.container.Env[i].Name == DDPodName {
-					podNameEnv = &tt.container.Env[i]
-					break
-				}
+			for name, fieldPath := range map[string]string{
+				DDPodName:                common.FieldPathMetaName,
+				common.DDKubeletNodeName: common.FieldPathSpecNodeName,
+			} {
+				idx := slices.IndexFunc(tt.container.Env, func(env corev1.EnvVar) bool { return env.Name == name })
+				require.NotEqual(t, -1, idx, "%s not found", name)
+				env := tt.container.Env[idx]
+				require.NotNil(t, env.ValueFrom)
+				require.NotNil(t, env.ValueFrom.FieldRef)
+				assert.Equal(t, fieldPath, env.ValueFrom.FieldRef.FieldPath)
 			}
-
-			require.NotNil(t, podNameEnv)
-			require.NotNil(t, podNameEnv.ValueFrom)
-			require.NotNil(t, podNameEnv.ValueFrom.FieldRef)
-			assert.Equal(t, common.FieldPathMetaName, podNameEnv.ValueFrom.FieldRef.FieldPath)
 		})
 	}
 }
