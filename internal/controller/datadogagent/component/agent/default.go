@@ -469,7 +469,7 @@ func coreAgentContainer(dda metav1.Object) corev1.Container {
 }
 
 func envVarsForNodeAgent(dda metav1.Object) []corev1.EnvVar {
-	return append(envVarsForCoreAgent(dda), podNameEnvVar())
+	return append(envVarsForCoreAgent(dda), podNameEnvVar(), nodeNameEnvVar())
 }
 
 // isConfigStreamConsumerContainer reports whether the container reads the config stream consumer
@@ -502,6 +502,19 @@ func podNameEnvVar() corev1.EnvVar {
 		ValueFrom: &corev1.EnvVarSource{
 			FieldRef: &corev1.ObjectFieldSelector{
 				FieldPath: common.FieldPathMetaName,
+			},
+		},
+	}
+}
+
+// nodeNameEnvVar gives the core agent its node name, so that it can resolve its hostname without
+// querying the kubelet, which isn't always reachable yet on a new node.
+func nodeNameEnvVar() corev1.EnvVar {
+	return corev1.EnvVar{
+		Name: common.DDKubeletNodeName,
+		ValueFrom: &corev1.EnvVarSource{
+			FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: common.FieldPathSpecNodeName,
 			},
 		},
 	}
