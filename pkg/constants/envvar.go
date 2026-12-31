@@ -18,7 +18,8 @@ const (
 
 	// Cloud-provider based (delegated) authentication to the Datadog API.
 	// Names mirror the Datadog Agent "delegated_auth" configuration.
-	DDDelegatedAuthOrgUUID   = "DD_DELEGATED_AUTH_ORG_UUID"
-	DDDelegatedAuthProvider  = "DD_DELEGATED_AUTH_PROVIDER"
-	DDDelegatedAuthAWSRegion = "DD_DELEGATED_AUTH_AWS_REGION"
+	DDDelegatedAuthOrgUUID       = "DD_DELEGATED_AUTH_ORG_UUID"
+	DDDelegatedAuthProvider      = "DD_DELEGATED_AUTH_PROVIDER"
+	DDDelegatedAuthAWSRegion     = "DD_DELEGATED_AUTH_AWS_REGION"
+	DDDelegatedAuthOIDCTokenFile = "DD_DELEGATED_AUTH_OIDC_TOKEN_FILE"
 )
