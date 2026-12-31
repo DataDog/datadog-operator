@@ -8,12 +8,14 @@ package otelagentgateway
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/otelagentgateway/defaultconfig"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func Test_buildOtelAgentGatewayConfigMap(t *testing.T) {
@@ -38,7 +40,7 @@ func Test_buildOtelAgentGatewayConfigMap(t *testing.T) {
 	otelAgentGatewayFeature.customConfig.ConfigData = &defaultconfig.DefaultOtelAgentGatewayConfig
 
 	configMap, err := otelAgentGatewayFeature.buildOTelAgentCoreConfigMap()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, configMapWant, configMap)
 }
 
@@ -53,7 +55,7 @@ func Test_buildOtelAgentGatewayConfigMap_NoCustomConfig(t *testing.T) {
 	otelAgentGatewayFeature.customConfig = nil
 
 	configMap, err := otelAgentGatewayFeature.buildOTelAgentCoreConfigMap()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Nil(t, configMap)
 }
 
@@ -72,6 +74,6 @@ func Test_buildOtelAgentGatewayConfigMap_NoConfigData(t *testing.T) {
 	}
 
 	configMap, err := otelAgentGatewayFeature.buildOTelAgentCoreConfigMap()
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Nil(t, configMap)
 }

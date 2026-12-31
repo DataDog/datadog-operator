@@ -116,6 +116,15 @@ func TestGetRBACPolicyRules(t *testing.T) {
 			},
 			Verbs: []string{rbac.ListVerb, rbac.WatchVerb},
 		},
+		{
+			APIGroups: []string{rbac.ResourceAPIGroup},
+			Resources: []string{
+				rbac.DeviceClassesResource,
+				rbac.ResourceClaimsResource,
+				rbac.ResourceSlicesResource,
+			},
+			Verbs: []string{rbac.ListVerb, rbac.WatchVerb},
+		},
 	}
 
 	tests := []struct {

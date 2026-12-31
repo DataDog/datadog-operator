@@ -31,7 +31,7 @@ func TestResolve(t *testing.T) {
 				},
 				ObservabilityPipelinesWorker: ResolvedImage{
 					Repository:      "public.ecr.aws/datadog/observability-pipelines-worker",
-					Tag:             "2.26.2",
+					Tag:             "2.27.0",
 					ImagePullPolicy: corev1.PullIfNotPresent,
 				},
 			},
@@ -40,11 +40,11 @@ func TestResolve(t *testing.T) {
 			name: "repository overrides keep the default tags",
 			overrides: &datadoghqv1alpha1.DatadogBYOCClusterImageOverrides{
 				BYOC: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-					Repository:       ptr.To("private.example.com/cloudprem"),
+					Repository:       new("private.example.com/cloudprem"),
 					ImagePullSecrets: []corev1.LocalObjectReference{{Name: "registry-credentials"}},
 				},
 				ObservabilityPipelinesWorker: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-					Repository: ptr.To("private.example.com/worker"),
+					Repository: new("private.example.com/worker"),
 				},
 			},
 			want: &ResolvedImages{
@@ -56,7 +56,7 @@ func TestResolve(t *testing.T) {
 				},
 				ObservabilityPipelinesWorker: ResolvedImage{
 					Repository:      "private.example.com/worker",
-					Tag:             "2.26.2",
+					Tag:             "2.27.0",
 					ImagePullPolicy: corev1.PullIfNotPresent,
 				},
 			},
@@ -65,11 +65,11 @@ func TestResolve(t *testing.T) {
 			name: "version and pull policy overrides",
 			overrides: &datadoghqv1alpha1.DatadogBYOCClusterImageOverrides{
 				BYOC: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-					Tag:        ptr.To("hotfix"),
+					Tag:        new("hotfix"),
 					PullPolicy: ptr.To(corev1.PullAlways),
 				},
 				ObservabilityPipelinesWorker: &datadoghqv1alpha1.DatadogBYOCImageSpec{
-					Digest:     ptr.To("sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"),
+					Digest:     new("sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"),
 					PullPolicy: ptr.To(corev1.PullNever),
 				},
 			},

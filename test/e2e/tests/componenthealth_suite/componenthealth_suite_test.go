@@ -18,20 +18,14 @@ package componenthealthsuite
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"strings"
 	"time"
 
+	"github.com/DataDog/agent-payload/v5/healthplatform"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/components/datadog/operatorparams"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-
-	"github.com/DataDog/datadog-operator/test/e2e/common"
-	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
-	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
-
-	"github.com/DataDog/agent-payload/v5/healthplatform"
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -41,6 +35,12 @@ import (
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	k8sclient "k8s.io/client-go/kubernetes"
+
+	"github.com/DataDog/datadog-operator/test/e2e/common"
+	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
+	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
+
+	_ "embed"
 )
 
 const (
@@ -175,10 +175,11 @@ func (s *componentHealthSuite) pointIntakeAtFakeintake() {
 	// Helm values. Strategic-merge patch so only these env vars change, leaving the
 	// rest of the Deployment untouched.
 	s.Require().True(hasContainer(dep, operatorContainerName), "operator container %q not found in %s", operatorContainerName, dep.Name)
-	patch := envMergePatch(operatorContainerName, []corev1.EnvVar{
+	patch, err := envMergePatch(operatorContainerName, []corev1.EnvVar{
 		{Name: envIntakeEnabled, Value: "true"},
 		{Name: envIntakeURL, Value: url},
 	})
+	s.Require().NoError(err, "marshal operator deployment env patch")
 	_, err = deps.Patch(s.T().Context(), dep.Name, k8stypes.StrategicMergePatchType, patch, metav1.PatchOptions{})
 	s.Require().NoError(err, "patch operator deployment with intake env")
 
@@ -222,19 +223,18 @@ func hasContainer(dep *appsv1.Deployment, name string) bool {
 
 // envMergePatch builds a strategic-merge patch that sets the given env vars on the
 // named container, leaving unrelated containers and env vars intact.
-func envMergePatch(container string, env []corev1.EnvVar) []byte {
-	patch, _ := json.Marshal(map[string]interface{}{
-		"spec": map[string]interface{}{
-			"template": map[string]interface{}{
-				"spec": map[string]interface{}{
-					"containers": []map[string]interface{}{
+func envMergePatch(container string, env []corev1.EnvVar) ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"spec": map[string]any{
+			"template": map[string]any{
+				"spec": map[string]any{
+					"containers": []map[string]any{
 						{"name": container, "env": env},
 					},
 				},
 			},
 		},
 	})
-	return patch
 }
 
 // waitForLeader waits until the given pod holds the operator's leader-election
@@ -284,21 +284,21 @@ func (s *componentHealthSuite) registerDatadogResourceCleanup() {
 // applyDatadogAgent server-side-applies the DatadogAgent with the given override
 // (nil = healthy). Re-applying with a different override removes the previous one
 // because the same field manager owns the object.
-func (s *componentHealthSuite) applyDatadogAgent(override map[string]interface{}) {
-	spec := map[string]interface{}{
-		"global": map[string]interface{}{
+func (s *componentHealthSuite) applyDatadogAgent(override map[string]any) {
+	spec := map[string]any{
+		"global": map[string]any{
 			"registry":    "public.ecr.aws/datadog",
-			"kubelet":     map[string]interface{}{"tlsVerify": false},
-			"credentials": map[string]interface{}{"apiKey": dummyAPIKey, "appKey": dummyAppKey},
+			"kubelet":     map[string]any{"tlsVerify": false},
+			"credentials": map[string]any{"apiKey": dummyAPIKey, "appKey": dummyAppKey},
 		},
 	}
 	if override != nil {
 		spec["override"] = override
 	}
-	obj := &unstructured.Unstructured{Object: map[string]interface{}{
+	obj := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "datadoghq.com/v2alpha1",
 		"kind":       "DatadogAgent",
-		"metadata":   map[string]interface{}{"name": ddaName, "namespace": common.NamespaceName},
+		"metadata":   map[string]any{"name": ddaName, "namespace": common.NamespaceName},
 		"spec":       spec,
 	}}
 	_, err := s.dynClient.Resource(datadogAgentGVR).Namespace(common.NamespaceName).
@@ -308,20 +308,20 @@ func (s *componentHealthSuite) applyDatadogAgent(override map[string]interface{}
 
 // clusterAgentImagePullFault pins the Cluster Agent image to a nonexistent tag
 // (ImagePullBackOff -> image_pull_failure).
-func clusterAgentImagePullFault() map[string]interface{} {
-	return map[string]interface{}{
-		"clusterAgent": map[string]interface{}{
-			"image": map[string]interface{}{"name": "cluster-agent", "tag": imagePullBadTag, "pullPolicy": "Always"},
+func clusterAgentImagePullFault() map[string]any {
+	return map[string]any{
+		"clusterAgent": map[string]any{
+			"image": map[string]any{"name": "cluster-agent", "tag": imagePullBadTag, "pullPolicy": "Always"},
 		},
 	}
 }
 
 // clusterAgentUnschedulableFault pins the Cluster Agent to a nodeSelector no node
 // satisfies (Pending/Unschedulable -> component_unschedulable).
-func clusterAgentUnschedulableFault() map[string]interface{} {
-	return map[string]interface{}{
-		"clusterAgent": map[string]interface{}{
-			"nodeSelector": map[string]interface{}{"componenthealth.datadoghq.com/no-such-node": "true"},
+func clusterAgentUnschedulableFault() map[string]any {
+	return map[string]any{
+		"clusterAgent": map[string]any{
+			"nodeSelector": map[string]any{"componenthealth.datadoghq.com/no-such-node": "true"},
 		},
 	}
 }

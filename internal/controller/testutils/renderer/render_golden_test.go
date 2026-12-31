@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/experimental"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
@@ -22,11 +23,9 @@ import (
 // Run: go test ./internal/controller/testutils/renderer/ -run TestRender_Golden -update
 var update = flag.Bool("update", false, "update golden files")
 
-// goldenImageTag pins the node Agent and Cluster Agent image tags used by
-// TestRender_Golden. Without this, the golden files embed whatever
-// pkg/images/images.go currently defaults to, so every default-version bump
-// would force a golden regen unrelated to the change being tested. Kept a
-// plausible current semver since some rendering paths gate behavior on it.
+// goldenImageTag pins the node Agent, Cluster Agent, and Cluster Checks Runner
+// image tags so default-version bumps don't churn the golden files. Keep this
+// at a plausible version because some rendering paths gate behavior on it.
 const goldenImageTag = "7.80.0"
 
 // goldenFIPSImageTag pins the FIPS proxy sidecar tag for the same reason as
@@ -44,6 +43,10 @@ func pinImageTags(dda *datadoghqv2alpha1.DatadogAgent) {
 	}
 	setImageTag(dda, datadoghqv2alpha1.NodeAgentComponentName)
 	setImageTag(dda, datadoghqv2alpha1.ClusterAgentComponentName)
+	if dda.Spec.Features != nil && dda.Spec.Features.ClusterChecks != nil &&
+		apiutils.BoolValue(dda.Spec.Features.ClusterChecks.UseClusterChecksRunners) {
+		setImageTag(dda, datadoghqv2alpha1.ClusterChecksRunnerComponentName)
+	}
 	pinFIPSImageTag(dda)
 }
 

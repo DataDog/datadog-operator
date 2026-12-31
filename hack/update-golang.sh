@@ -76,7 +76,7 @@ dockerfile_files="$ROOT/Dockerfile $ROOT/check-operator.Dockerfile"
 for file in $dockerfile_files; do
     if [[ -f $file ]]; then
         echo "Processing $file..."
-        $SED -i -E "s|(FROM golang:)[^ ]+|\1$GOVERSION|" "$file"
+        $SED -i -E "s|^(ARG GO_BUILDER_IMAGE=golang:)[^ ]+|\1$GOVERSION|" "$file"
     else
         echo "Warning: $file not found, skipping."
     fi
@@ -86,7 +86,7 @@ done
 gitlab_file="$ROOT/.gitlab-ci.yml"
 if [[ -f $gitlab_file ]]; then
     echo "Processing $gitlab_file..."
-    $SED -i -E "s|(image: registry\.ddbuild\.io/images/mirror/library/golang:)[^ ]+|\1$GOVERSION|" "$gitlab_file"
+    $SED -i -E "s|^(  GO_BUILDER_IMAGE: registry\.ddbuild\.io/images/mirror/library/golang:)[^ ]+|\1$GOVERSION|" "$gitlab_file"
 else
     echo "Warning: $gitlab_file not found, skipping."
 fi

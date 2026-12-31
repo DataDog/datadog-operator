@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -47,7 +45,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				ServiceAccountName: ptr.To("new-service-account"),
+				ServiceAccountName: new("new-service-account"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, "new-service-account", manager.PodTemplateSpec().Spec.ServiceAccountName)
@@ -614,7 +612,7 @@ func TestPodTemplateSpec(t *testing.T) {
 			override: v2alpha1.DatadogAgentComponentOverride{
 				Containers: map[apicommon.AgentContainerName]*v2alpha1.DatadogAgentGenericContainer{
 					apicommon.ClusterAgentContainerName: {
-						LogLevel: ptr.To("trace"),
+						LogLevel: new("trace"),
 					},
 				},
 			},
@@ -667,13 +665,13 @@ func TestPodTemplateSpec(t *testing.T) {
 			existingManager: func() *fake.PodTemplateManagers {
 				manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{})
 				manager.PodTemplateSpec().Spec.SecurityContext = &v1.PodSecurityContext{
-					RunAsUser: ptr.To[int64](1234),
+					RunAsUser: new(int64(1234)),
 				}
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
 				SecurityContext: &v1.PodSecurityContext{
-					RunAsUser: ptr.To[int64](5678),
+					RunAsUser: new(int64(5678)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
@@ -688,7 +686,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				PriorityClassName: ptr.To("new-name"),
+				PriorityClassName: new("new-name"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, "new-name", manager.PodTemplateSpec().Spec.PriorityClassName)
@@ -698,11 +696,11 @@ func TestPodTemplateSpec(t *testing.T) {
 			name: "override runtime class name",
 			existingManager: func() *fake.PodTemplateManagers {
 				manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{})
-				manager.PodTemplateSpec().Spec.RuntimeClassName = ptr.To("old-name")
+				manager.PodTemplateSpec().Spec.RuntimeClassName = new("old-name")
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				RuntimeClassName: ptr.To("new-name"),
+				RuntimeClassName: new("new-name"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, "new-name", *manager.PodTemplateSpec().Spec.RuntimeClassName)
@@ -888,7 +886,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				DNSPolicy: newDNSPolicyPointer(v1.DNSClusterFirstWithHostNet),
+				DNSPolicy: new(v1.DNSClusterFirstWithHostNet),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.Equal(t, v1.DNSClusterFirstWithHostNet, manager.PodTemplateSpec().Spec.DNSPolicy)
@@ -908,11 +906,11 @@ func TestPodTemplateSpec(t *testing.T) {
 					Options: []v1.PodDNSConfigOption{
 						{
 							Name:  "",
-							Value: ptr.To("value-0"),
+							Value: new("value-0"),
 						},
 						{
 							Name:  "",
-							Value: ptr.To("value-1"),
+							Value: new("value-1"),
 						},
 					},
 				}
@@ -929,11 +927,11 @@ func TestPodTemplateSpec(t *testing.T) {
 					Options: []v1.PodDNSConfigOption{
 						{
 							Name:  "DNSResolver1",
-							Value: ptr.To("value-2"),
+							Value: new("value-2"),
 						},
 						{
 							Name:  "DNSResolver2",
-							Value: ptr.To("value-3"),
+							Value: new("value-3"),
 						},
 					},
 				},
@@ -949,11 +947,11 @@ func TestPodTemplateSpec(t *testing.T) {
 					Options: []v1.PodDNSConfigOption{
 						{
 							Name:  "DNSResolver1",
-							Value: ptr.To("value-2"),
+							Value: new("value-2"),
 						},
 						{
 							Name:  "DNSResolver2",
-							Value: ptr.To("value-3"),
+							Value: new("value-3"),
 						},
 					},
 				}
@@ -993,7 +991,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				HostNetwork: ptr.To(true),
+				HostNetwork: new(true),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.True(t, manager.PodTemplateSpec().Spec.HostNetwork)
@@ -1007,7 +1005,7 @@ func TestPodTemplateSpec(t *testing.T) {
 				return manager
 			},
 			override: v2alpha1.DatadogAgentComponentOverride{
-				HostPID: ptr.To(true),
+				HostPID: new(true),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers) {
 				assert.True(t, manager.PodTemplateSpec().Spec.HostPID)
@@ -1282,6 +1280,272 @@ func assertImageConfigValues(manager *fake.PodTemplateManagers, imageOptions con
 	}
 }
 
-func newDNSPolicyPointer(s v1.DNSPolicy) *v1.DNSPolicy {
-	return &s
+// TestPodTemplateSpecHostProfilerImage covers how a Node Agent image override applies to the
+// host-profiler container (ddot-ebpf), next to the Agent and otel-agent containers.
+func TestPodTemplateSpecHostProfilerImage(t *testing.T) {
+	const (
+		registry = "gcr.io/datadoghq"
+		agent    = registry + "/agent:7.86.0"
+		otel     = registry + "/ddot-collector:7.86.0"
+		ebpf     = registry + "/ddot-ebpf:7.86.0"
+	)
+	always := v1.PullAlways
+
+	type images struct {
+		agent, initVolume, otel, hostProfiler, seccompSetup string
+	}
+	baseImages := images{agent: agent, initVolume: agent, otel: otel, hostProfiler: ebpf, seccompSetup: ebpf}
+
+	tests := []struct {
+		name string
+		// base defaults to baseImages.
+		base     *images
+		override *v2alpha1.AgentImageConfig
+		want     images
+		// wantPullPolicy is the pull policy expected on every container; empty means unchanged.
+		wantPullPolicy v1.PullPolicy
+		// skipOtel skips the otel-agent assertion; its behavior is covered elsewhere.
+		skipOtel bool
+	}{
+		{
+			name:     "no image override",
+			override: nil,
+			want:     baseImages,
+		},
+		{
+			name:     "tag syncs host-profiler version",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			want: images{
+				agent: registry + "/agent:7.87.0", initVolume: registry + "/agent:7.87.0",
+				otel: registry + "/ddot-collector:7.87.0", hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "non-semver tag syncs host-profiler version",
+			override: &v2alpha1.AgentImageConfig{Tag: "nightly-main-abc123"},
+			want: images{
+				agent: registry + "/agent:nightly-main-abc123", initVolume: registry + "/agent:nightly-main-abc123",
+				otel: registry + "/ddot-collector:nightly-main-abc123", hostProfiler: registry + "/ddot-ebpf:nightly-main-abc123", seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "jmx flag applies to agent only",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true},
+			want: images{
+				agent: registry + "/agent:7.87.0-jmx", initVolume: registry + "/agent:7.87.0-jmx",
+				otel: registry + "/ddot-collector:7.87.0", hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "jmx suffix applies to agent only",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"},
+			want: images{
+				agent: registry + "/agent:7.87.0-jmx", initVolume: registry + "/agent:7.87.0-jmx",
+				hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+			skipOtel: true,
+		},
+		{
+			name:     "full suffix applies to agent only",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-full"},
+			want: images{
+				agent: registry + "/agent:7.87.0-full", initVolume: registry + "/agent:7.87.0-full",
+				hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+			skipOtel: true,
+		},
+		{
+			name:     "fips suffix does not apply to host-profiler",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"},
+			want: images{
+				agent: registry + "/agent:7.87.0-fips", initVolume: registry + "/agent:7.87.0-fips",
+				otel: registry + "/ddot-collector:7.87.0-fips", hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "fips suffix and jmx flag",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips", JMXEnabled: true},
+			want: images{
+				agent: registry + "/agent:7.87.0-fips-jmx", initVolume: registry + "/agent:7.87.0-fips-jmx",
+				otel: registry + "/ddot-collector:7.87.0-fips", hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "fips-jmx suffix",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx"},
+			want: images{
+				agent: registry + "/agent:7.87.0-fips-jmx", initVolume: registry + "/agent:7.87.0-fips-jmx",
+				hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+			skipOtel: true,
+		},
+		{
+			name:     "fips-full suffix",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-full"},
+			want: images{
+				agent: registry + "/agent:7.87.0-fips-full", initVolume: registry + "/agent:7.87.0-fips-full",
+				hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+			skipOtel: true,
+		},
+		{
+			name:     "name does not apply to host-profiler",
+			override: &v2alpha1.AgentImageConfig{Name: "testagent"},
+			want: images{
+				agent: registry + "/testagent:7.86.0", initVolume: registry + "/testagent:7.86.0",
+				otel: otel, hostProfiler: ebpf, seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "name and tag do not apply to host-profiler",
+			override: &v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"},
+			want: images{
+				agent: registry + "/testagent:7.87.0", initVolume: registry + "/testagent:7.87.0",
+				otel: otel, hostProfiler: ebpf, seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "name with tag does not apply to host-profiler",
+			override: &v2alpha1.AgentImageConfig{Name: "testagent:7.87.0"},
+			want: images{
+				agent: registry + "/testagent:7.87.0", initVolume: registry + "/testagent:7.87.0",
+				otel: otel, hostProfiler: ebpf, seccompSetup: ebpf,
+			},
+		},
+		{
+			name:     "fully qualified name does not apply to host-profiler",
+			override: &v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/testagent:latest", Tag: "7.87.0"},
+			want: images{
+				agent: "gcr.io/datacat/testagent:latest", initVolume: "gcr.io/datacat/testagent:latest",
+				otel: otel, hostProfiler: ebpf, seccompSetup: ebpf,
+			},
+		},
+		{
+			name:           "pull policy only applies to all containers without changing images",
+			override:       &v2alpha1.AgentImageConfig{PullPolicy: &always},
+			want:           baseImages,
+			wantPullPolicy: v1.PullAlways,
+		},
+		{
+			name:     "tag and pull policy",
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always},
+			want: images{
+				agent: registry + "/agent:7.87.0", initVolume: registry + "/agent:7.87.0",
+				otel: registry + "/ddot-collector:7.87.0", hostProfiler: registry + "/ddot-ebpf:7.87.0", seccompSetup: ebpf,
+			},
+			wantPullPolicy: v1.PullAlways,
+		},
+		{
+			name:     "name and pull policy",
+			override: &v2alpha1.AgentImageConfig{Name: "testagent", PullPolicy: &always},
+			want: images{
+				agent: registry + "/testagent:7.86.0", initVolume: registry + "/testagent:7.86.0",
+				otel: otel, hostProfiler: ebpf, seccompSetup: ebpf,
+			},
+			wantPullPolicy: v1.PullAlways,
+		},
+		{
+			// FIPS set by global.useFIPSAgent before overrides: the override never changes the
+			// host-profiler's FIPS variant (unlike the Agent, where the override tag wins).
+			name: "plain tag keeps current host-profiler fips variant",
+			base: &images{
+				agent: registry + "/agent:7.86.0-fips", initVolume: registry + "/agent:7.86.0-fips",
+				otel: registry + "/ddot-collector:7.86.0-fips", hostProfiler: registry + "/ddot-ebpf:7.86.0-fips", seccompSetup: registry + "/ddot-ebpf:7.86.0-fips",
+			},
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			want: images{
+				agent: registry + "/agent:7.87.0", initVolume: registry + "/agent:7.87.0",
+				otel: registry + "/ddot-collector:7.87.0", hostProfiler: registry + "/ddot-ebpf:7.87.0-fips", seccompSetup: registry + "/ddot-ebpf:7.86.0-fips",
+			},
+		},
+		{
+			name: "custom registry is kept",
+			base: &images{
+				agent: "custom.registry.io/agent:7.86.0", initVolume: "custom.registry.io/agent:7.86.0",
+				otel: "custom.registry.io/ddot-collector:7.86.0", hostProfiler: "custom.registry.io/ddot-ebpf:7.86.0", seccompSetup: "custom.registry.io/ddot-ebpf:7.86.0",
+			},
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"},
+			want: images{
+				agent: "custom.registry.io/agent:7.87.0-jmx", initVolume: "custom.registry.io/agent:7.87.0-jmx",
+				hostProfiler: "custom.registry.io/ddot-ebpf:7.87.0", seccompSetup: "custom.registry.io/ddot-ebpf:7.86.0",
+			},
+			skipOtel: true,
+		},
+		{
+			name: "registry with port is kept",
+			base: &images{
+				agent: "registry.local:5000/agent:7.86.0", initVolume: "registry.local:5000/agent:7.86.0",
+				otel: "registry.local:5000/ddot-collector:7.86.0", hostProfiler: "registry.local:5000/ddot-ebpf:7.86.0", seccompSetup: "registry.local:5000/ddot-ebpf:7.86.0",
+			},
+			override: &v2alpha1.AgentImageConfig{Tag: "7.87.0"},
+			want: images{
+				agent: "registry.local:5000/agent:7.87.0", initVolume: "registry.local:5000/agent:7.87.0",
+				otel: "registry.local:5000/ddot-collector:7.87.0", hostProfiler: "registry.local:5000/ddot-ebpf:7.87.0", seccompSetup: "registry.local:5000/ddot-ebpf:7.86.0",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := baseImages
+			if tt.base != nil {
+				base = *tt.base
+			}
+			manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{
+				Spec: v1.PodSpec{
+					Containers: []v1.Container{
+						{Name: string(apicommon.CoreAgentContainerName), Image: base.agent, ImagePullPolicy: v1.PullIfNotPresent},
+						{Name: string(apicommon.OtelAgent), Image: base.otel, ImagePullPolicy: v1.PullIfNotPresent},
+						{Name: string(apicommon.HostProfiler), Image: base.hostProfiler, ImagePullPolicy: v1.PullIfNotPresent},
+					},
+					InitContainers: []v1.Container{
+						{Name: string(apicommon.InitVolumeContainerName), Image: base.initVolume, ImagePullPolicy: v1.PullIfNotPresent},
+						{Name: string(apicommon.HostProfilerSeccompSetupContainerName), Image: base.seccompSetup, ImagePullPolicy: v1.PullIfNotPresent},
+					},
+				},
+			})
+
+			PodTemplateSpec(zap.New(), manager, &v2alpha1.DatadogAgentComponentOverride{Image: tt.override}, v2alpha1.NodeAgentComponentName, "datadog-agent")
+
+			got := map[string]v1.Container{}
+			for _, c := range manager.PodTemplateSpec().Spec.Containers {
+				got[c.Name] = c
+			}
+			for _, c := range manager.PodTemplateSpec().Spec.InitContainers {
+				got[c.Name] = c
+			}
+
+			assert.Equal(t, tt.want.agent, got[string(apicommon.CoreAgentContainerName)].Image, "agent image")
+			assert.Equal(t, tt.want.initVolume, got[string(apicommon.InitVolumeContainerName)].Image, "init-volume image")
+			assert.Equal(t, tt.want.hostProfiler, got[string(apicommon.HostProfiler)].Image, "host-profiler image")
+			// The seccomp setup init container image is resolved by the hostprofiler feature, never here.
+			assert.Equal(t, tt.want.seccompSetup, got[string(apicommon.HostProfilerSeccompSetupContainerName)].Image, "seccomp setup image")
+			if !tt.skipOtel {
+				assert.Equal(t, tt.want.otel, got[string(apicommon.OtelAgent)].Image, "otel-agent image")
+			}
+
+			wantPullPolicy := tt.wantPullPolicy
+			if wantPullPolicy == "" {
+				wantPullPolicy = v1.PullIfNotPresent
+			}
+			for name, c := range got {
+				assert.Equal(t, wantPullPolicy, c.ImagePullPolicy, "%s pull policy", name)
+			}
+		})
+	}
+}
+
+func TestPodTemplateSpecHostProfilerImageWithoutHostProfiler(t *testing.T) {
+	manager := fake.NewPodTemplateManagers(t, v1.PodTemplateSpec{
+		Spec: v1.PodSpec{
+			Containers: []v1.Container{
+				{Name: string(apicommon.CoreAgentContainerName), Image: "gcr.io/datadoghq/agent:7.86.0"},
+			},
+		},
+	})
+
+	PodTemplateSpec(zap.New(), manager, &v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.87.0"}}, v2alpha1.NodeAgentComponentName, "datadog-agent")
+
+	assert.Len(t, manager.PodTemplateSpec().Spec.Containers, 1)
+	assert.Equal(t, "gcr.io/datadoghq/agent:7.87.0", manager.PodTemplateSpec().Spec.Containers[0].Image)
 }

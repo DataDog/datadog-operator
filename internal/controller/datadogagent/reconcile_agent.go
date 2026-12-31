@@ -25,11 +25,18 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
-// labelNodesWithProfiles updates profile assignments only for this Agent namespace.
-// legacyLabelInUse keeps the legacy shared label on nodes while DaemonSets still
-// select with it (see agentprofile.LegacyProfileLabelInUse).
-func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode map[string]types.NamespacedName, namespace string, legacyLabelInUse bool) error {
-	profileLabelKey := agentprofile.NodeLabelKey(namespace)
+// labelNodesWithProfiles sets the "agent.datadoghq.com/datadogagentprofile" label only in
+// the nodes where a profile is applied. nodes is the already-listed node slice; any node
+// missing from it is fetched individually.
+func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode map[string]types.NamespacedName, nodes []corev1.Node) error {
+	var nodeByName map[string]*corev1.Node
+	if len(nodes) > 0 {
+		nodeByName = make(map[string]*corev1.Node, len(nodes))
+		for i := range nodes {
+			nodeByName[nodes[i].Name] = &nodes[i]
+		}
+	}
+
 	for nodeName, profileNamespacedName := range profilesByNode {
 		isDefaultProfile := agentprofile.IsDefaultProfile(profileNamespacedName.Namespace, profileNamespacedName.Name)
 
@@ -38,59 +45,56 @@ func (r *Reconciler) labelNodesWithProfiles(ctx context.Context, profilesByNode 
 			isDefaultProfile = true
 		}
 
-		node := &corev1.Node{}
-		if err := r.client.Get(ctx, types.NamespacedName{Name: nodeName}, node); err != nil {
-			if errors.IsNotFound(err) {
-				// The node was removed after the node list was read; nothing to label.
-				ctrl.LoggerFrom(ctx).V(1).Info("skipping node labeling, node no longer exists", "node", nodeName)
-				continue
+		node := nodeByName[nodeName]
+		if node == nil {
+			node = &corev1.Node{}
+			if err := r.client.Get(ctx, types.NamespacedName{Name: nodeName}, node); err != nil {
+				if errors.IsNotFound(err) {
+					// The node was removed after the node list was read; nothing to label.
+					ctrl.LoggerFrom(ctx).V(1).Info("skipping node labeling, node no longer exists", "node", nodeName)
+					continue
+				}
+				return err
 			}
-			return err
 		}
 
-		newLabels := map[string]string{}
 		labelsToRemove := map[string]bool{}
 		labelsToAddOrChange := map[string]string{}
 
 		// If the profile is the default one and the label exists in the node,
 		// it should be removed.
 		if isDefaultProfile {
-			if _, profileLabelExists := node.Labels[profileLabelKey]; profileLabelExists {
-				labelsToRemove[profileLabelKey] = true
+			if _, profileLabelExists := node.Labels[constants.ProfileLabelKey]; profileLabelExists {
+				labelsToRemove[constants.ProfileLabelKey] = true
 			}
 		} else {
 			// If the profile is not the default one and the label does not exist in
 			// the node, it should be added. If the label value is outdated, it
 			// should be updated.
-			if profileLabelValue := node.Labels[profileLabelKey]; profileLabelValue != profileNamespacedName.Name {
-				labelsToAddOrChange[profileLabelKey] = profileNamespacedName.Name
+			if profileLabelValue := node.Labels[constants.ProfileLabelKey]; profileLabelValue != profileNamespacedName.Name {
+				labelsToAddOrChange[constants.ProfileLabelKey] = profileNamespacedName.Name
 			}
 		}
 
-		// Remove the legacy shared assignment labels during migration, once no
-		// DaemonSet selects nodes with it.
-		if _, profileLabelExists := node.Labels[constants.ProfileLabelKey]; profileLabelExists && !legacyLabelInUse {
-			labelsToRemove[constants.ProfileLabelKey] = true
-		}
+		// Remove old profile label key if it is present
 		if _, oldProfileLabelExists := node.Labels[agentprofile.OldProfileLabelKey]; oldProfileLabelExists {
 			labelsToRemove[agentprofile.OldProfileLabelKey] = true
-		}
-
-		if len(labelsToRemove) > 0 || len(labelsToAddOrChange) > 0 {
-			ctrl.LoggerFrom(ctx).V(1).Info("modifying node labels", "node", node.Name, "labelsToRemove", labelsToRemove, "labelsToAddOrChange", labelsToAddOrChange)
-			for k, v := range node.Labels {
-				if _, ok := labelsToRemove[k]; ok {
-					continue
-				}
-				newLabels[k] = v
-			}
-
-			maps.Copy(newLabels, labelsToAddOrChange)
 		}
 
 		if len(labelsToRemove) == 0 && len(labelsToAddOrChange) == 0 {
 			continue
 		}
+
+		ctrl.LoggerFrom(ctx).V(1).Info("modifying node labels", "node", node.Name, "labelsToRemove", labelsToRemove, "labelsToAddOrChange", labelsToAddOrChange)
+
+		newLabels := make(map[string]string, len(node.Labels)+len(labelsToAddOrChange))
+		for k, v := range node.Labels {
+			if _, ok := labelsToRemove[k]; ok {
+				continue
+			}
+			newLabels[k] = v
+		}
+		maps.Copy(newLabels, labelsToAddOrChange)
 
 		modifiedNode := node.DeepCopy()
 		modifiedNode.Labels = newLabels
@@ -130,9 +134,13 @@ func (r *Reconciler) cleanupPodsForProfilesThatNoLongerApply(ctx context.Context
 	// The pod cache only keeps names, labels and node names, so unscheduled
 	// pods are read straight from the API server to get their node affinity.
 	// This only happens when the cache shows a pod with no node yet.
-	hasUnscheduledPod := slices.ContainsFunc(agentPods.Items, func(pod corev1.Pod) bool {
-		return pod.Spec.NodeName == ""
-	})
+	hasUnscheduledPod := false
+	for i := range agentPods.Items {
+		if agentPods.Items[i].Spec.NodeName == "" {
+			hasUnscheduledPod = true
+			break
+		}
+	}
 	if hasUnscheduledPod && r.options.APIReader != nil {
 		unscheduledPods := &corev1.PodList{}
 		err = r.options.APIReader.List(
@@ -150,13 +158,14 @@ func (r *Reconciler) cleanupPodsForProfilesThatNoLongerApply(ctx context.Context
 		agentPods.Items = append(agentPods.Items, unscheduledPods.Items...)
 	}
 
-	for _, agentPod := range agentPods.Items {
+	for i := range agentPods.Items {
+		agentPod := &agentPods.Items[i]
 		// Already being deleted
 		if agentPod.DeletionTimestamp != nil {
 			continue
 		}
 
-		profileNamespacedName, found := profilesByNode[agentPodNodeName(&agentPod)]
+		profileNamespacedName, found := profilesByNode[agentPodNodeName(agentPod)]
 		if !found {
 			continue
 		}

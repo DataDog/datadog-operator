@@ -4,14 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -20,6 +14,12 @@ import (
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
 func Test_getDeploymentNameFromCCR(t *testing.T) {
@@ -46,7 +46,7 @@ func Test_getDeploymentNameFromCCR(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterAgentComponentName: {
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -62,8 +62,8 @@ func Test_getDeploymentNameFromCCR(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterChecksRunnerComponentName: {
-							Name:     ptr.To("bar"),
-							Replicas: ptr.To[int32](10),
+							Name:     new("bar"),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -259,12 +259,12 @@ func Test_cleanupOldCCRDeployments(t *testing.T) {
 
 			r.setupDependencies(ctx, &ddai)
 			err := r.cleanupOldCCRDeployments(ctx, &ddai)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			deploymentList := &appsv1.DeploymentList{}
 
 			err = fakeClient.List(ctx, deploymentList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantDeployment, deploymentList)
 		})

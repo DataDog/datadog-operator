@@ -11,53 +11,53 @@ import (
 	"os"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	testutils_test "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
 	"github.com/DataDog/datadog-operator/pkg/config"
-	"github.com/stretchr/testify/assert"
 )
 
 func Test_getURL(t *testing.T) {
 	tests := []struct {
 		name     string
-		loadFunc func()
+		loadFunc func(t *testing.T)
 		wantURL  string
 	}{
 		{
 			name: "default case",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_CLUSTER_NAME", "cluster")
-				os.Setenv("DD_API_KEY", "api-key")
-				os.Setenv("DD_APP_KEY", "app-key")
+				t.Setenv("DD_CLUSTER_NAME", "cluster")
+				t.Setenv("DD_API_KEY", "api-key")
+				t.Setenv("DD_APP_KEY", "app-key")
 			},
 			wantURL: "https://app.datadoghq.com/api/v1/metadata",
 		},
 		{
 			name: "set DD_SITE",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_SITE", "datad0g.com")
-				os.Setenv("DD_API_KEY", "api-key")
-				os.Setenv("DD_APP_KEY", "app-key")
+				t.Setenv("DD_SITE", "datad0g.com")
+				t.Setenv("DD_API_KEY", "api-key")
+				t.Setenv("DD_APP_KEY", "app-key")
 			},
 			wantURL: "https://app.datad0g.com/api/v1/metadata",
 		},
 		{
 			name: "set DD_URL",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_URL", "https://app.datad0g.com")
-				os.Setenv("DD_API_KEY", "api-key")
-				os.Setenv("DD_APP_KEY", "app-key")
+				t.Setenv("DD_URL", "https://app.datad0g.com")
+				t.Setenv("DD_API_KEY", "api-key")
+				t.Setenv("DD_APP_KEY", "app-key")
 			},
 			wantURL: "https://app.datad0g.com/api/v1/metadata",
 		},
@@ -65,23 +65,22 @@ func Test_getURL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.loadFunc()
+			tt.loadFunc(t)
 			s := testutils_test.TestScheme()
 
-			clientObjects := []client.Object{}
 			kubeSystem := &corev1.Namespace{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "kube-system",
 					UID:  "test-cluster-uid",
 				},
 			}
-			clientObjects = append(clientObjects, kubeSystem)
+			clientObjects := []client.Object{kubeSystem}
 
 			client := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&v2alpha1.DatadogAgent{}).WithObjects(clientObjects...).Build()
 			// Create SharedMetadata to test URL generation
 			sm := NewSharedMetadata(zap.New(zap.UseDevMode(true)), client, "v1.28.0", "v1.19.0", config.NewCredentialManager(client))
 			request, err := sm.createRequest([]byte("test"))
-			assert.Nil(t, err)
+			require.NoError(t, err)
 
 			if request.URL.String() != tt.wantURL {
 				t.Errorf("getURL() url = %v, want %v", request.URL, tt.wantURL)
@@ -102,7 +101,7 @@ func Test_setup(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		loadFunc        func()
+		loadFunc        func(t *testing.T)
 		dda             *v2alpha1.DatadogAgent
 		wantClusterName string
 		wantAPIKey      string
@@ -110,11 +109,11 @@ func Test_setup(t *testing.T) {
 	}{
 		{
 			name: "default case, credentials set in Operator, empty DDA",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_API_KEY", fakeAPIKeyOperator)
-				os.Setenv("DD_APP_KEY", fakeAPPKeyDDA)
-				os.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
+				t.Setenv("DD_API_KEY", fakeAPIKeyOperator)
+				t.Setenv("DD_APP_KEY", fakeAPPKeyDDA)
+				t.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
 			},
 			dda:             &v2alpha1.DatadogAgent{},
 			wantClusterName: "fake_cluster_name_operator",
@@ -123,17 +122,16 @@ func Test_setup(t *testing.T) {
 		},
 		{
 			name: "cluster name set in Operator, API key set in DDA",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
-				os.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
-
+				t.Setenv("DD_CLUSTER_NAME", fakeClusterNameOperator)
 			},
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						ClusterName: ptr.To(fakeClusterNameDDA),
+						ClusterName: new(fakeClusterNameDDA),
 						Credentials: &v2alpha1.DatadogCredentials{
-							APIKey: ptr.To(fakeAPIKeyDDA),
+							APIKey: new(fakeAPIKeyDDA),
 						},
 					},
 				},
@@ -144,17 +142,17 @@ func Test_setup(t *testing.T) {
 		},
 		{
 			name: "credentials and site set in DDA",
-			loadFunc: func() {
+			loadFunc: func(t *testing.T) {
 				os.Clearenv()
 			},
 			dda: &v2alpha1.DatadogAgent{
 				Spec: v2alpha1.DatadogAgentSpec{
 					Global: &v2alpha1.GlobalConfig{
-						ClusterName: ptr.To(fakeClusterNameDDA),
+						ClusterName: new(fakeClusterNameDDA),
 						Credentials: &v2alpha1.DatadogCredentials{
-							APIKey: ptr.To(fakeAPIKeyDDA),
+							APIKey: new(fakeAPIKeyDDA),
 						},
-						Site: ptr.To("datad0g.com"),
+						Site: new("datad0g.com"),
 					},
 				},
 			},
@@ -167,7 +165,7 @@ func Test_setup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			os.Clearenv()
-			tt.loadFunc()
+			tt.loadFunc(t)
 
 			s := testutils_test.TestScheme()
 			kubeSystem := &corev1.Namespace{
@@ -190,10 +188,10 @@ func Test_setup(t *testing.T) {
 			}
 
 			_, err := omf.createRequest([]byte("test"))
-			assert.Nil(t, err)
+			require.NoError(t, err)
 			apiKey, requestURL, err := omf.getAPIKeyAndURL()
 
-			assert.Nil(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantAPIKey, *apiKey)
 			assert.Equal(t, tt.wantURL, *requestURL)
 		})
@@ -307,6 +305,55 @@ func Test_GetPayload(t *testing.T) {
 	} else {
 		t.Errorf("GetPayload() resource_count is not a map, got: %T", metadata["resource_count"])
 	}
+}
+
+func Test_UpdateResourceCounts_DDGRByType(t *testing.T) {
+	scheme := testutils_test.TestScheme()
+	if err := v1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	firstMonitor := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "private-monitor", Namespace: "private-namespace", UID: "private-resource-uid"},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: v1alpha1.Monitor, JsonSpec: `{"message":"private-config"}`},
+	}
+	secondMonitor := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "another-monitor", Namespace: firstMonitor.Namespace},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: v1alpha1.Monitor},
+	}
+	notebook := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "private-notebook", Namespace: firstMonitor.Namespace},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: v1alpha1.Notebook},
+	}
+	unknown := &v1alpha1.DatadogGenericResource{
+		ObjectMeta: metav1.ObjectMeta{Name: "unknown-resource", Namespace: firstMonitor.Namespace},
+		Spec:       v1alpha1.DatadogGenericResourceSpec{Type: "private-unexpected-type"},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(firstMonitor, secondMonitor, notebook, unknown).Build()
+	omf := NewOperatorMetadataForwarder(zap.New(), client, "v1.28.0", "v1.19.0", config.NewCredentialManager(client))
+	omf.OperatorMetadata.DatadogGenericResourceEnabled = true
+	omf.OperatorMetadata.ResourceCounts = map[string]int{"datadogagent": 3}
+
+	omf.updateResourceCounts()
+	payload := omf.GetPayload("cluster-uid")
+	var metadata OperatorMetadataPayload
+	if err := json.Unmarshal(payload, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	assert.Equal(t, map[string]int{
+		"datadogagent":           3,
+		"datadoggenericresource": 4,
+		"ddgr_monitor":           2,
+		"ddgr_notebook":          1,
+		"ddgr_unknown":           1,
+	}, metadata.Metadata.ResourceCounts)
+	assert.NotContains(t, string(payload), "private-")
+
+	if err := client.Delete(t.Context(), notebook); err != nil {
+		t.Fatal(err)
+	}
+	omf.updateResourceCounts()
+	assert.Equal(t, 3, omf.OperatorMetadata.ResourceCounts["datadoggenericresource"])
+	assert.NotContains(t, omf.OperatorMetadata.ResourceCounts, "ddgr_notebook")
 }
 
 // Test that GetPayload is safe for concurrent access (no data races)

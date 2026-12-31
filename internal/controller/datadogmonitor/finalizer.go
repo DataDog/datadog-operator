@@ -14,20 +14,12 @@ import (
 
 	datadoghqv1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/finalizer"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+	controllerutils "github.com/DataDog/datadog-operator/internal/controller/utils"
 )
 
 const (
 	datadogMonitorFinalizer = "finalizer.monitor.datadoghq.com"
 )
-
-// unregisterForwarder stops forwarding the monitor's metrics when its CR is
-// deleted, whether or not the monitor itself is deleted.
-func (r *Reconciler) unregisterForwarder(obj client.Object) {
-	if r.forwarders != nil {
-		r.forwarders.Unregister(obj)
-	}
-}
 
 func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context) finalizer.ResourceDeleteFunc {
 	return func(ctx context.Context, k8sObj client.Object, datadogID string) error {
@@ -36,8 +28,6 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context) fi
 			return fmt.Errorf("unexpected object type %T", k8sObj)
 		}
 
-		r.unregisterForwarder(dm)
-
 		if dm.Status.Primary {
 			err := deleteMonitor(auth, r.datadogClient, dm.Status.ID)
 			if err != nil {
@@ -45,7 +35,7 @@ func (r *Reconciler) deleteResource(logger logr.Logger, auth context.Context) fi
 				return err
 			}
 			logger.Info("Successfully finalized DatadogMonitor", "Monitor ID", fmt.Sprint(dm.Status.ID))
-			event := buildEventInfo(dm.Name, dm.Namespace, datadog.DeletionEvent)
+			event := buildEventInfo(dm.Name, dm.Namespace, controllerutils.DeletionEvent)
 			r.recordEvent(dm, event)
 		}
 

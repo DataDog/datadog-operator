@@ -7,10 +7,12 @@ package datadogagent
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,7 +75,6 @@ type testCase struct {
 func ddaiReconcilerOptionsFromDDA(opts ReconcilerOptions) datadogagentinternal.ReconcilerOptions {
 	return datadogagentinternal.ReconcilerOptions{
 		SupportCilium:            opts.SupportCilium,
-		OperatorMetricsEnabled:   opts.OperatorMetricsEnabled,
 		UntaintControllerEnabled: opts.UntaintControllerEnabled,
 	}
 }
@@ -115,10 +116,9 @@ func runDDAReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 	logf.SetLogger(zap.New(zap.UseDevMode(true)))
 	s := agenttestutils.TestScheme()
 
-	// Create test event recorder and forwarders
+	// Create test event recorder
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(s, corev1.EventSource{Component: "test"})
-	forwarders := dummyManager{}
 
 	c := buildClient(t, tt, s)
 	platformInfo := platformInfoForTest(tt)
@@ -129,7 +129,6 @@ func runDDAReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		scheme:       s,
 		platformInfo: platformInfo,
 		recorder:     recorder,
-		forwarders:   forwarders,
 		options:      opts,
 	}
 
@@ -138,8 +137,7 @@ func runDDAReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		c,
 		platformInfo,
 		s,
-		recorder,
-		forwarders)
+		recorder)
 
 	// Load or create DatadogAgent
 	var dda *v2alpha1.DatadogAgent
@@ -187,10 +185,9 @@ func runFullReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 	logf.SetLogger(zap.New(zap.UseDevMode(true)))
 	s := agenttestutils.TestScheme()
 
-	// Create test event recorder and forwarders
+	// Create test event recorder
 	eventBroadcaster := record.NewBroadcaster()
 	recorder := eventBroadcaster.NewRecorder(s, corev1.EventSource{Component: "test"})
-	forwarders := dummyManager{}
 
 	c := buildClient(t, tt, s)
 	platformInfo := platformInfoForTest(tt)
@@ -201,7 +198,6 @@ func runFullReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		scheme:       s,
 		platformInfo: platformInfo,
 		recorder:     recorder,
-		forwarders:   forwarders,
 		options:      opts,
 	}
 
@@ -210,8 +206,7 @@ func runFullReconcilerTest(t *testing.T, tt testCase, opts ReconcilerOptions) {
 		c,
 		platformInfo,
 		s,
-		recorder,
-		forwarders)
+		recorder)
 
 	// Load or create DatadogAgent
 	var dda *v2alpha1.DatadogAgent
@@ -254,8 +249,8 @@ func buildClient(t *testing.T, tt testCase, s *runtime.Scheme) client.Client {
 	var builder *fake.ClientBuilder
 	if tt.clientBuilder != nil {
 		// Deep copy primarily to avoid adding CRD twice when running both DDA and full reconciler tests
-		copy := *tt.clientBuilder
-		builder = &copy
+		builderCopy := *tt.clientBuilder
+		builder = &builderCopy
 		builder = builder.WithScheme(s)
 	} else {
 		builder = fake.NewClientBuilder().
@@ -703,7 +698,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					}).
 					Build()
 				dda.Spec.Features.ServiceDiscovery = &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				}
 				_ = c.Create(context.TODO(), dda)
 				return dda
@@ -728,7 +723,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					}).
 					Build()
 				dda.Spec.Features.ServiceDiscovery = &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}
 				_ = c.Create(context.TODO(), dda)
 				return dda
@@ -831,7 +826,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			name: "DatadogAgent with FIPS enabled",
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				fipsConfig := v2alpha1.FIPSConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				}
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithFIPS(fipsConfig).
@@ -860,11 +855,11 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-						CreatePodDisruptionBudget: ptr.To(true),
+						CreatePodDisruptionBudget: new(true),
 					}).
 					WithClusterChecksUseCLCEnabled(true).
 					WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{
-						CreatePodDisruptionBudget: ptr.To(true),
+						CreatePodDisruptionBudget: new(true),
 					}).
 					Build()
 				_ = c.Create(context.TODO(), dda)
@@ -881,7 +876,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					Build()
 				_ = c.Create(context.TODO(), dda)
@@ -932,7 +927,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					WithStatus(v2alpha1.DatadogAgentStatus{
 						ClusterAgent: &v2alpha1.DeploymentStatus{
@@ -963,8 +958,9 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					// Condition will be set via DDA reconciler.
 					assert.Nil(t, dda.Status.ClusterAgent, "DCA status should be nil when cleaned up")
 					assert.Nil(t, condition.GetCondition(&dda.Status, common.ClusterAgentReconcileConditionType), "DCA status condition should be nil when cleaned up")
-					assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
 				}
+				assert.NotNil(t, conflictCondition, "OverrideReconcileConflictCondition should be set")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -991,6 +987,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					err = c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: resourcesName}, ddai)
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					clcStatus = ddai.Status.ClusterChecksRunner
+					assert.NotNil(t, clcStatus, "CLC status should be set")
 					clcCondition = condition.GetDDAICondition(&ddai.Status, common.ClusterChecksRunnerReconcileConditionType)
 					assert.NotNil(t, clcCondition, "CLC status condition should be set")
 					assert.True(t, clcCondition.Status == metav1.ConditionTrue && clcCondition.Reason == "reconcile_succeed", "CLC status condition should be set")
@@ -1006,7 +1003,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 			loadFunc: func(c client.Client) *v2alpha1.DatadogAgent {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					WithClusterChecksEnabled(true).
 					WithClusterChecksUseCLCEnabled(true).
@@ -1029,7 +1026,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					conflictCondition = condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType)
 				}
-				assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1113,7 +1110,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithOTelAgentGatewayEnabled(true).
 					WithComponentOverride(v2alpha1.OtelAgentGatewayComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					WithStatus(v2alpha1.DatadogAgentStatus{
 						OtelAgentGateway: &v2alpha1.DeploymentStatus{
@@ -1143,8 +1140,9 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					// Condition will be set via DDA reconciler.
 					assert.Nil(t, dda.Status.OtelAgentGateway, "OTel Agent Gateway status should be nil when cleaned up")
 					assert.Nil(t, condition.GetCondition(&dda.Status, common.OtelAgentGatewayReconcileConditionType), "OTel Agent Gateway status condition should be nil when cleaned up")
-					assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
 				}
+				assert.NotNil(t, conflictCondition, "OverrideReconcileConflictCondition should be set")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1153,7 +1151,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 				dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 					WithOTelAgentGatewayEnabled(true).
 					WithComponentOverride(v2alpha1.OtelAgentGatewayComponentName, v2alpha1.DatadogAgentComponentOverride{
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					}).
 					Build()
 				_ = c.Create(context.TODO(), dda)
@@ -1174,7 +1172,7 @@ func TestReconcileDatadogAgentV2_Reconcile(t *testing.T) {
 					assert.NoError(t, client.IgnoreNotFound(err), "Unexpected error getting resource")
 					conflictCondition = condition.GetDDAICondition(&ddai.Status, common.OverrideReconcileConflictConditionType)
 				}
-				assert.True(t, conflictCondition.Status == metav1.ConditionTrue, "OverrideReconcileConflictCondition should be true")
+				assert.Equal(t, metav1.ConditionTrue, conflictCondition.Status, "OverrideReconcileConflictCondition should be true")
 			},
 		},
 		{
@@ -1441,6 +1439,246 @@ func Test_otelImageTags(t *testing.T) {
 	runTestCases(t, tests, runFullReconcilerTest)
 }
 
+// Test_hostProfilerImageTags checks, through a full reconcile, how spec.override.nodeAgent.image
+// applies to the host-profiler (ddot-ebpf) container and its seccomp setup init container.
+func Test_hostProfilerImageTags(t *testing.T) {
+	const resourcesName = "foo"
+	const resourcesNamespace = "bar"
+	const dsName = "foo-agent"
+
+	defaultRequeueDuration := 15 * time.Second
+	defaultEBPF := fmt.Sprintf("%s/ddot-ebpf:%s", images.DefaultImageRegistry, images.HostProfilerLatestVersion)
+	defaultAgent := fmt.Sprintf("%s/agent:%s", images.DefaultImageRegistry, images.AgentLatestVersion)
+	reg := func(image string) string { return images.DefaultImageRegistry + "/" + image }
+	always := corev1.PullAlways
+
+	type want struct {
+		agent, hostProfiler string
+		// seccompDisabled expects no seccomp setup init container.
+		seccompDisabled bool
+		// pullPolicy expected on the host-profiler and seccomp setup containers; empty means not set by the override.
+		pullPolicy corev1.PullPolicy
+		// otel, when set, is the expected otel-agent image.
+		otel string
+	}
+	hostProfilerCase := func(name string, dda *v2alpha1.DatadogAgent, w want) testCase {
+		return testCase{
+			name: name,
+			dda:  dda,
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertHostProfilerImages(t, c, resourcesNamespace, dsName, w.agent, w.hostProfiler, w.seccompDisabled, w.pullPolicy)
+				if w.otel != "" {
+					assert.Equal(t, w.otel, getDsContainers(c, resourcesNamespace, dsName)[apicommon.OtelAgent].Image)
+				}
+			},
+		}
+	}
+	nodeAgentImage := func(imageConfig v2alpha1.AgentImageConfig) v2alpha1.DatadogAgentComponentOverride {
+		return v2alpha1.DatadogAgentComponentOverride{Image: &imageConfig}
+	}
+	builder := func() *testutils.DatadogAgentBuilder {
+		return testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).WithHostProfilerEnabled(true)
+	}
+	seccompDisabled := builder().
+		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).
+		Build()
+	seccompDisabled.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{Enabled: new(false)}
+	loggingSeccomp := builder().
+		WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).
+		Build()
+	loggingSeccomp.Spec.Features.HostProfiler.Seccomp = &v2alpha1.HostProfilerSeccompConfig{LoggingEnabled: new(true)}
+
+	tests := []testCase{
+		hostProfilerCase("no override",
+			builder().Build(),
+			want{agent: defaultAgent, hostProfiler: defaultEBPF}),
+		hostProfilerCase("tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("tag and jmx flag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0", JMXEnabled: true})).Build(),
+			want{agent: reg("agent:7.87.0-jmx"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("tag with jmx suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"})).Build(),
+			want{agent: reg("agent:7.87.0-jmx"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("tag with full suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-full"})).Build(),
+			want{agent: reg("agent:7.87.0-full"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("tag with fips suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-fips"})).Build(),
+			want{agent: reg("agent:7.87.0-fips"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("tag with fips-jmx suffix",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-fips-jmx"})).Build(),
+			want{agent: reg("agent:7.87.0-fips-jmx"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("name",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent"})).Build(),
+			want{agent: reg("testagent:" + images.AgentLatestVersion), hostProfiler: defaultEBPF}),
+		hostProfilerCase("name and tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"})).Build(),
+			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF}),
+		hostProfilerCase("name with tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent:7.87.0"})).Build(),
+			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF}),
+		hostProfilerCase("fully qualified name and tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "gcr.io/datacat/testagent:7.87.0", Tag: "7.88.0"})).Build(),
+			want{agent: "gcr.io/datacat/testagent:7.87.0", hostProfiler: defaultEBPF}),
+		hostProfilerCase("tag and pull policy",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0", PullPolicy: &always})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0"), pullPolicy: corev1.PullAlways}),
+		hostProfilerCase("name and pull policy",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", PullPolicy: &always})).Build(),
+			want{agent: reg("testagent:" + images.AgentLatestVersion), hostProfiler: defaultEBPF, pullPolicy: corev1.PullAlways}),
+		hostProfilerCase("global registry and tag",
+			builder().WithRegistry("custom.registry.io").
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: "custom.registry.io/agent:7.87.0", hostProfiler: "custom.registry.io/ddot-ebpf:7.87.0"}),
+		hostProfilerCase("global registry with port and tag",
+			builder().WithRegistry("registry.local:5000/mirror").
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0-jmx"})).Build(),
+			want{agent: "registry.local:5000/mirror/agent:7.87.0-jmx", hostProfiler: "registry.local:5000/mirror/ddot-ebpf:7.87.0"}),
+		hostProfilerCase("experimental host-profiler tag wins over node agent tag",
+			builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"tag":"7.90.0"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.90.0")}),
+		hostProfilerCase("experimental host-profiler name keeps node agent tag",
+			builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"name":"host-profiler-custom"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("host-profiler-custom:7.87.0")}),
+		hostProfilerCase("experimental agent override keeps node agent tag on host-profiler",
+			builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"agent":{"tag":"7.90.0"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.90.0"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("seccomp disabled and tag",
+			seccompDisabled,
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0"), seccompDisabled: true}),
+		hostProfilerCase("logging seccomp and tag",
+			loggingSeccomp,
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0")}),
+		hostProfilerCase("otel collector and tag sync both sidecars",
+			builder().WithOTelCollectorEnabled(true).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.87.0"})).Build(),
+			want{agent: reg("agent:7.87.0"), hostProfiler: reg("ddot-ebpf:7.87.0"), otel: reg("ddot-collector:7.87.0")}),
+		hostProfilerCase("otel collector and name override leave both sidecars",
+			builder().WithOTelCollectorEnabled(true).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.87.0"})).Build(),
+			want{agent: reg("testagent:7.87.0"), hostProfiler: defaultEBPF, otel: reg("ddot-collector:" + images.DdotCollectorLatestVersion)}),
+		// ddot-ebpf is only published from 7.86.0: older tag-only overrides drop the host-profiler.
+		{
+			name: "tag below minimum version drops host-profiler",
+			dda:  builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.85.0"})).Build(),
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertNoHostProfiler(t, c, resourcesNamespace, dsName, reg("agent:7.85.0"))
+			},
+		},
+		{
+			name: "tag with suffix below minimum version drops host-profiler",
+			dda:  builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.80.0-jmx"})).Build(),
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertNoHostProfiler(t, c, resourcesNamespace, dsName, reg("agent:7.80.0-jmx"))
+			},
+		},
+		hostProfilerCase("rc tag at minimum version",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.86.0-rc.1"})).Build(),
+			want{agent: reg("agent:7.86.0-rc.1"), hostProfiler: reg("ddot-ebpf:7.86.0-rc.1")}),
+		hostProfilerCase("non-semver tag",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "nightly-main-abc123"})).Build(),
+			want{agent: reg("agent:nightly-main-abc123"), hostProfiler: reg("ddot-ebpf:nightly-main-abc123")}),
+		hostProfilerCase("name and tag below minimum version keep host-profiler",
+			builder().WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Name: "testagent", Tag: "7.80.0"})).Build(),
+			want{agent: reg("testagent:7.80.0"), hostProfiler: defaultEBPF}),
+		{
+			name: "experimental host-profiler tag does not bypass the minimum version",
+			dda: builder().
+				WithAnnotations(map[string]string{experimental.ExperimentalAnnotationPrefix + "/" + experimental.ExperimentalImageOverrideConfigSubkey: `{"host-profiler":{"tag":"7.86.0"}}`}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, nodeAgentImage(v2alpha1.AgentImageConfig{Tag: "7.85.0"})).Build(),
+			want: reconcile.Result{RequeueAfter: defaultRequeueDuration},
+			wantFunc: func(t *testing.T, c client.Client) {
+				assertNoHostProfiler(t, c, resourcesNamespace, dsName, reg("agent:7.85.0"))
+			},
+		},
+	}
+
+	runTestCases(t, tests, runDDAReconcilerTest)
+	runTestCases(t, tests, runFullReconcilerTest)
+}
+
+// assertNoHostProfiler checks that the node Agent DaemonSet was reconciled without the host-profiler.
+func assertNoHostProfiler(t *testing.T, c client.Client, namespace, dsName, wantAgent string) {
+	t.Helper()
+
+	ds := &appsv1.DaemonSet{}
+	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: namespace, Name: dsName}, ds))
+	podSpec := ds.Spec.Template.Spec
+
+	for _, container := range podSpec.Containers {
+		assert.NotEqual(t, string(apicommon.HostProfiler), container.Name, "host-profiler container should not be present")
+		if container.Name == string(apicommon.CoreAgentContainerName) {
+			assert.Equal(t, wantAgent, container.Image, "agent image")
+		}
+	}
+	for _, container := range podSpec.InitContainers {
+		assert.NotEqual(t, string(apicommon.HostProfilerSeccompSetupContainerName), container.Name, "seccomp setup init container should not be present")
+	}
+	assert.False(t, podSpec.HostPID, "host PID should not be enabled without the host-profiler")
+}
+
+// assertHostProfilerImages checks the host-profiler container image and that the seccomp setup init
+// container and the seccomp profile name derive from the same image.
+func assertHostProfilerImages(t *testing.T, c client.Client, namespace, dsName, wantAgent, wantImage string, seccompDisabled bool, wantPullPolicy corev1.PullPolicy) {
+	t.Helper()
+
+	ds := &appsv1.DaemonSet{}
+	assert.NoError(t, c.Get(context.TODO(), types.NamespacedName{Namespace: namespace, Name: dsName}, ds))
+	podSpec := ds.Spec.Template.Spec
+
+	containers := map[string]corev1.Container{}
+	for _, container := range podSpec.Containers {
+		containers[container.Name] = container
+	}
+	initContainers := map[string]corev1.Container{}
+	for _, container := range podSpec.InitContainers {
+		initContainers[container.Name] = container
+	}
+
+	assert.Equal(t, wantAgent, containers[string(apicommon.CoreAgentContainerName)].Image, "agent image")
+
+	hostProfiler, ok := containers[string(apicommon.HostProfiler)]
+	assert.True(t, ok, "host-profiler container should be present")
+	assert.Equal(t, wantImage, hostProfiler.Image, "host-profiler image")
+	if wantPullPolicy != "" {
+		assert.Equal(t, wantPullPolicy, hostProfiler.ImagePullPolicy, "host-profiler pull policy")
+	}
+	assert.NotNil(t, hostProfiler.SecurityContext)
+	assert.NotNil(t, hostProfiler.SecurityContext.SeccompProfile)
+
+	setup, hasSetup := initContainers[string(apicommon.HostProfilerSeccompSetupContainerName)]
+	if seccompDisabled {
+		assert.False(t, hasSetup, "seccomp setup init container should not be present")
+		assert.Equal(t, corev1.SeccompProfileTypeUnconfined, hostProfiler.SecurityContext.SeccompProfile.Type)
+		return
+	}
+
+	assert.True(t, hasSetup, "seccomp setup init container should be present")
+	assert.Equal(t, wantImage, setup.Image, "seccomp setup image must match the host-profiler image")
+	if wantPullPolicy != "" {
+		assert.Equal(t, wantPullPolicy, setup.ImagePullPolicy, "seccomp setup pull policy")
+	}
+
+	assert.Equal(t, corev1.SeccompProfileTypeLocalhost, hostProfiler.SecurityContext.SeccompProfile.Type)
+	assert.NotNil(t, hostProfiler.SecurityContext.SeccompProfile.LocalhostProfile)
+	profile := *hostProfiler.SecurityContext.SeccompProfile.LocalhostProfile
+	// The profile name is a hash of the final image (see hostprofiler.seccompProfileName).
+	sum := sha256.Sum256([]byte(wantImage))
+	assert.True(t, strings.HasPrefix(profile, fmt.Sprintf("host-profiler-%x", sum[:4])), "seccomp profile %q should be derived from %s", profile, wantImage)
+	assert.Contains(t, strings.Join(setup.Command, " "), common.SeccompRootVolumePath+"/"+profile, "seccomp setup should install the profile used by the container")
+}
+
 func getDsContainers(c client.Client, resourcesNamespace, dsName string) map[apicommon.AgentContainerName]corev1.Container {
 	ds := &appsv1.DaemonSet{}
 	if err := c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: dsName}, ds); err != nil {
@@ -1529,17 +1767,13 @@ func Test_AutopilotOverrides(t *testing.T) {
 					common.APMSocketVolumeName:       {},
 				}
 				for _, v := range ds.Spec.Template.Spec.Volumes {
-					if _, found := forbiddenVolumes[v.Name]; found {
-						assert.Fail(t, "forbidden volume %s is not allowed in GKE Autopilot", v.Name)
-					}
+					assert.NotContains(t, forbiddenVolumes, v.Name, "forbidden volume %s is not allowed in GKE Autopilot", v.Name)
 				}
 
 				initVolumePatchFound := false
 				for _, ic := range ds.Spec.Template.Spec.InitContainers {
 					if ic.Name == "init-volume" {
-						if len(ic.Args) != 1 || ic.Args[0] != "cp -r /etc/datadog-agent /opt" {
-							assert.Fail(t, "init-volume args not patched correctly, got: %v", ic.Args)
-						}
+						assert.Equal(t, []string{"cp -r /etc/datadog-agent /opt"}, ic.Args, "init-volume args not patched correctly")
 						initVolumePatchFound = true
 					}
 
@@ -1548,9 +1782,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 						common.CriSocketVolumeName: {},
 					}
 					for _, m := range ic.VolumeMounts {
-						if _, found := forbiddenMounts[m.Name]; found {
-							assert.Fail(t, "forbidden mount %s in init container %s is not allowed in GKE Autopilot", m.Name, ic.Name)
-						}
+						assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s in init container %s is not allowed in GKE Autopilot", m.Name, ic.Name)
 					}
 				}
 				if !initVolumePatchFound {
@@ -1565,9 +1797,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							common.CriSocketVolumeName:       {},
 						}
 						for _, m := range ctn.VolumeMounts {
-							if _, found := forbiddenMounts[m.Name]; found {
-								assert.Fail(t, "forbidden mount %s found in core agent is not allowed in GKE Autopilot", m.Name)
-							}
+							assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s found in core agent is not allowed in GKE Autopilot", m.Name)
 						}
 					}
 				}
@@ -1618,9 +1848,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							"trace-agent",
 							"-config=/etc/datadog-agent/datadog.yaml",
 						}
-						if !reflect.DeepEqual(ctn.Command, expectedCommand) {
-							assert.Fail(t, "trace-agent command incorrect, expected: %v, got: %v", expectedCommand, ctn.Command)
-						}
+						assert.Equal(t, expectedCommand, ctn.Command, "trace-agent command incorrect")
 
 						forbiddenMounts := map[string]struct{}{
 							common.AuthVolumeName:            {},
@@ -1631,9 +1859,7 @@ func Test_AutopilotOverrides(t *testing.T) {
 							common.DogstatsdSocketVolumeName: {},
 						}
 						for _, m := range ctn.VolumeMounts {
-							if _, found := forbiddenMounts[m.Name]; found {
-								assert.Fail(t, "forbidden mount %s should be removed from trace-agent", m.Name)
-							}
+							assert.NotContains(t, forbiddenMounts, m.Name, "forbidden mount %s should be removed from trace-agent", m.Name)
 						}
 						traceAgentFound = true
 					}
@@ -1735,16 +1961,17 @@ func verifyDCADeployment(t *testing.T, c client.Client, ddaName, resourcesNamesp
 	err = c.List(context.TODO(), &cms, client.InNamespace(resourcesNamespace))
 	assert.NoError(t, err, "Failed to list ConfigMaps")
 
-	if provider == kubernetes.DefaultProvider {
+	switch provider {
+	case kubernetes.DefaultProvider:
 		for _, cm := range cms.Items {
-			assert.NotEqual(t, fmt.Sprintf("datadog-controlplane-monitoring-%s", provider), cm.ObjectMeta.Name,
+			assert.NotEqual(t, fmt.Sprintf("datadog-controlplane-monitoring-%s", provider), cm.Name,
 				"Default provider should not create control plane monitoring ConfigMap")
 		}
 		for _, volume := range dcaDeployment.Spec.Template.Spec.Volumes {
 			assert.NotEqual(t, "kube-apiserver-metrics-config", volume.Name,
 				"Default provider should not have control plane volumes")
 		}
-	} else if provider == kubernetes.OpenshiftProvider || provider == kubernetes.EKSCloudProvider {
+	case kubernetes.OpenshiftProvider, kubernetes.EKSCloudProvider:
 		cpCm := corev1.ConfigMap{}
 		err := c.Get(context.TODO(), types.NamespacedName{
 			Name:      fmt.Sprintf("datadog-controlplane-monitoring-%s", provider),
@@ -1967,7 +2194,7 @@ func Test_COSProviderOverrides(t *testing.T) {
 		}
 		dda := b.Build()
 		dda.Spec.Features.TCPQueueLength = &v2alpha1.TCPQueueLengthFeatureConfig{
-			Enabled: ptr.To(true),
+			Enabled: new(true),
 		}
 		return dda
 	}
@@ -2064,20 +2291,20 @@ func Test_ProfileAPMOverrideAddsDDAOwnedLocalAgentServicePort(t *testing.T) {
 		}
 	}
 	profile := newAPMProfile(profileName, &v2alpha1.APMFeatureConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 	})
 	conflictingProfileA := newAPMProfile("apm-profile-a", &v2alpha1.APMFeatureConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 		HostPortConfig: &v2alpha1.HostPortConfig{
-			Enabled: ptr.To(true),
-			Port:    ptr.To[int32](8126),
+			Enabled: new(true),
+			Port:    new(int32(8126)),
 		},
 	})
 	conflictingProfileB := newAPMProfile("apm-profile-b", &v2alpha1.APMFeatureConfig{
-		Enabled: ptr.To(true),
+		Enabled: new(true),
 		HostPortConfig: &v2alpha1.HostPortConfig{
-			Enabled: ptr.To(true),
-			Port:    ptr.To[int32](9126),
+			Enabled: new(true),
+			Port:    new(int32(9126)),
 		},
 	})
 
@@ -2183,7 +2410,7 @@ func verifyDaemonsetContainers(t *testing.T, c client.Client, resourcesNamespace
 	err := c.Get(context.TODO(), types.NamespacedName{Namespace: resourcesNamespace, Name: dsName}, ds)
 	assert.NoError(t, err, "Failed to get DaemonSet %s/%s", resourcesNamespace, dsName)
 
-	dsContainers := []string{}
+	dsContainers := make([]string, 0, len(ds.Spec.Template.Spec.Containers))
 	for _, container := range ds.Spec.Template.Spec.Containers {
 		dsContainers = append(dsContainers, container.Name)
 	}
@@ -2340,7 +2567,7 @@ func verifyPDB(t *testing.T, c client.Client) {
 	pdbList := policyv1.PodDisruptionBudgetList{}
 	err := c.List(context.TODO(), &pdbList)
 	assert.NoError(t, err, "Failed to list PodDisruptionBudgets")
-	assert.True(t, len(pdbList.Items) == 2, "Expected 2 PDBs, got %d", len(pdbList.Items))
+	assert.Len(t, pdbList.Items, 2, "Expected 2 PDBs, got %d", len(pdbList.Items))
 
 	dcaPDB := pdbList.Items[0]
 	assert.Equal(t, "foo-cluster-agent-pdb", dcaPDB.Name)
@@ -2430,7 +2657,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 			wantFunc: func(t *testing.T, c client.Client) {
 				baseDDAI := getBaseDDAI(dda)
 				expectedDDAI := baseDDAI.DeepCopy()
-				expectedDDAI.Spec.Features.ClusterChecks.UseClusterChecksRunners = ptr.To(true)
+				expectedDDAI.Spec.Features.ClusterChecks.UseClusterChecksRunners = new(true)
 				expectedDDAI.Spec.Global.Credentials = &v2alpha1.DatadogCredentials{
 					APISecret: &v2alpha1.SecretConfig{
 						SecretName: "custom-secret",
@@ -2480,7 +2707,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 					}).
 					Build()
 				ddaSD.Spec.Features.ServiceDiscovery = &v2alpha1.ServiceDiscoveryFeatureConfig{
-					Enabled: ptr.To(false),
+					Enabled: new(false),
 				}
 				_ = c.Create(context.TODO(), ddaSD)
 				return ddaSD
@@ -2535,16 +2762,16 @@ func Test_DDAI_Reconcile(t *testing.T) {
 				profileDDAI.Labels[constants.ProfileLabelKey] = "foo-profile"
 				profileDDAI.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
 					v2alpha1.ClusterAgentComponentName: {
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					},
 					v2alpha1.ClusterChecksRunnerComponentName: {
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					},
 					v2alpha1.OtelAgentGatewayComponentName: {
-						Disabled: ptr.To(true),
+						Disabled: new(true),
 					},
 					v2alpha1.NodeAgentComponentName: {
-						Name: ptr.To("foo-profile-agent"),
+						Name: new("foo-profile-agent"),
 						Labels: map[string]string{
 							"foo":                     "bar",
 							constants.ProfileLabelKey: "foo-profile",
@@ -2561,7 +2788,7 @@ func Test_DDAI_Reconcile(t *testing.T) {
 													Values:   []string{"foo-profile"},
 												},
 												{
-													Key:      agentprofile.NodeLabelKey(dda.Namespace),
+													Key:      constants.ProfileLabelKey,
 													Operator: corev1.NodeSelectorOpIn,
 													Values:   []string{"foo-profile"},
 												},
@@ -2692,16 +2919,16 @@ func verifyDDAI(t *testing.T, c client.Client, expectedDDAI []v1alpha1.DatadogAg
 	ddaiList := v1alpha1.DatadogAgentInternalList{}
 	err := c.List(context.TODO(), &ddaiList)
 	assert.NoError(t, err, "Failed to list DatadogAgentInternal resources")
-	assert.Equal(t, len(expectedDDAI), len(ddaiList.Items), "DDAI count mismatch")
+	assert.Len(t, ddaiList.Items, len(expectedDDAI), "DDAI count mismatch")
 	for i := range ddaiList.Items {
 		// clear managed fields
-		ddaiList.Items[i].ObjectMeta.ManagedFields = nil
+		ddaiList.Items[i].ManagedFields = nil
 		// type meta is only added when merging ddais
 		ddaiList.Items[i].TypeMeta = metav1.TypeMeta{}
 		// clear status since full reconciler is setting it
 		ddaiList.Items[i].Status = v1alpha1.DatadogAgentInternalStatus{}
 		// reset resource version to 1 since full reconciler is incrementing it
-		ddaiList.Items[i].ObjectMeta.ResourceVersion = "1"
+		ddaiList.Items[i].ResourceVersion = "1"
 
 	}
 	assert.ElementsMatch(t, expectedDDAI, ddaiList.Items, "DDAI resources don't match")
@@ -2742,8 +2969,8 @@ func getBaseDDAI(dda *v2alpha1.DatadogAgent) v1alpha1.DatadogAgentInternal {
 					APIVersion:         "datadoghq.com/v2alpha1",
 					Kind:               "DatadogAgent",
 					Name:               dda.Name,
-					Controller:         ptr.To(true),
-					BlockOwnerDeletion: ptr.To(true),
+					Controller:         new(true),
+					BlockOwnerDeletion: new(true),
 				},
 			},
 			Finalizers: []string{constants.DatadogAgentInternalFinalizer},
@@ -2786,7 +3013,7 @@ func getDefaultDDAI(dda *v2alpha1.DatadogAgent) v1alpha1.DatadogAgentInternal {
 							{
 								MatchExpressions: []corev1.NodeSelectorRequirement{
 									{
-										Key:      agentprofile.NodeLabelKey(dda.Namespace),
+										Key:      constants.ProfileLabelKey,
 										Operator: corev1.NodeSelectorOpDoesNotExist,
 									},
 								},
@@ -2931,7 +3158,7 @@ func Test_RegistryDefaultingBySite(t *testing.T) {
 					dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
 						WithClusterChecks(true, true).
 						Build()
-					dda.Spec.Global.Site = ptr.To(site)
+					dda.Spec.Global.Site = new(site)
 					_ = c.Create(context.TODO(), dda)
 					return dda
 				},
@@ -3061,9 +3288,9 @@ func TestReconcileDatadogAgentV2_MultipleOverrideConflicts(t *testing.T) {
 			dda := testutils.NewInitializedDatadogAgentBuilder("bar", "foo").
 				WithClusterChecksEnabled(true).
 				WithClusterChecksUseCLCEnabled(true).
-				WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
-				WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
-				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: ptr.To(true)}).
+				WithComponentOverride(v2alpha1.ClusterAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}).
+				WithComponentOverride(v2alpha1.ClusterChecksRunnerComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}).
+				WithComponentOverride(v2alpha1.NodeAgentComponentName, v2alpha1.DatadogAgentComponentOverride{Disabled: new(true)}).
 				Build()
 			assert.NoError(t, c.Create(context.Background(), dda))
 			return dda
@@ -3076,7 +3303,7 @@ func TestReconcileDatadogAgentV2_MultipleOverrideConflicts(t *testing.T) {
 			assert.NotNil(t, conflict)
 			assert.Equal(t, "clusterAgent component is set to disabled; clusterChecksRunner component is set to disabled; Agent component is set to disabled", conflict.Message)
 
-			ri := datadogagentinternal.NewReconciler(ddaiReconcilerOptionsFromDDA(ReconcilerOptions{}), c, platformInfoForTest(testCase{}), c.Scheme(), record.NewFakeRecorder(100), dummyManager{})
+			ri := datadogagentinternal.NewReconciler(ddaiReconcilerOptionsFromDDA(ReconcilerOptions{}), c, platformInfoForTest(testCase{}), c.Scheme(), record.NewFakeRecorder(100))
 			// Reconcile again after resolving only the DCA and Node Agent conflicts.
 			delete(ddai.Spec.Override, v2alpha1.ClusterAgentComponentName)
 			delete(ddai.Spec.Override, v2alpha1.NodeAgentComponentName)

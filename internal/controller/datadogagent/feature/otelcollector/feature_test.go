@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/version"
@@ -33,15 +34,15 @@ type expectedPorts struct {
 }
 
 type expectedEnvVars struct {
-	agent_ipc_use_socket expectedEnvVar
-	agent_ipc_port       expectedEnvVar
-	agent_ipc_refresh    expectedEnvVar
-	enabled              expectedEnvVar
-	extensionTimeout     expectedEnvVar
-	extensionURL         expectedEnvVar
-	converter_features   expectedEnvVar
-	gateway_daemonset    expectedEnvVar
-	installation_method  expectedEnvVar
+	agentIpcUseSocket  expectedEnvVar
+	agentIpcPort       expectedEnvVar
+	agentIpcRefresh    expectedEnvVar
+	enabled            expectedEnvVar
+	extensionTimeout   expectedEnvVar
+	extensionURL       expectedEnvVar
+	converterFeatures  expectedEnvVar
+	gatewayDaemonset   expectedEnvVar
+	installationMethod expectedEnvVar
 }
 
 type expectedEnvVar struct {
@@ -68,25 +69,25 @@ var (
 	dynamicDefaultIpc = func() expectedEnvVars {
 		e := expectedEnvVars{}
 		if pkgutils.IsAboveMinVersion(images.AgentLatestVersion, featureutils.AgentIPCUnixSocketMinVersion, nil) {
-			e.agent_ipc_use_socket = expectedEnvVar{present: true, value: "true"}
+			e.agentIpcUseSocket = expectedEnvVar{present: true, value: "true"}
 		} else {
-			e.agent_ipc_port = expectedEnvVar{present: true, value: "5009"}
+			e.agentIpcPort = expectedEnvVar{present: true, value: "5009"}
 		}
 		return e
 	}
 
 	defaultExpectedEnvVars = func() expectedEnvVars {
 		e := dynamicDefaultIpc()
-		e.agent_ipc_refresh = expectedEnvVar{present: true, value: "60"}
+		e.agentIpcRefresh = expectedEnvVar{present: true, value: "60"}
 		e.enabled = expectedEnvVar{present: true, value: "true"}
-		e.installation_method = expectedEnvVar{present: true, value: "kubernetes"}
+		e.installationMethod = expectedEnvVar{present: true, value: "kubernetes"}
 		return e
 	}
 
 	onlyIpcEnvVars = func() expectedEnvVars {
 		e := dynamicDefaultIpc()
-		e.agent_ipc_refresh = expectedEnvVar{present: true, value: "60"}
-		e.installation_method = expectedEnvVar{present: true, value: "kubernetes"}
+		e.agentIpcRefresh = expectedEnvVar{present: true, value: "60"}
+		e.installationMethod = expectedEnvVar{present: true, value: "kubernetes"}
 		return e
 	}
 	defaultVolumeMounts = []corev1.VolumeMount{
@@ -153,11 +154,11 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 			WantDependenciesFunc: testExpectedDepsCreatedCM,
 			Agent: testExpectedAgent(apicommon.OtelAgent, defaultExpectedPorts,
 				expectedEnvVars{
-					agent_ipc_use_socket: expectedEnvVar{
+					agentIpcUseSocket: expectedEnvVar{
 						present: true,
 						value:   "true",
 					},
-					agent_ipc_refresh: expectedEnvVar{
+					agentIpcRefresh: expectedEnvVar{
 						present: true,
 						value:   "60",
 					},
@@ -165,7 +166,7 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 						present: true,
 						value:   "true",
 					},
-					installation_method: expectedEnvVar{
+					installationMethod: expectedEnvVar{
 						present: true,
 						value:   "kubernetes",
 					},
@@ -258,9 +259,9 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 			WantDependenciesFunc: testExpectedDepsCreatedCM,
 			Agent: testExpectedAgent(apicommon.OtelAgent, defaultExpectedPorts,
 				expectedEnvVars{
-					agent_ipc_port:       dynamicDefaultIpc().agent_ipc_port,
-					agent_ipc_use_socket: dynamicDefaultIpc().agent_ipc_use_socket,
-					agent_ipc_refresh: expectedEnvVar{
+					agentIpcPort:      dynamicDefaultIpc().agentIpcPort,
+					agentIpcUseSocket: dynamicDefaultIpc().agentIpcUseSocket,
+					agentIpcRefresh: expectedEnvVar{
 						present: true,
 						value:   "60",
 					},
@@ -270,15 +271,15 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					},
 					extensionTimeout: expectedEnvVar{},
 					extensionURL:     expectedEnvVar{},
-					converter_features: expectedEnvVar{
+					converterFeatures: expectedEnvVar{
 						present: true,
 						value:   "health_check,zpages,pprof,ddflare,cumulativetodelta",
 					},
-					gateway_daemonset: expectedEnvVar{
+					gatewayDaemonset: expectedEnvVar{
 						present: true,
 						value:   "true",
 					},
-					installation_method: expectedEnvVar{
+					installationMethod: expectedEnvVar{
 						present: true,
 						value:   "kubernetes",
 					},
@@ -302,9 +303,9 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 				httpPort: 5555,
 			},
 				expectedEnvVars{
-					agent_ipc_port:       dynamicDefaultIpc().agent_ipc_port,
-					agent_ipc_use_socket: dynamicDefaultIpc().agent_ipc_use_socket,
-					agent_ipc_refresh: expectedEnvVar{
+					agentIpcPort:      dynamicDefaultIpc().agentIpcPort,
+					agentIpcUseSocket: dynamicDefaultIpc().agentIpcUseSocket,
+					agentIpcRefresh: expectedEnvVar{
 						present: true,
 						value:   "60",
 					},
@@ -314,15 +315,15 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					},
 					extensionTimeout: expectedEnvVar{},
 					extensionURL:     expectedEnvVar{},
-					converter_features: expectedEnvVar{
+					converterFeatures: expectedEnvVar{
 						present: true,
 						value:   "health_check,zpages,pprof,ddflare,cumulativetodelta",
 					},
-					gateway_daemonset: expectedEnvVar{
+					gatewayDaemonset: expectedEnvVar{
 						present: true,
 						value:   "true",
 					},
-					installation_method: expectedEnvVar{
+					installationMethod: expectedEnvVar{
 						present: true,
 						value:   "kubernetes",
 					},
@@ -363,9 +364,9 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 			WantConfigure:        true,
 			WantDependenciesFunc: testExpectedDepsCreatedCM,
 			Agent: testExpectedAgent(apicommon.OtelAgent, defaultExpectedPorts, expectedEnvVars{
-				agent_ipc_port:       dynamicDefaultIpc().agent_ipc_port,
-				agent_ipc_use_socket: dynamicDefaultIpc().agent_ipc_use_socket,
-				agent_ipc_refresh: expectedEnvVar{
+				agentIpcPort:      dynamicDefaultIpc().agentIpcPort,
+				agentIpcUseSocket: dynamicDefaultIpc().agentIpcUseSocket,
+				agentIpcRefresh: expectedEnvVar{
 					present: true,
 					value:   "60",
 				},
@@ -373,7 +374,7 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					present: true,
 					value:   "13",
 				},
-				installation_method: expectedEnvVar{
+				installationMethod: expectedEnvVar{
 					present: true,
 					value:   "kubernetes",
 				},
@@ -392,9 +393,9 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 			WantConfigure:        true,
 			WantDependenciesFunc: testExpectedDepsCreatedCM,
 			Agent: testExpectedAgent(apicommon.OtelAgent, defaultExpectedPorts, expectedEnvVars{
-				agent_ipc_port:       dynamicDefaultIpc().agent_ipc_port,
-				agent_ipc_use_socket: dynamicDefaultIpc().agent_ipc_use_socket,
-				agent_ipc_refresh: expectedEnvVar{
+				agentIpcPort:      dynamicDefaultIpc().agentIpcPort,
+				agentIpcUseSocket: dynamicDefaultIpc().agentIpcUseSocket,
+				agentIpcRefresh: expectedEnvVar{
 					present: true,
 					value:   "60",
 				},
@@ -402,7 +403,7 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					present: true,
 					value:   "https://localhost:1234",
 				},
-				installation_method: expectedEnvVar{
+				installationMethod: expectedEnvVar{
 					present: true,
 					value:   "kubernetes",
 				},
@@ -422,9 +423,9 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 			WantConfigure:        true,
 			WantDependenciesFunc: testExpectedDepsCreatedCM,
 			Agent: testExpectedAgent(apicommon.OtelAgent, defaultExpectedPorts, expectedEnvVars{
-				agent_ipc_port:       dynamicDefaultIpc().agent_ipc_port,
-				agent_ipc_use_socket: dynamicDefaultIpc().agent_ipc_use_socket,
-				agent_ipc_refresh: expectedEnvVar{
+				agentIpcPort:      dynamicDefaultIpc().agentIpcPort,
+				agentIpcUseSocket: dynamicDefaultIpc().agentIpcUseSocket,
+				agentIpcRefresh: expectedEnvVar{
 					present: true,
 					value:   "60",
 				},
@@ -440,7 +441,7 @@ func Test_otelCollectorFeature_Configure(t *testing.T) {
 					present: true,
 					value:   "true",
 				},
-				installation_method: expectedEnvVar{
+				installationMethod: expectedEnvVar{
 					present: true,
 					value:   "kubernetes",
 				},
@@ -558,7 +559,7 @@ func TestApplyOTelCollectorDDASharedDependencies(t *testing.T) {
 			managers := feature.NewResourceManagers(depsStore)
 
 			err := applyOTelCollectorDDASharedDependencies(tt.dda, &tt.dda.Spec, tt.dda, &tt.dda.Spec, managers)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			serviceObject, found := depsStore.Get(kubernetes.ServicesKind, "default", "datadog-agent")
 			if assert.True(t, found) {
@@ -609,7 +610,7 @@ func testExpectedAgent(
 
 			expectedArgs := []string{"--config=" + otelConfigPath + "/" + otelConfigFileName}
 			if len(expectedVolume) > 0 && expectedVolume[0].ConfigMap != nil && len(expectedVolume[0].ConfigMap.Items) > 0 {
-				expectedArgs = nil
+				expectedArgs = make([]string, 0, len(expectedVolume[0].ConfigMap.Items))
 				for _, item := range expectedVolume[0].ConfigMap.Items {
 					expectedArgs = append(expectedArgs, "--config="+otelConfigPath+"/"+item.Path)
 				}
@@ -649,36 +650,36 @@ func testExpectedAgent(
 			wantEnvVars := []*corev1.EnvVar{}
 			wantEnvVarsOTel := []*corev1.EnvVar{}
 
-			if expectedEnvVars.agent_ipc_port.present {
+			if expectedEnvVars.agentIpcPort.present {
 				wantEnvVars = append(wantEnvVars, &corev1.EnvVar{
 					Name:  common.DDAgentIpcPort,
-					Value: expectedEnvVars.agent_ipc_port.value,
+					Value: expectedEnvVars.agentIpcPort.value,
 				})
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  common.DDAgentIpcPort,
-					Value: expectedEnvVars.agent_ipc_port.value,
+					Value: expectedEnvVars.agentIpcPort.value,
 				})
 			}
 
-			if expectedEnvVars.agent_ipc_use_socket.present {
+			if expectedEnvVars.agentIpcUseSocket.present {
 				wantEnvVars = append(wantEnvVars, &corev1.EnvVar{
 					Name:  common.DDAgentIpcUseSocket,
-					Value: expectedEnvVars.agent_ipc_use_socket.value,
+					Value: expectedEnvVars.agentIpcUseSocket.value,
 				})
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  common.DDAgentIpcUseSocket,
-					Value: expectedEnvVars.agent_ipc_use_socket.value,
+					Value: expectedEnvVars.agentIpcUseSocket.value,
 				})
 			}
 
-			if expectedEnvVars.agent_ipc_refresh.present {
+			if expectedEnvVars.agentIpcRefresh.present {
 				wantEnvVars = append(wantEnvVars, &corev1.EnvVar{
 					Name:  common.DDAgentIpcConfigRefreshInterval,
-					Value: expectedEnvVars.agent_ipc_refresh.value,
+					Value: expectedEnvVars.agentIpcRefresh.value,
 				})
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  common.DDAgentIpcConfigRefreshInterval,
-					Value: expectedEnvVars.agent_ipc_refresh.value,
+					Value: expectedEnvVars.agentIpcRefresh.value,
 				})
 			}
 
@@ -707,24 +708,24 @@ func testExpectedAgent(
 				})
 			}
 
-			if expectedEnvVars.converter_features.present {
+			if expectedEnvVars.converterFeatures.present {
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  DDOtelCollectorConverterFeatures,
-					Value: expectedEnvVars.converter_features.value,
+					Value: expectedEnvVars.converterFeatures.value,
 				})
 			}
 
-			if expectedEnvVars.gateway_daemonset.present {
+			if expectedEnvVars.gatewayDaemonset.present {
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  DDOtelCollectorGatewayDaemonSet,
-					Value: expectedEnvVars.gateway_daemonset.value,
+					Value: expectedEnvVars.gatewayDaemonset.value,
 				})
 			}
 
-			if expectedEnvVars.installation_method.present {
+			if expectedEnvVars.installationMethod.present {
 				wantEnvVarsOTel = append(wantEnvVarsOTel, &corev1.EnvVar{
 					Name:  DDOtelCollectorInstallationMethod,
-					Value: expectedEnvVars.installation_method.value,
+					Value: expectedEnvVars.installationMethod.value,
 				})
 			}
 

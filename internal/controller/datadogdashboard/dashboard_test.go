@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
 	datadogapi "github.com/DataDog/datadog-api-client-go/v2/api/datadog"
 	"github.com/DataDog/datadog-api-client-go/v2/api/datadogV1"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	v1alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
-	"github.com/stretchr/testify/assert"
 )
 
 const dateFormat = "2006-01-02 15:04:05.999999999 -0700 MST"
@@ -37,10 +37,10 @@ func TestBuildDashboard(t *testing.T) {
 	}
 	templateVariablePresets := []v1alpha1.DashboardTemplateVariablePreset{
 		{
-			Name: ptr.To("test preset"),
+			Name: new("test preset"),
 			TemplateVariables: []v1alpha1.DashboardTemplateVariablePresetValue{
 				{
-					Name: ptr.To("foo-bar"),
+					Name: new("foo-bar"),
 					Values: []string{
 						"foo",
 						"bar",
@@ -70,9 +70,9 @@ func TestBuildDashboard(t *testing.T) {
 	}
 
 	dashboard := buildDashboard(testLogger, db)
-	assert.Equal(t, datadogV1.DashboardLayoutType(db.Spec.LayoutType), dashboard.GetLayoutType(), "discrepancy found in parameter: Query")
+	assert.Equal(t, db.Spec.LayoutType, dashboard.GetLayoutType(), "discrepancy found in parameter: Query")
 	assert.Equal(t, db.Spec.NotifyList, dashboard.GetNotifyList(), "discrepancy found in parameter: NotifyList")
-	assert.Equal(t, datadogV1.DashboardReflowType(*db.Spec.ReflowType), dashboard.GetReflowType(), "discrepancy found in parameter: ReflowType")
+	assert.Equal(t, *db.Spec.ReflowType, dashboard.GetReflowType(), "discrepancy found in parameter: ReflowType")
 	assert.Equal(t, db.Spec.Tags, dashboard.GetTags(), "discrepancy found in parameter: Tags")
 	assert.Equal(t, db.Spec.Title, dashboard.GetTitle(), "discrepancy found in parameter: Title")
 	assert.Nil(t, dashboard.IsReadOnly, "discrepancy found in parameter: IsReadOnly")
@@ -96,13 +96,13 @@ func Test_getDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	val, err := getDashboard(testAuth, client, dbID)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, expectedDashboard, val)
 }
 
 func Test_createDashboard(t *testing.T) {
-	dbId := "test_id"
-	expectedDashboard := genericDashboard(dbId)
+	dbID := "test_id"
+	expectedDashboard := genericDashboard(dbID)
 
 	db := &v1alpha1.DatadogDashboard{
 		Spec: v1alpha1.DatadogDashboardSpec{
@@ -131,15 +131,15 @@ func Test_createDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	dashboard, err := createDashboard(testAuth, testLogger, client, db)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 
-	assert.Equal(t, datadogV1.DashboardLayoutType(db.Spec.LayoutType), dashboard.GetLayoutType(), "discrepancy found in parameter: LayoutType")
+	assert.Equal(t, db.Spec.LayoutType, dashboard.GetLayoutType(), "discrepancy found in parameter: LayoutType")
 	assert.Equal(t, db.Spec.Title, dashboard.GetTitle(), "discrepancy found in parameter: Title")
 	assert.Equal(t, db.Spec.Tags, dashboard.GetTags(), "discrepancy found in parameter: Tags")
 }
 
 func Test_deleteDashboard(t *testing.T) {
-	dbId := "test_id"
+	dbID := "test_id"
 
 	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -152,13 +152,13 @@ func Test_deleteDashboard(t *testing.T) {
 	client := datadogV1.NewDashboardsApi(apiClient)
 	testAuth := setupTestAuth(httpServer.URL)
 
-	err := deleteDashboard(testAuth, client, dbId)
-	assert.Nil(t, err)
+	err := deleteDashboard(testAuth, client, dbID)
+	assert.NoError(t, err)
 }
 
 func Test_updateDashboard(t *testing.T) {
-	dbId := "test_id"
-	expectedDashboard := genericDashboard(dbId)
+	dbID := "test_id"
+	expectedDashboard := genericDashboard(dbID)
 
 	db := &v1alpha1.DatadogDashboard{
 		Spec: v1alpha1.DatadogDashboardSpec{
@@ -187,9 +187,9 @@ func Test_updateDashboard(t *testing.T) {
 	testAuth := setupTestAuth(httpServer.URL)
 
 	dashboard, err := updateDashboard(testAuth, testLogger, client, db)
-	assert.Nil(t, err)
+	require.NoError(t, err)
 
-	assert.Equal(t, datadogV1.DashboardLayoutType(db.Spec.LayoutType), dashboard.GetLayoutType(), "discrepancy found in parameter: LayoutType")
+	assert.Equal(t, db.Spec.LayoutType, dashboard.GetLayoutType(), "discrepancy found in parameter: LayoutType")
 	assert.Equal(t, db.Spec.Title, dashboard.GetTitle(), "discrepancy found in parameter: Title")
 	assert.Equal(t, db.Spec.Tags, dashboard.GetTags(), "discrepancy found in parameter: Tags")
 }
@@ -205,7 +205,7 @@ func genericDashboard(dbID string) datadogV1.Dashboard {
 	})
 	title := "Test dashboard"
 	handle := "test_user"
-	description := datadogapi.NewNullableString(ptr.To("test description"))
+	description := datadogapi.NewNullableString(new("test description"))
 	tags := datadogapi.NewNullableList(&[]string{
 		"team:test", "team:test2",
 	})
@@ -226,12 +226,12 @@ func genericDashboard(dbID string) datadogV1.Dashboard {
 
 // Test unmarshalling of widgets
 func TestUnmarshalWidgets(t *testing.T) {
-	widgetsJson := readFile("widgets.json")
+	widgetsJSON := readFile("widgets.json")
 	widgetList := &[]datadogV1.Widget{}
-	err := json.Unmarshal(widgetsJson, widgetList)
+	err := json.Unmarshal(widgetsJSON, widgetList)
 
-	assert.Nil(t, err)
-	assert.Equal(t, 1, len(*widgetList))
+	require.NoError(t, err)
+	assert.Len(t, *widgetList, 1)
 }
 
 func readFile(path string) []byte {
@@ -334,15 +334,15 @@ func Test_translateClientError(t *testing.T) {
 			result := translateClientError(test.error, test.httpResp, test.message)
 
 			if test.expectedErrorType != nil {
-				assert.True(t, errors.Is(result, test.expectedErrorType))
+				require.ErrorIs(t, result, test.expectedErrorType)
 			}
 
 			if test.expectedErrorInterface != nil {
-				assert.True(t, errors.As(result, test.expectedErrorInterface))
+				require.ErrorAs(t, result, test.expectedErrorInterface)
 			}
 
 			if test.expectedErrorString != "" {
-				assert.EqualError(t, result, test.expectedErrorString)
+				require.EqualError(t, result, test.expectedErrorString)
 			}
 
 			assert.Equal(t, test.wantPermanent, ctrutils.IsPermanentAPIError(result))

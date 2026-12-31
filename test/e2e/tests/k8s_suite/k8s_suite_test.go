@@ -8,14 +8,6 @@ package k8ssuite
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-
-	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-	"github.com/DataDog/datadog-agent/test/fakeintake/aggregator"
-	"github.com/DataDog/datadog-agent/test/fakeintake/client"
-	"github.com/DataDog/datadog-operator/test/e2e/common"
-	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
-
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -23,10 +15,16 @@ import (
 	"time"
 
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
+	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
+	"github.com/DataDog/datadog-agent/test/fakeintake/aggregator"
+	"github.com/DataDog/datadog-agent/test/fakeintake/client"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/DataDog/datadog-operator/test/e2e/common"
+	"github.com/DataDog/datadog-operator/test/e2e/tests/utils"
 )
 
 var (
@@ -44,7 +42,8 @@ const (
 )
 
 func agentStatusCommand(args ...string) []string {
-	command := []string{"env", "DD_LOG_LEVEL=off", "agent", "status"}
+	command := make([]string, 0, 4+len(args))
+	command = append(command, "env", "DD_LOG_LEVEL=off", "agent", "status")
 	return append(command, args...)
 }
 
@@ -86,7 +85,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Minimal DDA config", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(common.DdaMinimalPath)
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "dda-minimum",
@@ -94,7 +93,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		s.Assert().EventuallyWithT(func(c *assert.CollectT) {
 			utils.VerifyAgentPods(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), common.NodeAgentSelector+",agent.datadoghq.com/name=dda-minimum")
@@ -102,31 +101,42 @@ func (s *k8sSuite) TestGenericK8s() {
 
 			agentPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-minimum",
 				FieldSelector: "status.phase=Running"})
-			assert.NoError(s.T(), err)
+			assert.NoError(c, err)
 
 			for _, pod := range agentPods.Items {
-				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, pod.Name, "agent", agentStatusCommand("collector", "-j"))
-				assert.NoError(c, err)
+				output, _, execErr := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, pod.Name, "agent", agentStatusCommand("collector", "-j"))
+				assert.NoError(c, execErr)
 				utils.VerifyCheck(c, output, "kubelet")
 				// Regression check on the default passwd mounts, valid for any Agent version.
 				assertProcessPasswdMounts(c, pod)
 			}
 
 			metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-			s.Assert().NoError(err)
+			assert.NoError(c, err)
 			assert.Contains(c, metricNames, "kubernetes.cpu.usage.total")
 
 			metrics, err := s.Env().FakeIntake.Client().FilterMetrics("kubernetes.cpu.usage.total", matchOpts...)
-			s.Assert().NoError(err)
+			assert.NoError(c, err)
 
+			// kubernetes.cpu.usage.total is a rate of cAdvisor's cumulative CPU
+			// counter, so a sample is 0 when the counter did not move between two
+			// check runs (common right after the Agent starts). The fakeintake keeps
+			// every point since the flush, so require a non-zero point rather than
+			// rejecting any zero.
+			hasNonZeroPoint := false
+		findNonZeroPoint:
 			for _, metric := range metrics {
-				for _, points := range metric.Points {
-					s.Assert().Greater(points.Value, float64(0))
+				for _, point := range metric.Points {
+					if point.Value > 0 {
+						hasNonZeroPoint = true
+						break findNonZeroPoint
+					}
 				}
 			}
+			assert.True(c, hasNonZeroPoint, "expected at least one non-zero kubernetes.cpu.usage.total point")
 
 			clusterAgentPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: common.ClusterAgentSelector + ",agent.datadoghq.com/e2e-test=datadog-agent-minimum"})
-			assert.NoError(s.T(), err)
+			assert.NoError(c, err)
 
 			for _, pod := range clusterAgentPods.Items {
 				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, pod.Name, "agent", agentStatusCommand("collector", "-j"))
@@ -141,7 +151,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Process collection mounts the host's /etc/passwd at /host/etc/passwd", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "datadog-agent-process-passwd.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "datadog-agent-process-passwd",
@@ -168,7 +178,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("KSM check works cluster check runner", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "datadog-agent-ccr-enabled.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "datadog-ccr-enabled",
@@ -176,7 +186,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		s.Assert().EventuallyWithTf(func(c *assert.CollectT) {
 			utils.VerifyAgentPods(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), "app.kubernetes.io/instance=datadog-ccr-enabled-agent")
@@ -184,7 +194,7 @@ func (s *k8sSuite) TestGenericK8s() {
 			utils.VerifyNumPodsForSelector(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), 1, "app.kubernetes.io/instance=datadog-ccr-enabled-cluster-checks-runner")
 
 			ccrPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: "app.kubernetes.io/instance=datadog-ccr-enabled-cluster-checks-runner"})
-			assert.NoError(s.T(), err)
+			assert.NoError(c, err)
 
 			for _, ccr := range ccrPods.Items {
 				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, ccr.Name, "agent", agentStatusCommand("collector", "-j"))
@@ -198,7 +208,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Autodiscovery works", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(common.DdaMinimalPath)
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-autodiscovery",
@@ -207,7 +217,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		s.Assert().EventuallyWithTf(func(c *assert.CollectT) {
 			utils.VerifyNumPodsForSelector(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), 1, "app=nginx")
@@ -232,7 +242,7 @@ func (s *k8sSuite) TestGenericK8s() {
 
 	s.T().Run("Logs collection works", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "datadog-agent-logs.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName: "datadog-agent-logs",
@@ -240,7 +250,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		// Verify logs collection on agent pod
 		s.Assert().EventuallyWithTf(func(c *assert.CollectT) {
@@ -262,7 +272,7 @@ func (s *k8sSuite) TestGenericK8s() {
 	s.T().Run("APM hostPort k8s service UDP works", func(t *testing.T) {
 		var apmAgentSelector = ",agent.datadoghq.com/name=datadog-agent-apm"
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "apm", "datadog-agent-apm.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "datadog-agent-apm",
@@ -278,13 +288,13 @@ func (s *k8sSuite) TestGenericK8s() {
 			// Verify agent pods are running
 			utils.VerifyAgentPods(s.T(), c, common.NamespaceName, s.Env().KubernetesCluster.Client(), common.NodeAgentSelector+apmAgentSelector)
 			agentPods, err := s.Env().KubernetesCluster.Client().CoreV1().Pods(common.NamespaceName).List(context.TODO(), metav1.ListOptions{LabelSelector: common.NodeAgentSelector + apmAgentSelector, FieldSelector: "status.phase=Running"})
-			assert.NoError(c, err)
+			require.NoError(c, err)
 
 			// This works because we have a single Agent pod (so located on same node as tracegen)
 			// Otherwise, we would need to deploy tracegen on the same node as the Agent pod / as a DaemonSet
 			for _, pod := range agentPods.Items {
 				output, _, err := s.Env().KubernetesCluster.KubernetesClient.PodExec(common.NamespaceName, pod.Name, "agent", agentStatusCommand("apm agent", "-j"))
-				assert.NoError(c, err)
+				require.NoError(c, err)
 
 				utils.VerifyAgentTraces(c, output)
 			}
@@ -299,9 +309,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDP, ADP disabled ---
 	s.T().Run("DSD UDP without ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-udp.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-udp-sender.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-udp",
@@ -310,7 +320,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-udp"
 
@@ -335,9 +345,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDP, ADP enabled ---
 	s.T().Run("DSD UDP with ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-udp-adp.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-udp-sender.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-udp-adp",
@@ -346,7 +356,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-udp-adp"
 
@@ -372,9 +382,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDS, ADP disabled ---
 	s.T().Run("DSD UDS without ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-uds.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-uds-sender.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-uds",
@@ -383,7 +393,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-uds"
 
@@ -409,9 +419,9 @@ func (s *k8sSuite) TestGenericK8s() {
 	// --- Subtest: DSD UDS, ADP enabled ---
 	s.T().Run("DSD UDS with ADP", func(t *testing.T) {
 		ddaConfigPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "datadog-agent-dsd-uds-adp.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 		senderPath, err := common.GetAbsPath(filepath.Join(common.ManifestsPath, "dogstatsd", "dsd-uds-sender.yaml"))
-		assert.NoError(s.T(), err)
+		require.NoError(t, err)
 
 		s.applyScenario(t, scenario{
 			ddaName:   "dda-dsd-uds-adp",
@@ -420,7 +430,7 @@ func (s *k8sSuite) TestGenericK8s() {
 		})
 
 		err = s.Env().FakeIntake.Client().FlushServerAndResetAggregators()
-		s.Assert().NoError(err)
+		require.NoError(t, err)
 
 		agentSelector := common.NodeAgentSelector + ",agent.datadoghq.com/name=dda-dsd-uds-adp"
 
@@ -485,9 +495,7 @@ func (s *k8sSuite) assertProcessHostPasswd(c *assert.CollectT, pod corev1.Pod) {
 	stdout, _, err := client.PodExec(common.NamespaceName, pod.Name, coreAgentContainerName, []string{
 		"sh", "-c", "test -s /host/etc/passwd && test -s /host/etc/os-release && getent passwd dd-agent",
 	})
-	if !assert.NoError(c, err) {
-		return
-	}
+	require.NoError(c, err)
 	assert.Contains(c, stdout, "dd-agent:")
 
 	// The Agent reads os-release from HOST_ETC=/host/etc, so its platform must come from the
@@ -495,22 +503,16 @@ func (s *k8sSuite) assertProcessHostPasswd(c *assert.CollectT, pod corev1.Pod) {
 	ids, _, err := client.PodExec(common.NamespaceName, pod.Name, coreAgentContainerName, []string{
 		"sh", "-c", ". /etc/os-release && echo \"$ID\" && . /host/etc/os-release && echo \"$ID\"",
 	})
-	if !assert.NoError(c, err) {
-		return
-	}
+	require.NoError(c, err)
 	imageID, hostID, _ := strings.Cut(strings.TrimSpace(ids), "\n")
 	stdout, _, err = client.PodExec(common.NamespaceName, pod.Name, coreAgentContainerName, agentStatusCommand("-j"))
-	if !assert.NoError(c, err) {
-		return
-	}
+	require.NoError(c, err)
 	var status struct {
 		HostInfo struct {
 			Platform string `json:"platform"`
 		} `json:"hostinfo"`
 	}
-	if !assert.NoError(c, json.Unmarshal([]byte(stdout), &status)) {
-		return
-	}
+	require.NoError(c, json.Unmarshal([]byte(stdout), &status))
 	assert.NotEmpty(c, status.HostInfo.Platform, "platform")
 	// The platform cannot tell the two files apart when the node's os-release ID matches the Agent image's.
 	if hostID != imageID {
@@ -520,46 +522,46 @@ func (s *k8sSuite) assertProcessHostPasswd(c *assert.CollectT, pod corev1.Pod) {
 
 func (s *k8sSuite) verifyDSDMetrics(c *assert.CollectT, metricName string) {
 	metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-	assert.NoError(c, err)
+	require.NoError(c, err)
 	assert.Contains(c, metricNames, metricName)
 
 	metrics, err := s.Env().FakeIntake.Client().FilterMetrics(metricName)
-	assert.NoError(c, err)
+	require.NoError(c, err)
 	assert.NotEmptyf(c, metrics, "expected metric series for %s to be non-empty", metricName)
 }
 
-func (s *k8sSuite) verifyAPILogs(t assert.TestingT) {
+func (s *k8sSuite) verifyAPILogs(c *assert.CollectT) {
 	logs, err := s.Env().FakeIntake.Client().FilterLogs("agent")
-	assert.NoError(t, err)
-	assert.NotEmptyf(t, logs, "Expected fake intake-ingested logs to not be empty")
+	require.NoError(c, err)
+	assert.NotEmptyf(c, logs, "Expected fake intake-ingested logs to not be empty")
 }
 
 func (s *k8sSuite) verifyAPITraces(c *assert.CollectT) {
 	traces, err := s.Env().FakeIntake.Client().GetTraces()
-	assert.NoError(c, err)
-	assert.NotEmptyf(c, traces, fmt.Sprintf("Expected fake intake-ingested traces to not be empty: %s", err))
+	require.NoError(c, err)
+	assert.NotEmptyf(c, traces, "Expected fake intake-ingested traces to not be empty: %s", err)
 }
 
 func (s *k8sSuite) verifyKSMCheck(c *assert.CollectT, expectedMetrics ...string) {
 	metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-	assert.NoError(c, err)
+	require.NoError(c, err)
 	assert.Contains(c, metricNames, "kubernetes_state.container.running")
 	for _, metric := range expectedMetrics {
 		assert.Contains(c, metricNames, metric)
 	}
 
 	metrics, err := s.Env().FakeIntake.Client().FilterMetrics("kubernetes_state.container.running", matchOpts...)
-	assert.NoError(c, err)
-	assert.NotEmptyf(c, metrics, fmt.Sprintf("expected metric series to not be empty: %s", err))
+	require.NoError(c, err)
+	assert.NotEmptyf(c, metrics, "expected metric series to not be empty: %s", err)
 }
 
 func (s *k8sSuite) verifyHTTPCheck(c *assert.CollectT) {
 	metricNames, err := s.Env().FakeIntake.Client().GetMetricNames()
-	assert.NoError(c, err)
+	require.NoError(c, err)
 	assert.Contains(c, metricNames, "network.http.can_connect")
 	metrics, err := s.Env().FakeIntake.Client().FilterMetrics("network.http.can_connect")
-	assert.NoError(c, err)
-	assert.Greater(c, len(metrics), 0)
+	require.NoError(c, err)
+	assert.NotEmpty(c, metrics)
 	for _, metric := range metrics {
 		for _, points := range metric.Points {
 			assert.Greater(c, points.Value, float64(0))
@@ -615,20 +617,6 @@ func assertContainerDoesNotHaveHostPort(c *assert.CollectT, pod corev1.Pod, cont
 	}
 }
 
-func assertContainerHasEnvVar(c *assert.CollectT, pod corev1.Pod, containerName, envName, envValue string) {
-	container := findContainer(pod, containerName)
-	if !assert.NotNilf(c, container, "container %q not found in pod %s", containerName, pod.Name) {
-		return
-	}
-	for _, env := range container.Env {
-		if env.Name == envName {
-			assert.Equalf(c, envValue, env.Value, "env var %s in container %q of pod %s", envName, containerName, pod.Name)
-			return
-		}
-	}
-	assert.Failf(c, "env var not found", "expected container %q in pod %s to have env var %s=%s", containerName, pod.Name, envName, envValue)
-}
-
 func assertContainerHasVolumeMount(c *assert.CollectT, pod corev1.Pod, containerName, volumeName, mountPath string) {
 	container := findContainer(pod, containerName)
 	if !assert.NotNilf(c, container, "container %q not found in pod %s", containerName, pod.Name) {
@@ -645,10 +633,10 @@ func assertContainerHasVolumeMount(c *assert.CollectT, pod corev1.Pod, container
 func assertPodHasHostPathVolume(c *assert.CollectT, pod corev1.Pod, volumeName, hostPath string) {
 	for _, vol := range pod.Spec.Volumes {
 		if vol.Name == volumeName {
-			if !assert.NotNilf(c, vol.VolumeSource.HostPath, "volume %q in pod %s is not a HostPath volume", volumeName, pod.Name) {
+			if !assert.NotNilf(c, vol.HostPath, "volume %q in pod %s is not a HostPath volume", volumeName, pod.Name) {
 				return
 			}
-			assert.Equalf(c, hostPath, vol.VolumeSource.HostPath.Path, "volume %q hostPath in pod %s", volumeName, pod.Name)
+			assert.Equalf(c, hostPath, vol.HostPath.Path, "volume %q hostPath in pod %s", volumeName, pod.Name)
 			return
 		}
 	}

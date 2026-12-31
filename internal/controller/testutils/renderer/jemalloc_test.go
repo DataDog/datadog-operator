@@ -100,7 +100,7 @@ func TestRender_Jemalloc(t *testing.T) {
 				assertAllocatorEnvironment(t, []corev1.Container{c}, want)
 			}
 			if tt.comprehensive {
-				var names []string
+				names := make([]string, 0, len(node.Spec.Template.Spec.Containers))
 				for _, c := range node.Spec.Template.Spec.Containers {
 					names = append(names, c.Name)
 				}

@@ -62,8 +62,13 @@ func PodTemplateSpec(logger logr.Logger, manager feature.PodTemplateManagers, ov
 			if _, ok := agentContainersMap[containerName]; ok {
 				switch containerName {
 				case apicommon.HostProfiler:
-					// HostProfiler runs the separate host-profiler image; the component-level
-					// agent image override must never rewrite it.
+					// HostProfiler runs the ddot-ebpf image, so a Name override would point it at the
+					// agent image and crashloop it. Apply a version-only override to keep it in sync
+					// with the agent version; ignore Name and tag variant suffixes (ddot-ebpf has no
+					// -jmx, -full or -fips variant).
+					// The hostprofiler feature resolves the same image for its seccomp init container
+					// and profile name; keep both in sync.
+					manager.PodTemplateSpec().Spec.Containers[i].Image = images.OverrideImageVersion(container.Image, override.Image)
 				case apicommon.OtelAgent:
 					// OtelAgent runs the ddot-collector image, so a Name override would point it at
 					// the agent image (no otel-agent binary) and crashloop it. Apply a tag-only

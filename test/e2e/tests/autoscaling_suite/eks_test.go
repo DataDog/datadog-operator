@@ -12,6 +12,7 @@ import (
 
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/runner"
+
 	clustercommon "github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common"
 	"github.com/DataDog/datadog-operator/test/e2e/provisioners"
 )
@@ -37,7 +38,7 @@ func longClusterStackName() string {
 func TestEKSAutoscalingSuite(t *testing.T) {
 	provisionerOptions := []provisioners.EKSProvisionerOption{
 		provisioners.WithEKSName("autoscaling-e2e"),
-		provisioners.WithEKSK8sVersion("1.34"),
+		provisioners.WithEKSK8sVersion("1.37"),
 		provisioners.WithEKSLinuxNodeGroup(),
 		provisioners.WithEKSLinuxARMNodeGroup(),
 	}

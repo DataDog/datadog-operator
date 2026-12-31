@@ -10,7 +10,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/utils/ptr"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	karpv1 "sigs.k8s.io/karpenter/pkg/apis/v1"
@@ -54,7 +53,7 @@ func TestWarnKarpenterWeightConflicts(t *testing.T) {
 			// though a user NodePool exists.
 			name: "no Datadog NodePool ⇒ no warning",
 			nodePools: []ctrlclient.Object{
-				mkNodePool("user-np", ptr.To(int32(50)), false),
+				mkNodePool("user-np", new(int32(50)), false),
 			},
 			wantWarnEmpty: true,
 		},
@@ -62,8 +61,8 @@ func TestWarnKarpenterWeightConflicts(t *testing.T) {
 			// User NP weight < Datadog NP weight ⇒ no conflict, no warning.
 			name: "user weight below Datadog weight",
 			nodePools: []ctrlclient.Object{
-				mkNodePool("dd-np", ptr.To(int32(100)), true),
-				mkNodePool("user-np", ptr.To(int32(50)), false),
+				mkNodePool("dd-np", new(int32(100)), true),
+				mkNodePool("user-np", new(int32(50)), false),
 			},
 			wantWarnEmpty: true,
 		},
@@ -73,8 +72,8 @@ func TestWarnKarpenterWeightConflicts(t *testing.T) {
 			// cluster-wide scope.
 			name: "user weight above Datadog weight warns",
 			nodePools: []ctrlclient.Object{
-				mkNodePool("dd-np", ptr.To(int32(10)), true),
-				mkNodePool("user-np", ptr.To(int32(50)), false),
+				mkNodePool("dd-np", new(int32(10)), true),
+				mkNodePool("user-np", new(int32(50)), false),
 			},
 			wantContains: []string{"user-np", "weight=50"},
 		},
@@ -84,8 +83,8 @@ func TestWarnKarpenterWeightConflicts(t *testing.T) {
 			// (not higher) Datadog replica weight. The `>=` check catches it.
 			name: "equal weight at max 100 warns",
 			nodePools: []ctrlclient.Object{
-				mkNodePool("dd-np", ptr.To(int32(100)), true),
-				mkNodePool("user-np", ptr.To(int32(100)), false),
+				mkNodePool("dd-np", new(int32(100)), true),
+				mkNodePool("user-np", new(int32(100)), false),
 			},
 			wantContains: []string{"user-np", "weight=100"},
 		},

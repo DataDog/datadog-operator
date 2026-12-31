@@ -91,7 +91,7 @@ func TestDecodeManagedAgentInstallationIntentWithAgentConfig(t *testing.T) {
 	assert.Len(t, digest, 64)
 
 	// The same content decodes to the same digest, and a changed agentConfig changes the digest (replay protection covers the settings).
-	_, _, repeatedDigest, err := decodeManagedAgentInstallationIntent([]byte(rawWithConfig), validGenericManagedAgentInstallationIdentity)
+	_, _, repeatedDigest, err := decodeManagedAgentInstallationIntent(rawWithConfig, validGenericManagedAgentInstallationIdentity)
 	require.NoError(t, err)
 	assert.Equal(t, digest, repeatedDigest)
 
@@ -287,7 +287,7 @@ func testGPUAgentProfile(name string) decodedManagedAgentInstallationAgentProfil
 
 func TestDecodeManagedAgentInstallationIntentWithAgentProfiles(t *testing.T) {
 	rawWithProfiles := genericIntentJSONWith(t, map[string]any{
-		"agentProfiles": json.RawMessage(testAgentProfileJSON(t, "gpu-nodes")),
+		"agentProfiles": testAgentProfileJSON(t, "gpu-nodes"),
 	})
 
 	intent, config, digest, err := decodeManagedAgentInstallationIntent(rawWithProfiles, validGenericManagedAgentInstallationIdentity)
@@ -311,7 +311,7 @@ func TestDecodeManagedAgentInstallationIntentWithAgentProfiles(t *testing.T) {
 	}
 
 	var decoded datadogAgentManagedAgentInstallationConfig
-	if err := json.Unmarshal(config, &decoded); err != nil {
+	if err = json.Unmarshal(config, &decoded); err != nil {
 		t.Fatalf("expected the merged config to decode, got %v", err)
 	}
 	if decoded.Spec == nil || decoded.Spec.Global == nil || decoded.Spec.Global.ClusterName == nil ||
@@ -411,7 +411,7 @@ func TestDecodeManagedAgentInstallationIntentMergesFragmentWithoutOverride(t *te
 	}
 
 	var decoded datadogAgentManagedAgentInstallationConfig
-	if err := json.Unmarshal(config, &decoded); err != nil {
+	if err = json.Unmarshal(config, &decoded); err != nil {
 		t.Fatalf("expected the merged config to decode, got %v", err)
 	}
 	if decoded.Spec == nil || decoded.Spec.Override == nil {
@@ -470,8 +470,7 @@ func TestManagedAgentInstallationAgentProfileAppliedCondition(t *testing.T) {
 		Message: "conflicts with gpu-legacy on node ip-10-0-0-1",
 	}}
 	err := daemon.validateManagedAgentInstallationAgentProfile(conflicted, dda, wanted)
-	var stateErr *stateDoesntMatchError
-	if !errors.As(err, &stateErr) {
+	if _, ok := errors.AsType[*stateDoesntMatchError](err); !ok {
 		t.Fatalf("expected a stateDoesntMatchError, got %v", err)
 	}
 	if got := err.Error(); !strings.Contains(got, "is not applied") || !strings.Contains(got, agentprofile.ConflictConditionReason) {
@@ -604,7 +603,7 @@ func TestManagedAgentInstallationAcknowledgeValidatesAgentProfiles(t *testing.T)
 		testFleetCredentialSecret(),
 	)
 	installRaw := genericIntentJSONWith(t, map[string]any{
-		"agentProfiles": json.RawMessage(testAgentProfileJSON(t, "gpu-nodes")),
+		"agentProfiles": testAgentProfileJSON(t, "gpu-nodes"),
 	})
 	putManagedAgentInstallationIntentConfigMap(t, kubeClient, installRaw)
 	if err := daemon.handleManagedAgentInstallationIntent(ctx, managedAgentInstallationIntentSnapshot{raw: installRaw}); err != nil {

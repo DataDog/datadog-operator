@@ -4,12 +4,13 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/DataDog/datadog-operator/api/datadoghq/common"
-	"github.com/DataDog/datadog-operator/pkg/testutils"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
+	"github.com/DataDog/datadog-operator/pkg/testutils"
+
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/apm"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/checkrunner"
 	_ "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/cspm"
@@ -439,7 +440,7 @@ func TestBuilder(t *testing.T) {
 			assert.True(t, *requiredComponents.Agent.IsRequired)
 
 			for name, required := range tt.wantAgentContainer {
-				assert.Equal(t, required, wantAgentContainer(name, requiredComponents), "container %s", name)
+				assert.Equal(t, wantAgentContainer(name, requiredComponents), required, "container %s", name)
 			}
 		})
 	}
@@ -455,7 +456,7 @@ func TestPrivateActionRunnerSpecContainerSelection(t *testing.T) {
 			dda.Spec.Features.PrivateActionRunner.NodeAgent = &v2alpha1.PrivateActionRunnerComponentConfig{Enabled: new(nodeEnabled)}
 			_, enabled, components, _ := feature.BuildFeatures(dda, &dda.Spec, nil, &feature.Options{})
 			assert.True(t, components.ClusterAgent.IsEnabled())
-			assert.Equal(t, nodeEnabled, wantAgentContainer(common.PrivateActionRunnerContainerName, components))
+			assert.Equal(t, wantAgentContainer(common.PrivateActionRunnerContainerName, components), nodeEnabled)
 			assert.True(t, slices.ContainsFunc(enabled, func(f feature.Feature) bool {
 				return f.ID() == feature.PrivateActionRunnerIDType
 			}))

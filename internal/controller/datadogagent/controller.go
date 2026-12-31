@@ -18,7 +18,7 @@ import (
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 
@@ -97,7 +97,6 @@ type ProviderReader interface {
 // ReconcilerOptions provides options read from command line
 type ReconcilerOptions struct {
 	SupportCilium              bool
-	OperatorMetricsEnabled     bool
 	IntrospectionEnabled       bool
 	DatadogAgentProfileEnabled bool
 	UntaintControllerEnabled   bool
@@ -128,13 +127,12 @@ type Reconciler struct {
 	platformInfo kubernetes.PlatformInfo
 	scheme       *runtime.Scheme
 	recorder     record.EventRecorder
-	forwarders   datadog.MetricsForwardersManager
 	fieldManager *managedfields.FieldManager
 }
 
 // NewReconciler returns a reconciler for DatadogAgent
 func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo kubernetes.PlatformInfo,
-	scheme *runtime.Scheme, recorder record.EventRecorder, metricForwardersMgr datadog.MetricsForwardersManager,
+	scheme *runtime.Scheme, recorder record.EventRecorder,
 ) (*Reconciler, error) {
 	if options.APIReader == nil {
 		return nil, fmt.Errorf("ReconcilerOptions.APIReader must not be nil")
@@ -146,7 +144,6 @@ func NewReconciler(options ReconcilerOptions, client client.Client, platformInfo
 		platformInfo: platformInfo,
 		scheme:       scheme,
 		recorder:     recorder,
-		forwarders:   metricForwardersMgr,
 	}
 
 	// Default to the live SubjectAccessReview authorizer. Tests and the golden renderer
@@ -166,15 +163,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, dda *v2alpha1.DatadogAgent) 
 	span, ctx := trace.StartReconcileSpan(ctx, "DatadogAgent", ddaOperationName, dda)
 	defer trace.FinishSpan(span, &err)
 
+	ctx = loglimit.WithObjectScope(ctx, dda)
+
 	resp, err = r.internalReconcile(ctx, dda)
 
-	r.metricsForwarderProcessError(dda, err)
 	return resp, err
-}
-
-// metricsForwarderProcessError convert the reconciler errors into metrics if metrics forwarder is enabled
-func (r *Reconciler) metricsForwarderProcessError(dda *v2alpha1.DatadogAgent, err error) {
-	if r.options.OperatorMetricsEnabled {
-		r.forwarders.ProcessError(dda, err)
-	}
 }

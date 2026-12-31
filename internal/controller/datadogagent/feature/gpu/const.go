@@ -19,12 +19,17 @@ const (
 	gkeCOSNVIDIADriverLib64VolumeName = "gke-nvidia-driver-lib64"
 	gkeCOSNVIDIADriverLib64HostPath   = "/home/kubernetes/bin/nvidia/lib64"
 	gkeCOSNVIDIADriverLib64MountPath  = "/host/run/nvidia/driver/usr/lib/x86_64-linux-gnu"
+	gkeCOSNVMLLibPath                 = gkeCOSNVIDIADriverLib64MountPath + "/libnvidia-ml.so.1"
 
 	// CDI specs written by DRA drivers on the host; the agent reads them to
 	// attribute GPUs to pods that obtained them through DRA resource claims.
 	cdiVolumeName = "cdi"
 	cdiHostPath   = "/var/run/cdi"
 	cdiMountPath  = "/host/var/run/cdi"
+
+	// The kernel log device; system-probe reads GPU driver events (XIDs, NVLink faults) from it.
+	kmsgVolumeName = "host-kmsg"
+	kmsgPath       = "/dev/kmsg"
 
 	// defaultGPURuntimeClass default runtime class for GPU pods
 	defaultGPURuntimeClass = "nvidia"

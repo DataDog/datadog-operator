@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCreateKarpenterResources_String(t *testing.T) {
@@ -76,10 +77,10 @@ func TestCreateKarpenterResources_Set(t *testing.T) {
 			err := resource.Set(tc.input)
 
 			if tc.expectError {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), "create-karpenter-resources must be one of none, ec2nodeclass or all")
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tc.expected, resource)
 			}
 		})

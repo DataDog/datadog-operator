@@ -52,6 +52,9 @@ const (
 	AgentReconcileConditionType = "AgentReconcile"
 	// ClusterChecksRunnerReconcileConditionType ReconcileConditionType for Cluster Checks Runner component
 	ClusterChecksRunnerReconcileConditionType = "ClusterChecksRunnerReconcile"
+	// CoreClusterChecksRunnerGroupActiveConditionType reports whether the core runner group takes its checks, or still
+	// waits for an available runner. Only set while the group is deployed.
+	CoreClusterChecksRunnerGroupActiveConditionType = "CoreClusterChecksRunnerGroupActive"
 	// OtelAgentGatewayReconcileConditionType ReconcileConditionType for OTel Agent Gateway component
 	OtelAgentGatewayReconcileConditionType = "OtelAgentGatewayReconcile"
 	// OverrideReconcileConflictConditionType ReconcileConditionType for override conflict
@@ -75,6 +78,13 @@ const (
 	// was aborted because its rollback baseline could not be proven safe
 	// (TerminationReason baseline_missing or baseline_not_found).
 	ExperimentConfigStrandedConditionType = "ExperimentConfigStranded"
+
+	// LegacyMetricsForwarderActiveConditionType and LegacyMetricsForwarderErrorConditionType
+	// are the status conditions the removed operator metrics forwarder used to set.
+	// They are retained here only so the reconciler can delete them from the status
+	// of objects upgraded from a release that still ran the forwarder; nothing sets them.
+	LegacyMetricsForwarderActiveConditionType = "ActiveDatadogMetrics"
+	LegacyMetricsForwarderErrorConditionType  = "DatadogMetricsError"
 )
 
 const (
@@ -82,6 +92,8 @@ const (
 	DefaultTokenKey = "token"
 	// DefaultClusterAgentServicePort default cluster-agent service port
 	DefaultClusterAgentServicePort = 5005
+	// DefaultClusterChecksRunnerPort default cluster checks runner API port
+	DefaultClusterChecksRunnerPort = 5005
 	// DefaultDogstatsdPort default dogstatsd port
 	DefaultDogstatsdPort = 8125
 	// DefaultSystemProbeSocketPath default System Probe socket path

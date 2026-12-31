@@ -14,8 +14,11 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/pkg/condition"
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
@@ -29,20 +32,34 @@ const (
 )
 
 const (
+	// Pod-status-derived issues (detected from a component pod's status; see
+	// DetectPodIssues).
 	IssueOOMKilled        = "component_oomkilled"
 	IssueCrashLooping     = "component_crash_looping"
 	IssueUnschedulable    = "component_unschedulable"
 	IssueImagePullFailure = "image_pull_failure"
+
+	// Status-derived issues (detected from the component's rollout state and
+	// reconcile condition on the DatadogAgentInternal status; see
+	// DetectComponentStatusIssues).
+	IssueUnavailable     = "component_unavailable"
+	IssueReconcileFailed = "component_reconcile_failed"
 )
 
-// AllIssueTypes is the catalog of issue types this package detects. It is used by
-// the controller's startup resolve sweep to enumerate the issue space that may
-// need an explicit RESOLVED signal after an operator restart.
-var AllIssueTypes = []string{
+// PodIssueTypes is the catalog of pod-status-derived issue types
+// (DetectPodIssues), enumerated by the pod-watch startup resolve sweep.
+var PodIssueTypes = []string{
 	IssueOOMKilled,
 	IssueCrashLooping,
 	IssueUnschedulable,
 	IssueImagePullFailure,
+}
+
+// StatusIssueTypes is the catalog of status-derived issue types
+// (DetectComponentStatusIssues), enumerated by the DDAI-watch startup resolve sweep.
+var StatusIssueTypes = []string{
+	IssueUnavailable,
+	IssueReconcileFailed,
 }
 
 // We should be able to drop issue severity of each issue type
@@ -56,6 +73,8 @@ var issueSeverity = map[string]Severity{
 	IssueCrashLooping:     SeverityHigh,
 	IssueUnschedulable:    SeverityHigh,
 	IssueImagePullFailure: SeverityMedium,
+	IssueUnavailable:      SeverityHigh,
+	IssueReconcileFailed:  SeverityHigh,
 }
 
 // SeverityForIssueType returns the catalog severity for a known issue type, or
@@ -86,7 +105,19 @@ type DetectedIssue struct {
 	PodName   string
 	Container string // container the issue relates to, empty for pod-level issues
 	Reason    string // raw Kubernetes reason (OOMKilled, CrashLoopBackOff, Unschedulable, ...)
-	Message   string // human-readable detail
+	// Message is the raw Kubernetes message for the issue: the termination message
+	// (OOMKilled, crash looping), the PodScheduled condition message
+	// (unschedulable), the waiting message carrying the last pull error (image pull
+	// failure), or a human-readable detail (status issues).
+	Message  string
+	Workload string // for status issues, the affected Deployment/DaemonSet name; empty for pod issues
+
+	// Container-level context, set when available for the issue type.
+	ExitCode      *int32 // exit code of the last termination (OOMKilled, crash looping)
+	RestartCount  int32  // container restart count (crash looping)
+	Image         string // container image (image pull failure)
+	MemoryLimit   string // container memory limit, e.g. "512Mi" (OOMKilled)
+	MemoryRequest string // container memory request (OOMKilled)
 }
 
 // ComponentIssue is a health issue reported at the component (deployment) level:
@@ -102,7 +133,14 @@ type ComponentIssue struct {
 	IssueType    string
 	Severity     Severity
 	Namespace    string
-	AffectedPods []string // names of the pods currently exhibiting the issue
+	AffectedPods []string // names of the pods currently exhibiting the issue (pod-derived issues)
+	// AffectedWorkloads are the Deployment/DaemonSet names currently exhibiting the
+	// issue (status-derived issues). With DatadogAgentProfiles a component can have
+	// several DaemonSets, so this identifies which ones are affected.
+	AffectedWorkloads []string
+	// Occurrences are the per-pod/per-container detections backing the issue,
+	// sorted by pod then container. Empty for resolved issues.
+	Occurrences []DetectedIssue
 
 	// Lifecycle metadata, populated by the controller and reported to the backend
 	// (health-platform PersistedIssue). FirstSeen is when the issue first appeared,
@@ -140,8 +178,8 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 	}
 
 	var issues []DetectedIssue
-	add := func(issueType string, container, reason, msg string) {
-		issues = append(issues, DetectedIssue{
+	newIssue := func(issueType, container, reason, msg string) DetectedIssue {
+		return DetectedIssue{
 			Component: component,
 			IssueType: issueType,
 			Severity:  issueSeverity[issueType],
@@ -150,7 +188,7 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 			Container: container,
 			Reason:    reason,
 			Message:   msg,
-		})
+		}
 	}
 
 	// Scheduling failure: the pod is Pending and the scheduler reported it as
@@ -158,7 +196,7 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 	if pod.Status.Phase == corev1.PodPending {
 		for _, c := range pod.Status.Conditions {
 			if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason == corev1.PodReasonUnschedulable {
-				add(IssueUnschedulable, "", c.Reason, c.Message)
+				issues = append(issues, newIssue(IssueUnschedulable, "", c.Reason, c.Message))
 				break
 			}
 		}
@@ -171,19 +209,29 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 	for _, cs := range statuses {
 		// OOMKilled — a container that is currently Running has recovered; do not
 		// flag it from history.
+		spec := containerSpec(pod, cs.Name)
+
 		if term := oomTermination(cs); term != nil {
-			add(IssueOOMKilled, cs.Name, reasonOOMKilled,
-				fmt.Sprintf("container %q was OOMKilled (exit code %d)", cs.Name, term.ExitCode))
+			issue := newIssue(IssueOOMKilled, cs.Name, reasonOOMKilled, term.Message)
+			issue.ExitCode = &term.ExitCode
+			if spec != nil {
+				issue.MemoryLimit = quantityString(spec.Resources.Limits, corev1.ResourceMemory)
+				issue.MemoryRequest = quantityString(spec.Resources.Requests, corev1.ResourceMemory)
+			}
+			issues = append(issues, issue)
 		}
 
 		if w := cs.State.Waiting; w != nil {
 			switch {
 			case w.Reason == reasonCrashLoopBackOff:
-				add(IssueCrashLooping, cs.Name, w.Reason,
-					fmt.Sprintf("container %q is crash looping: %s", cs.Name, w.Message))
+				issues = append(issues, crashLoopIssue(newIssue, cs, w.Reason))
 			case isImagePullReason(w.Reason):
-				add(IssueImagePullFailure, cs.Name, w.Reason,
-					fmt.Sprintf("container %q cannot pull its image: %s", cs.Name, w.Message))
+				issue := newIssue(IssueImagePullFailure, cs.Name, w.Reason, w.Message)
+				issue.Image = cs.Image
+				if spec != nil && spec.Image != "" {
+					issue.Image = spec.Image
+				}
+				issues = append(issues, issue)
 			}
 		}
 
@@ -196,12 +244,53 @@ func DetectPodIssues(pod *corev1.Pod, restartThreshold int32) []DetectedIssue {
 		if restartThreshold > 0 && cs.RestartCount >= restartThreshold &&
 			cs.State.Running == nil &&
 			!hasIssueForContainer(issues, IssueCrashLooping, cs.Name) {
-			add(IssueCrashLooping, cs.Name, reasonHighRestartCount,
-				fmt.Sprintf("container %q has restarted %d times", cs.Name, cs.RestartCount))
+			issues = append(issues, crashLoopIssue(newIssue, cs, reasonHighRestartCount))
 		}
 	}
 
 	return issues
+}
+
+// crashLoopIssue builds an IssueCrashLooping for a container, carrying its restart
+// count and the exit code and message of its last termination.
+func crashLoopIssue(newIssue func(issueType, container, reason, msg string) DetectedIssue, cs corev1.ContainerStatus, reason string) DetectedIssue {
+	issue := newIssue(IssueCrashLooping, cs.Name, reason, "")
+	issue.RestartCount = cs.RestartCount
+	if term := lastTermination(cs); term != nil {
+		issue.ExitCode = &term.ExitCode
+		issue.Message = term.Message
+	}
+	return issue
+}
+
+// lastTermination returns the container's current terminated state if it is
+// terminated, otherwise its last termination state, or nil if it never terminated.
+func lastTermination(cs corev1.ContainerStatus) *corev1.ContainerStateTerminated {
+	if cs.State.Terminated != nil {
+		return cs.State.Terminated
+	}
+	return cs.LastTerminationState.Terminated
+}
+
+// containerSpec returns the spec of the named regular or init container, or nil.
+func containerSpec(pod *corev1.Pod, name string) *corev1.Container {
+	for _, list := range [][]corev1.Container{pod.Spec.Containers, pod.Spec.InitContainers} {
+		for i := range list {
+			if list[i].Name == name {
+				return &list[i]
+			}
+		}
+	}
+	return nil
+}
+
+// quantityString renders a resource quantity from list, or "" when it is unset.
+func quantityString(list corev1.ResourceList, name corev1.ResourceName) string {
+	q, ok := list[name]
+	if !ok {
+		return ""
+	}
+	return q.String()
 }
 
 // oomTermination returns the terminated state of a container that was OOMKilled,
@@ -239,4 +328,87 @@ func hasIssueForContainer(issues []DetectedIssue, issueType, container string) b
 		}
 	}
 	return false
+}
+
+// statusIssue builds a component-level (status-derived) DetectedIssue. workload is
+// the affected Deployment/DaemonSet name. PodName/Container are left empty: these
+// issues are not attributable to a pod.
+func statusIssue(component, namespace, issueType, reason, msg, workload string) DetectedIssue {
+	return DetectedIssue{
+		Component: component,
+		IssueType: issueType,
+		Severity:  issueSeverity[issueType],
+		Namespace: namespace,
+		Reason:    reason,
+		Message:   msg,
+		Workload:  workload,
+	}
+}
+
+// reconcileFailedIssue returns an IssueReconcileFailed for component when the
+// reconcile condition is present and False. Shared by the Deployment and DaemonSet
+// status detectors, since the reconcile condition is component-type agnostic.
+func reconcileFailedIssue(component, namespace, workload string, reconcileCond *metav1.Condition) (DetectedIssue, bool) {
+	if reconcileCond == nil || reconcileCond.Status != metav1.ConditionFalse {
+		return DetectedIssue{}, false
+	}
+	return statusIssue(component, namespace, IssueReconcileFailed, reconcileCond.Reason,
+		fmt.Sprintf("%s reconciliation failed: %s", component, reconcileCond.Message), workload), true
+}
+
+// DetectComponentStatusIssues returns the status-derived health issues for a
+// managed cluster-level component (a Deployment) from its DeploymentStatus and
+// reconcile condition. Inputs may be nil (component not yet observed), yielding no
+// issue of that kind.
+//
+//   - IssueUnavailable is raised on the computed rollout State Failed. Gating on
+//     State rather than AvailableReplicas != Replicas excludes in-progress
+//     rollouts (Updating/Progressing), so only genuine replica failures report.
+//   - IssueReconcileFailed is raised when the reconcile condition is present and
+//     False.
+func DetectComponentStatusIssues(component, namespace string, deploy *v2alpha1.DeploymentStatus, reconcileCond *metav1.Condition) []DetectedIssue {
+	var issues []DetectedIssue
+	workload := ""
+	if deploy != nil {
+		workload = deploy.DeploymentName
+	}
+
+	reconcileIssue, reconcileFailed := reconcileFailedIssue(component, namespace, workload, reconcileCond)
+
+	// Only an observed replica failure is a rollout issue. The operator also sets
+	// State == Failed synthetically when it can't create/update the Deployment (a
+	// reconcile error passes a nil Deployment to UpdateDeploymentStatus), which is
+	// reported as a reconcile failure instead, so skip the rollout issue then.
+	if !reconcileFailed && deploy != nil && deploy.State == string(condition.DatadogAgentStateFailed) {
+		issues = append(issues, statusIssue(component, namespace, IssueUnavailable, string(condition.DatadogAgentStateFailed),
+			fmt.Sprintf("%s deployment rollout is failing: %s (available %d/%d)",
+				component, deploy.Status, deploy.AvailableReplicas, deploy.Replicas), workload))
+	}
+
+	if reconcileFailed {
+		issues = append(issues, reconcileIssue)
+	}
+
+	return issues
+}
+
+// DetectAgentStatusIssues returns the status-derived health issues for the node
+// Agent from its reconcile condition. ds is used only for the affected DaemonSet
+// name in the report.
+//
+// The node Agent is a DaemonSet, whose availability is not a well-defined health
+// signal (its rollout State never reaches Failed, and Available != Desired flaps on
+// node churn and rolling updates), so IssueUnavailable is intentionally not reported
+// for it. Only IssueReconcileFailed is, when the reconcile condition is present and
+// False.
+func DetectAgentStatusIssues(component, namespace string, ds *v2alpha1.DaemonSetStatus, reconcileCond *metav1.Condition) []DetectedIssue {
+	workload := ""
+	if ds != nil {
+		workload = ds.DaemonsetName
+	}
+	var issues []DetectedIssue
+	if issue, ok := reconcileFailedIssue(component, namespace, workload, reconcileCond); ok {
+		issues = append(issues, issue)
+	}
+	return issues
 }

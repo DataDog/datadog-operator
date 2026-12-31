@@ -7,9 +7,9 @@ metadata:
   namespace: datadog-agent
   labels:
     app.kubernetes.io/name: datadog-operator
-    helm.sh/chart: datadog-operator-2.33.0
+    helm.sh/chart: datadog-operator-2.34.0
     app.kubernetes.io/instance: operator-eks-addon
-    app.kubernetes.io/version: "1.32.0"
+    app.kubernetes.io/version: "1.33.0"
     app.kubernetes.io/managed-by: eks-addon
 ---
 # Source: operator-eks-addon/charts/datadog-operator/charts/datadogCRDs/templates/datadoghq.com_datadogagentinternals_v1.yaml
@@ -20,7 +20,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadogagentinternals.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -821,6 +821,11 @@ spec:
                                   type: string
                               type: object
                           type: object
+                        databaseBenchmarks:
+                          properties:
+                            enabled:
+                              type: boolean
+                          type: object
                         enabled:
                           type: boolean
                         hostBenchmarks:
@@ -1047,6 +1052,11 @@ spec:
                         privilegedMode:
                           type: boolean
                         requiredRuntimeClassName:
+                          type: string
+                        vendor:
+                          enum:
+                            - nvidia
+                            - amd
                           type: string
                       type: object
                     helmCheck:
@@ -1517,6 +1527,35 @@ spec:
                                       type: object
                                   type: object
                               type: object
+                          type: object
+                      type: object
+                    privateActionRunner:
+                      properties:
+                        actionsAllowlist:
+                          items:
+                            type: string
+                          type: array
+                        clusterAgent:
+                          properties:
+                            actionsAllowlist:
+                              items:
+                                type: string
+                              type: array
+                            enabled:
+                              type: boolean
+                          type: object
+                        enabled:
+                          type: boolean
+                        kubernetesRemediationsEnabled:
+                          type: boolean
+                        nodeAgent:
+                          properties:
+                            actionsAllowlist:
+                              items:
+                                type: string
+                              type: array
+                            enabled:
+                              type: boolean
                           type: object
                       type: object
                     processDiscovery:
@@ -5530,6 +5569,11 @@ spec:
                                       type: string
                                   type: object
                               type: object
+                            databaseBenchmarks:
+                              properties:
+                                enabled:
+                                  type: boolean
+                              type: object
                             enabled:
                               type: boolean
                             hostBenchmarks:
@@ -5756,6 +5800,11 @@ spec:
                             privilegedMode:
                               type: boolean
                             requiredRuntimeClassName:
+                              type: string
+                            vendor:
+                              enum:
+                                - nvidia
+                                - amd
                               type: string
                           type: object
                         helmCheck:
@@ -6228,6 +6277,35 @@ spec:
                                   type: object
                               type: object
                           type: object
+                        privateActionRunner:
+                          properties:
+                            actionsAllowlist:
+                              items:
+                                type: string
+                              type: array
+                            clusterAgent:
+                              properties:
+                                actionsAllowlist:
+                                  items:
+                                    type: string
+                                  type: array
+                                enabled:
+                                  type: boolean
+                              type: object
+                            enabled:
+                              type: boolean
+                            kubernetesRemediationsEnabled:
+                              type: boolean
+                            nodeAgent:
+                              properties:
+                                actionsAllowlist:
+                                  items:
+                                    type: string
+                                  type: array
+                                enabled:
+                                  type: boolean
+                              type: object
+                          type: object
                         processDiscovery:
                           properties:
                             enabled:
@@ -6319,7 +6397,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadogagents.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -7124,6 +7202,11 @@ spec:
                                   type: string
                               type: object
                           type: object
+                        databaseBenchmarks:
+                          properties:
+                            enabled:
+                              type: boolean
+                          type: object
                         enabled:
                           type: boolean
                         hostBenchmarks:
@@ -7350,6 +7433,11 @@ spec:
                         privilegedMode:
                           type: boolean
                         requiredRuntimeClassName:
+                          type: string
+                        vendor:
+                          enum:
+                            - nvidia
+                            - amd
                           type: string
                       type: object
                     helmCheck:
@@ -7820,6 +7908,35 @@ spec:
                                       type: object
                                   type: object
                               type: object
+                          type: object
+                      type: object
+                    privateActionRunner:
+                      properties:
+                        actionsAllowlist:
+                          items:
+                            type: string
+                          type: array
+                        clusterAgent:
+                          properties:
+                            actionsAllowlist:
+                              items:
+                                type: string
+                              type: array
+                            enabled:
+                              type: boolean
+                          type: object
+                        enabled:
+                          type: boolean
+                        kubernetesRemediationsEnabled:
+                          type: boolean
+                        nodeAgent:
+                          properties:
+                            actionsAllowlist:
+                              items:
+                                type: string
+                              type: array
+                            enabled:
+                              type: boolean
                           type: object
                       type: object
                     processDiscovery:
@@ -11920,6 +12037,11 @@ spec:
                                       type: string
                                   type: object
                               type: object
+                            databaseBenchmarks:
+                              properties:
+                                enabled:
+                                  type: boolean
+                              type: object
                             enabled:
                               type: boolean
                             hostBenchmarks:
@@ -12146,6 +12268,11 @@ spec:
                             privilegedMode:
                               type: boolean
                             requiredRuntimeClassName:
+                              type: string
+                            vendor:
+                              enum:
+                                - nvidia
+                                - amd
                               type: string
                           type: object
                         helmCheck:
@@ -12618,6 +12745,35 @@ spec:
                                   type: object
                               type: object
                           type: object
+                        privateActionRunner:
+                          properties:
+                            actionsAllowlist:
+                              items:
+                                type: string
+                              type: array
+                            clusterAgent:
+                              properties:
+                                actionsAllowlist:
+                                  items:
+                                    type: string
+                                  type: array
+                                enabled:
+                                  type: boolean
+                              type: object
+                            enabled:
+                              type: boolean
+                            kubernetesRemediationsEnabled:
+                              type: boolean
+                            nodeAgent:
+                              properties:
+                                actionsAllowlist:
+                                  items:
+                                    type: string
+                                  type: array
+                                enabled:
+                                  type: boolean
+                              type: object
+                          type: object
                         processDiscovery:
                           properties:
                             enabled:
@@ -12709,7 +12865,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadogcsidrivers.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -14978,7 +15134,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadoginstrumentations.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -15530,7 +15686,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadogmetrics.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -15659,7 +15815,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadogpodautoscalerclusterprofiles.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -16582,7 +16738,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.17.3
   name: datadogpodautoscalers.datadoghq.com
   labels:
-    helm.sh/chart: 'datadogCRDs-2.26.0'
+    helm.sh/chart: 'datadogCRDs-2.27.0'
     app.kubernetes.io/managed-by: eks-addon
     app.kubernetes.io/name: 'datadogCRDs'
     app.kubernetes.io/instance: 'operator-eks-addon'
@@ -18504,9 +18660,9 @@ metadata:
   name: operator-eks-addon-datadog-operator
   labels:
     app.kubernetes.io/name: datadog-operator
-    helm.sh/chart: datadog-operator-2.33.0
+    helm.sh/chart: datadog-operator-2.34.0
     app.kubernetes.io/instance: operator-eks-addon
-    app.kubernetes.io/version: "1.32.0"
+    app.kubernetes.io/version: "1.33.0"
     app.kubernetes.io/managed-by: eks-addon
 rules:
 - nonResourceURLs:
@@ -18705,6 +18861,7 @@ rules:
   - horizontalpodautoscalers
   verbs:
   - list
+  - patch
   - watch
 - apiGroups:
   - autoscaling.k8s.io
@@ -18717,8 +18874,17 @@ rules:
   - batch
   resources:
   - cronjobs
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - batch
+  resources:
   - jobs
   verbs:
+  - delete
   - get
   - list
   - watch
@@ -18811,7 +18977,6 @@ rules:
   - datadoghq.com
   resources:
   - datadoginstrumentations
-  - watermarkpodautoscalers
   verbs:
   - get
   - list
@@ -18842,6 +19007,15 @@ rules:
   - datadogpodautoscalers/status
   verbs:
   - '*'
+- apiGroups:
+  - datadoghq.com
+  resources:
+  - watermarkpodautoscalers
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
 - apiGroups:
   - discovery.k8s.io
   resources:
@@ -19104,6 +19278,22 @@ rules:
   - update
   - watch
 - apiGroups:
+  - resource.k8s.io
+  resources:
+  - devicetaintrules
+  - resourceclaims
+  - resourceslices
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - scheduling.run.ai
+  resources:
+  - podgroups
+  verbs:
+  - list
+  - watch
+- apiGroups:
   - security.openshift.io
   resourceNames:
   - restricted
@@ -19252,9 +19442,9 @@ metadata:
   namespace: datadog-agent
   labels:
     app.kubernetes.io/name: datadog-operator
-    helm.sh/chart: datadog-operator-2.33.0
+    helm.sh/chart: datadog-operator-2.34.0
     app.kubernetes.io/instance: operator-eks-addon
-    app.kubernetes.io/version: "1.32.0"
+    app.kubernetes.io/version: "1.33.0"
     app.kubernetes.io/managed-by: eks-addon
 spec:
   replicas: 1
@@ -19280,7 +19470,7 @@ spec:
       serviceAccountName: operator-eks-addon-datadog-operator 
       containers:
         - name: datadog-operator
-          image: "709825985650.dkr.ecr.us-east-1.amazonaws.com/datadog/operator:1.32.0"
+          image: "709825985650.dkr.ecr.us-east-1.amazonaws.com/datadog/operator:1.33.0"
           imagePullPolicy: IfNotPresent
           env:
             - name: WATCH_NAMESPACE
@@ -19302,6 +19492,8 @@ spec:
             - name: DD_TOOL_VERSION
               value: eks-addon
             - name: DD_DEFAULT_DATA_PLANE_LINUX_ENABLED
+              value: "true"
+            - name: DD_STATE_POLLING_ENABLED
               value: "true"
           args:
             - "-logEncoder=json"

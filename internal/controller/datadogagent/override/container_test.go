@@ -10,18 +10,16 @@ import (
 	"reflect"
 	"testing"
 
-	"k8s.io/utils/ptr"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
-	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 func TestContainer(t *testing.T) {
@@ -42,7 +40,7 @@ func TestContainer(t *testing.T) {
 		SecurityContext: &corev1.SecurityContext{
 			SeccompProfile: &corev1.SeccompProfile{
 				Type:             corev1.SeccompProfileTypeLocalhost,
-				LocalhostProfile: ptr.To("host-profiler-seccomp"),
+				LocalhostProfile: new("host-profiler-seccomp"),
 			},
 		},
 	}
@@ -64,7 +62,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				Name: ptr.To("my-container-name"),
+				Name: new("my-container-name"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, "my-container-name", func(container corev1.Container) bool {
@@ -83,7 +81,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				LogLevel: ptr.To("debug"),
+				LogLevel: new("debug"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				envs := manager.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
@@ -420,7 +418,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				HealthPort: ptr.To[int32](1234),
+				HealthPort: new(int32(1234)),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				envs := manager.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName]
@@ -431,6 +429,101 @@ func TestContainer(t *testing.T) {
 					},
 				}
 				assert.Equal(t, expectedEnvs, envs)
+			},
+		},
+		{
+			name:          "override health port moves the default probes to it",
+			containerName: apicommon.CoreAgentContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{agentContainerWithDefaultProbes()},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort: new(int32(5556)),
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				assert.Equal(t, []*corev1.EnvVar{{Name: common.DDHealthPort, Value: "5556"}},
+					manager.EnvVarMgr.EnvVarsByC[apicommon.CoreAgentContainerName])
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.ReadinessProbe, constants.DefaultReadinessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.StartupProbe, constants.DefaultStartupProbeHTTPPath, 5556)
+				// Only the port changes: the probe settings stay the defaults.
+				assert.Equal(t, constants.GetDefaultLivenessProbe().PeriodSeconds, container.LivenessProbe.PeriodSeconds)
+			},
+		},
+		{
+			name:          "override health port applies to a probe override without a handler",
+			containerName: apicommon.CoreAgentContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{agentContainerWithDefaultProbes()},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort:    new(int32(5556)),
+				LivenessProbe: &corev1.Probe{PeriodSeconds: 30, FailureThreshold: 3},
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, 5556)
+				assert.Equal(t, int32(30), container.LivenessProbe.PeriodSeconds)
+				assert.Equal(t, int32(3), container.LivenessProbe.FailureThreshold)
+				assertHTTPProbe(t, container.ReadinessProbe, constants.DefaultReadinessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.StartupProbe, constants.DefaultStartupProbeHTTPPath, 5556)
+			},
+		},
+		{
+			name:          "override health port keeps a probe override with an explicit port",
+			containerName: apicommon.CoreAgentContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{agentContainerWithDefaultProbes()},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort: new(int32(5556)),
+				ReadinessProbe: &corev1.Probe{
+					ProbeHandler: corev1.ProbeHandler{
+						HTTPGet: &corev1.HTTPGetAction{Path: "/custom", Port: intstr.FromInt32(6000)},
+					},
+				},
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.ReadinessProbe, "/custom", 6000)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, 5556)
+				assertHTTPProbe(t, container.StartupProbe, constants.DefaultStartupProbeHTTPPath, 5556)
+			},
+		},
+		{
+			name:          "override health port leaves probes on another port",
+			containerName: apicommon.AgentDataPlaneContainerName,
+			existingManager: func() *fake.PodTemplateManagers {
+				return fake.NewPodTemplateManagers(t, corev1.PodTemplateSpec{
+					Spec: corev1.PodSpec{
+						Containers: []corev1.Container{{
+							Name:           string(apicommon.AgentDataPlaneContainerName),
+							LivenessProbe:  constants.GetDefaultAgentDataPlaneLivenessProbe(),
+							ReadinessProbe: constants.GetDefaultAgentDataPlaneReadinessProbe(),
+						}},
+					},
+				})
+			},
+			override: v2alpha1.DatadogAgentGenericContainer{
+				HealthPort: new(int32(5556)),
+			},
+			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
+				container := findContainer(t, manager, containerName)
+				assertHTTPProbe(t, container.LivenessProbe, constants.DefaultLivenessProbeHTTPPath, constants.DefaultADPHealthPort)
+				assertHTTPProbe(t, container.ReadinessProbe, constants.DefaultReadinessProbeHTTPPath, constants.DefaultADPHealthPort)
 			},
 		},
 		{
@@ -844,15 +937,15 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					RunAsUser: ptr.To[int64](12345),
+					RunAsUser: new(int64(12345)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							RunAsUser:              ptr.To[int64](12345),
-							ReadOnlyRootFilesystem: ptr.To(true),
+							RunAsUser:              new(int64(12345)),
+							ReadOnlyRootFilesystem: new(true),
 						},
 						container.SecurityContext)
 				})
@@ -870,14 +963,14 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					ReadOnlyRootFilesystem: ptr.To(false),
+					ReadOnlyRootFilesystem: new(false),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							ReadOnlyRootFilesystem: ptr.To(false),
+							ReadOnlyRootFilesystem: new(false),
 						},
 						container.SecurityContext)
 				})
@@ -895,19 +988,19 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					RunAsUser: ptr.To[int64](12345),
+					RunAsUser: new(int64(12345)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							RunAsUser:                ptr.To[int64](12345),
-							ReadOnlyRootFilesystem:   ptr.To(true),
-							AllowPrivilegeEscalation: ptr.To(false),
+							RunAsUser:                new(int64(12345)),
+							ReadOnlyRootFilesystem:   new(true),
+							AllowPrivilegeEscalation: new(false),
 							SeccompProfile: &corev1.SeccompProfile{
 								Type:             corev1.SeccompProfileTypeLocalhost,
-								LocalhostProfile: ptr.To("host-profiler-seccomp"),
+								LocalhostProfile: new("host-profiler-seccomp"),
 							},
 						},
 						container.SecurityContext)
@@ -933,7 +1026,7 @@ func TestContainer(t *testing.T) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.Containers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							ReadOnlyRootFilesystem: ptr.To(true),
+							ReadOnlyRootFilesystem: new(true),
 							SeccompProfile:         &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 						},
 						container.SecurityContext)
@@ -952,7 +1045,7 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SeccompConfig: &v2alpha1.SeccompConfig{
-					CustomRootPath: ptr.To("seccomp/path"),
+					CustomRootPath: new("seccomp/path"),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
@@ -1015,7 +1108,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				AppArmorProfileName: ptr.To("my-app-armor-profile"),
+				AppArmorProfileName: new("my-app-armor-profile"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				annotation := fmt.Sprintf("%s/%s", common.AppArmorAnnotationKey, apicommon.CoreAgentContainerName)
@@ -1033,7 +1126,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				Name: ptr.To("my-initContainer-name"),
+				Name: new("my-initContainer-name"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.InitContainers, "my-initContainer-name", func(container corev1.Container) bool {
@@ -1184,14 +1277,14 @@ func TestContainer(t *testing.T) {
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SecurityContext: &corev1.SecurityContext{
-					RunAsUser: ptr.To[int64](12345),
+					RunAsUser: new(int64(12345)),
 				},
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				assertContainerMatch(t, manager.PodTemplateSpec().Spec.InitContainers, containerName, func(container corev1.Container) bool {
 					return reflect.DeepEqual(
 						&corev1.SecurityContext{
-							RunAsUser: ptr.To[int64](12345),
+							RunAsUser: new(int64(12345)),
 						},
 						container.SecurityContext)
 				})
@@ -1209,7 +1302,7 @@ func TestContainer(t *testing.T) {
 				})
 			},
 			override: v2alpha1.DatadogAgentGenericContainer{
-				AppArmorProfileName: ptr.To("my-app-armor-profile"),
+				AppArmorProfileName: new("my-app-armor-profile"),
 			},
 			validateManager: func(t *testing.T, manager *fake.PodTemplateManagers, containerName string) {
 				annotation := fmt.Sprintf("%s/%s", common.AppArmorAnnotationKey, apicommon.SecurityAgentContainerName)
@@ -1230,7 +1323,7 @@ func TestContainer(t *testing.T) {
 			override: v2alpha1.DatadogAgentGenericContainer{
 				SeccompConfig: &v2alpha1.SeccompConfig{
 					CustomProfile: &v2alpha1.CustomConfig{
-						ConfigData: ptr.To("inline-seccomp-data"),
+						ConfigData: new("inline-seccomp-data"),
 					},
 				},
 			},
@@ -1295,6 +1388,35 @@ func TestContainer(t *testing.T) {
 			test.validateManager(t, manager, string(test.containerName))
 		})
 	}
+}
+
+func agentContainerWithDefaultProbes() corev1.Container {
+	return corev1.Container{
+		Name:           string(apicommon.CoreAgentContainerName),
+		ReadinessProbe: constants.GetDefaultReadinessProbe(),
+		LivenessProbe:  constants.GetDefaultLivenessProbe(),
+		StartupProbe:   constants.GetDefaultStartupProbe(),
+	}
+}
+
+func findContainer(t *testing.T, manager *fake.PodTemplateManagers, name string) corev1.Container {
+	t.Helper()
+	for _, container := range manager.PodTemplateSpec().Spec.Containers {
+		if container.Name == name {
+			return container
+		}
+	}
+	t.Fatalf("container %s not found", name)
+	return corev1.Container{}
+}
+
+func assertHTTPProbe(t *testing.T, probe *corev1.Probe, path string, port int32) {
+	t.Helper()
+	if !assert.NotNil(t, probe) || !assert.NotNil(t, probe.HTTPGet) {
+		return
+	}
+	assert.Equal(t, path, probe.HTTPGet.Path)
+	assert.Equal(t, port, probe.HTTPGet.Port.IntVal)
 }
 
 func assertContainerMatch(t *testing.T, containerList []corev1.Container, matchName string, matcher func(container corev1.Container) bool) {

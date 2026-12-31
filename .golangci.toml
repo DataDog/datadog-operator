@@ -1,7 +1,7 @@
 version = '2'
 
 [run]
-tests = false
+tests = true
 timeout = "20m"
 
 [formatters]
@@ -105,10 +105,9 @@ checks = ['all', '-ST1000', '-SA1019']
 [linters.exclusions]
 generated = 'lax'
 paths = [
-  '.cache',
-  'go/pkg/mod',
-  'pkg/mod',
-  'examples$'
+  '^\.cache(/|$)',
+  '^\.?go/pkg/mod(/|$)',
+  '^pkg/mod(/|$)',
 ]
 
 # The E2E module runs with GOWORK=off to isolate its Kubernetes dependencies,

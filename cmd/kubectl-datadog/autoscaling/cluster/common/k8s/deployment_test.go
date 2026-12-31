@@ -117,6 +117,6 @@ func TestFindFirstDeployment_PropagatesListError(t *testing.T) {
 	got, err := FindFirstDeployment(t.Context(), cli, func(*appsv1.Deployment) bool { return true })
 
 	require.Error(t, err)
-	assert.ErrorIs(t, err, listErr)
+	require.ErrorIs(t, err, listErr)
 	assert.Nil(t, got)
 }

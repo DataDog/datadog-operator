@@ -3283,6 +3283,29 @@
                   },
                   "type": "object"
                 },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
                 "startupProbe": {
                   "additionalProperties": false,
                   "properties": {
@@ -7608,6 +7631,29 @@
                         }
                       },
                       "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
                     }
                   },
                   "type": "object"
@@ -12522,6 +12568,29 @@
                   },
                   "type": "object"
                 },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
                 "startupProbe": {
                   "additionalProperties": false,
                   "properties": {
@@ -17055,6 +17124,29 @@
                   },
                   "type": "object"
                 },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
                 "startupProbe": {
                   "additionalProperties": false,
                   "properties": {
@@ -21409,6 +21501,29 @@
                         }
                       },
                       "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
                     }
                   },
                   "type": "object"
@@ -26411,6 +26526,29 @@
                     },
                     "type": "object"
                   },
+                  "service": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "trafficDistribution": {
+                        "enum": [
+                          "PreferClose",
+                          "PreferSameZone",
+                          "PreferSameNode"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "default": "ClusterIP",
+                        "enum": [
+                          "ClusterIP",
+                          "NodePort",
+                          "LoadBalancer"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "startupProbe": {
                     "additionalProperties": false,
                     "properties": {
@@ -30980,6 +31118,29 @@
                         }
                       },
                       "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
                     }
                   },
                   "type": "object"
@@ -35893,6 +36054,29 @@
                         }
                       },
                       "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "service": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "trafficDistribution": {
+                      "enum": [
+                        "PreferClose",
+                        "PreferSameZone",
+                        "PreferSameNode"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "default": "ClusterIP",
+                      "enum": [
+                        "ClusterIP",
+                        "NodePort",
+                        "LoadBalancer"
+                      ],
+                      "type": "string"
                     }
                   },
                   "type": "object"

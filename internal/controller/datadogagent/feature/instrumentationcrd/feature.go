@@ -84,11 +84,11 @@ func (f *instrumentationCRDFeature) ManageDependencies(managers feature.Resource
 	rbacName := GetInstrumentationCRDRBACResourceName(f.owner, f.rbacSuffix)
 
 	return managers.RBACManager().AddClusterPolicyRulesByComponent(
+		v2alpha1.ClusterAgentComponentName,
 		f.owner.GetNamespace(),
 		rbacName,
 		f.serviceAccountName,
 		instrumentationCRDRBACPolicyRules,
-		string(v2alpha1.ClusterAgentComponentName),
 	)
 }
 

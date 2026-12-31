@@ -9,17 +9,25 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-logr/zapr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/fake"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/test"
+	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 )
@@ -38,7 +46,7 @@ var (
 func Test_kueueFeature_Configure(t *testing.T) {
 	customConfigData := "init_config:\ninstances:\n  - openmetrics_endpoint: https://kueue:8443/metrics\n"
 
-	tests := test.FeatureTestSuite{
+	baseTests := test.FeatureTestSuite{
 		{
 			Name: "Kueue disabled",
 			DDA: testutils.NewDatadogAgentBuilder().
@@ -255,8 +263,71 @@ func Test_kueueFeature_Configure(t *testing.T) {
 			WantDependenciesFunc: checkDepsWantFunc(defaultConfigMapName, kueueCheckConfig(defaultMetricsServiceName, defaultMetricsServiceNamespace, true), true),
 			ClusterAgent:         clusterAgentWantFunc(basicVolume(defaultConfigMapName)),
 		},
+		{
+			Name: "Kueue with GPU topology",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations("")).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(true),
+			ClusterAgent:         clusterAgentWantFunc(nil, featureutils.DDGPUTopologyEnabled),
+		},
+		{
+			Name: "Kueue with GPU topology and prerelease Cluster Agent",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations("")).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.88.0-rc.1").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(true),
+			ClusterAgent:         clusterAgentWantFunc(nil, featureutils.DDGPUTopologyEnabled),
+		},
+		{
+			Name: "Kueue with GPU topology configuration",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations(`{"assumedTolerations":[{"key":"dedicated","operator":"Exists","effect":"NoSchedule"}],"maxDomainsPerLevel":100}`)).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(true),
+			ClusterAgent: clusterAgentEnvWantFunc([]*corev1.EnvVar{
+				{Name: DDClusterAgentKueueEnabled, Value: "true"},
+				{Name: featureutils.DDGPUTopologyEnabled, Value: "true"},
+				{Name: featureutils.DDGPUTopologyAssumedTolerations, Value: `[{"key":"dedicated","operator":"Exists","effect":"NoSchedule"}]`},
+				{Name: featureutils.DDGPUTopologyMaxDomainsPerLevel, Value: "100"},
+			}),
+		},
+		{
+			Name: "Kueue with GPU topology and Cluster Agent too old",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations("")).
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.87.0").
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(false),
+			ClusterAgent:         clusterAgentWantFunc(nil),
+		},
+		{
+			Name: "Kueue with invalid GPU topology configuration keeps Kueue",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(gpuTopologyAnnotations(`{"maxDomains":100}`)).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure:        true,
+			WantDependenciesFunc: assertGPUTopologyRBAC(false),
+			ClusterAgent:         clusterAgentWantFunc(nil),
+		},
+		{
+			Name: "GPU topology without Kueue",
+			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+				WithAnnotations(map[string]string{featureutils.EnableGPUTopologyAnnotation: "true"}).
+				WithClusterAgentImage(gpuTopologyClusterAgentImage).
+				Build(),
+			WantConfigure: false,
+		},
 	}
-	for _, tc := range []struct {
+	invalidConfigs := []struct {
 		name   string
 		config string
 	}{
@@ -270,7 +341,10 @@ func Test_kueueFeature_Configure(t *testing.T) {
 		{name: "ConfigMap item without path", config: `{"conf":{"configMap":{"name":"user-kueue","items":[{"key":"conf.yaml"}]}}}`},
 		{name: "trailing JSON value", config: `{} {}`},
 		{name: "non-boolean clusterAgentEvents", config: `{"clusterAgentEvents":"yes"}`},
-	} {
+	}
+	tests := make(test.FeatureTestSuite, 0, len(baseTests)+len(invalidConfigs))
+	tests = append(tests, baseTests...)
+	for _, tc := range invalidConfigs {
 		tests = append(tests, test.FeatureTest{
 			Name: "Kueue rejects " + tc.name,
 			DDA: testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
@@ -283,6 +357,46 @@ func Test_kueueFeature_Configure(t *testing.T) {
 	}
 
 	tests.Run(t, buildKueueFeature)
+}
+
+const gpuTopologyClusterAgentImage = "gcr.io/datadoghq/cluster-agent:7.88.0"
+
+// gpuTopologyAnnotations enables Kueue and the GPU topology, with the given GPU topology configuration if not empty.
+func gpuTopologyAnnotations(config string) map[string]string {
+	annotations := map[string]string{
+		"agent.datadoghq.com/kueue-enabled":      "true",
+		featureutils.EnableGPUTopologyAnnotation: "true",
+	}
+	if config != "" {
+		annotations[featureutils.GPUTopologyConfigAnnotation] = config
+	}
+	return annotations
+}
+
+// assertGPUTopologyRBAC checks whether the Cluster Agent role grants list/watch on the Kueue Topologies.
+func assertGPUTopologyRBAC(want bool) func(testing.TB, store.StoreClient) {
+	return func(t testing.TB, s store.StoreClient) {
+		obj, found := s.Get(kubernetes.ClusterRolesKind, "", dcaRBACName)
+		require.True(t, found, "ClusterRole %s", dcaRBACName)
+		rules := obj.(*rbacv1.ClusterRole).Rules
+		assert.Contains(t, rules, kueueClusterAgentRBACPolicyRules[0])
+		for _, rule := range kueueGPUTopologyClusterAgentRBACPolicyRules {
+			if want {
+				assert.Contains(t, rules, rule)
+			} else {
+				assert.NotContains(t, rules, rule)
+			}
+		}
+	}
+}
+
+// clusterAgentEnvWantFunc checks the exact Cluster Agent env vars.
+func clusterAgentEnvWantFunc(want []*corev1.EnvVar) *test.ComponentTest {
+	return test.NewDefaultComponentTest().WithWantFunc(
+		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
+			mgr := mgrInterface.(*fake.PodTemplateManagers)
+			assert.Equal(t, want, mgr.EnvVarMgr.EnvVarsByC[apicommon.ClusterAgentContainerName])
+		})
 }
 
 func kueueAnnotations(config string) map[string]string {
@@ -335,7 +449,8 @@ func clusterAgentWantFunc(wantVolume *corev1.Volume, extraEnvNames ...string) *t
 		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 			mgr := mgrInterface.(*fake.PodTemplateManagers)
 
-			wantEnv := []*corev1.EnvVar{{Name: DDClusterAgentKueueEnabled, Value: "true"}}
+			wantEnv := make([]*corev1.EnvVar, 0, 1+len(extraEnvNames))
+			wantEnv = append(wantEnv, &corev1.EnvVar{Name: DDClusterAgentKueueEnabled, Value: "true"})
 			for _, name := range extraEnvNames {
 				wantEnv = append(wantEnv, &corev1.EnvVar{Name: name, Value: "true"})
 			}
@@ -355,4 +470,34 @@ func clusterAgentWantFunc(wantVolume *corev1.Volume, extraEnvNames ...string) *t
 				ReadOnly:  true,
 			}}, mounts)
 		})
+}
+
+func Test_kueueFeature_RateLimitedAdvisories(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	baseLogger := zapr.NewLogger(zap.New(core))
+	limiter := loglimit.NewLimiter(10*time.Minute, 128)
+
+	dda := testutils.NewInitializedDatadogAgentBuilder(resourcesNamespace, resourcesName).
+		WithKueueEnabled(true).
+		WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.70.0").
+		Build()
+	dda.Generation = 1
+
+	reconcile := func() {
+		opts := &feature.Options{
+			Logger: loglimit.Attach(baseLogger, limiter, loglimit.ScopeFromObject(dda)),
+		}
+		buildKueueFeature(opts).Configure(dda, &dda.Spec, nil)
+	}
+
+	reconcile()
+	reconcile()
+	dda.Generation = 2
+	reconcile()
+
+	require.Equal(t, 3, logs.Len())
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[0].Level)
+	assert.Contains(t, logs.All()[0].Message, "Kueue feature needs a newer Cluster Agent")
+	assert.Equal(t, zapcore.DebugLevel, logs.All()[1].Level)
+	assert.Equal(t, zapcore.InfoLevel, logs.All()[2].Level)
 }

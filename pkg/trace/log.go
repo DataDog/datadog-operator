@@ -71,6 +71,19 @@ func (s spanSink) WithCallDepth(depth int) logr.LogSink {
 	return s
 }
 
+// UnwrapSink returns the underlying LogSink wrapped by spanSink so sink
+// decorators (such as loglimit) can inspect and update inner sinks while
+// keeping spanSink outermost for child span replacement.
+func (s spanSink) UnwrapSink() logr.LogSink {
+	return s.LogSink
+}
+
+// RewrapSink returns a copy of spanSink wrapping inner with the same trace/span
+// IDs, without re-adjusting call depth.
+func (s spanSink) RewrapSink(inner logr.LogSink) logr.LogSink {
+	return spanSink{LogSink: inner, ids: s.ids}
+}
+
 // logTraceID matches dd-trace-go's log trace ID format.
 func logTraceID(sc *tracer.SpanContext) string {
 	if sc.TraceIDUpper() != 0 && log128BitTraceID() {

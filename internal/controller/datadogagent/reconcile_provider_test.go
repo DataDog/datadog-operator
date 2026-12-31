@@ -165,7 +165,7 @@ func TestSetClusterProviderStatus(t *testing.T) {
 	t.Run("disabled writes nothing", func(t *testing.T) {
 		status := &v2alpha1.DatadogAgentStatus{}
 		setClusterProviderStatus(status, "", clusterProviderSourceDisabled, now)
-		assert.Equal(t, "", status.ClusterProvider)
+		assert.Empty(t, status.ClusterProvider)
 		assert.Empty(t, status.Conditions)
 	})
 
@@ -187,7 +187,7 @@ func TestSetClusterProviderStatus(t *testing.T) {
 	t.Run("no provider detected", func(t *testing.T) {
 		status := &v2alpha1.DatadogAgentStatus{}
 		setClusterProviderStatus(status, "", clusterProviderSourceNone, now)
-		assert.Equal(t, "", status.ClusterProvider)
+		assert.Empty(t, status.ClusterProvider)
 		assert.Equal(t, "NoProviderDetected", status.Conditions[0].Reason)
 	})
 }

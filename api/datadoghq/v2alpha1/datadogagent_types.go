@@ -965,12 +965,24 @@ type SBOMContainerImageConfig struct {
 	// +listType=set
 	Analyzers []string `json:"analyzers,omitempty"`
 
-	// Enable this option to enable support for uncompressed layers.
+	// Enable this option to mount the container runtime storage in the Agent
+	// container and grant it the `SYS_ADMIN` capability. Agent versions earlier
+	// than 7.87 need both to scan containerd images when the runtime discards
+	// their compressed layers. For Agent 7.87 and later, the Operator mounts the
+	// storage by default for in-place scans. Agent 7.87 and later use
+	// `SYS_ADMIN` to find directories that a later image layer replaced in
+	// containerd images.
 	// Default: false
 	// +optional
 	UncompressedLayersSupport bool `json:"uncompressedLayersSupport,omitempty"`
 
-	// Enable this option to enable experimental overlayFS direct scan.
+	// Enable this option to scan container images in place from the container
+	// runtime storage, without the `SYS_ADMIN` capability that
+	// `uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by
+	// default, so for those versions, this option only removes `SYS_ADMIN`.
+	// For Agent 7.87 and later, SBOMs of containerd images scanned without
+	// `SYS_ADMIN` can include packages from directories that a later image
+	// layer replaced.
 	// Default: false
 	// +optional
 	OverlayFSDirectScan bool `json:"overlayFSDirectScan,omitempty"`
@@ -1070,6 +1082,23 @@ type GPUFeatureConfig struct {
 	// sets no RuntimeClass by default, and enables the AMD GPU check on Agent 7.86.0 and later. Ignored on GKE Autopilot.
 	// +optional
 	Vendor *GPUVendor `json:"vendor,omitempty"`
+
+	// DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.
+	// Requires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.
+	// +optional
+	DriverEvents *GPUDriverEventsConfig `json:"driverEvents,omitempty"`
+}
+
+// GPUDriverEventsConfig contains the configuration of the GPU driver events collection.
+// +k8s:openapi-gen=true
+type GPUDriverEventsConfig struct {
+	// Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from
+	// the host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on
+	// hosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on
+	// GKE Autopilot.
+	// Default: false
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // GPUVendor is the vendor of the GPUs on the nodes.
@@ -2834,7 +2863,8 @@ type DatadogAgentGenericContainer struct {
 	Args []string `json:"args,omitempty"`
 
 	// HealthPort of the container for the internal liveness probe.
-	// Must be the same as the Liveness/Readiness probes.
+	// The liveness, readiness and startup probes that use the default health port, or that set
+	// no handler, are moved to this port. A probe that sets its own handler keeps its port.
 	// +optional
 	HealthPort *int32 `json:"healthPort,omitempty"`
 

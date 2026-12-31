@@ -1,8 +1,11 @@
 include:
+  - local: .gitlab/ci/go-proxy.yml
   - local: .gitlab/ci/e2e-common.yml
+  - local: .gitlab/ci/e2e-kubernetes-versions.yml
 
-image: registry.ddbuild.io/images/mirror/library/golang:1.26.11
+image: $GO_BUILDER_IMAGE
 variables:
+  GO_BUILDER_IMAGE: registry.ddbuild.io/images/mirror/library/golang:1.26.12
   NIGHTLY_BUILD_CONDUCTOR_NAME: "operator-nightly-build"
   PROJECTNAME: "datadog-operator"
   PROJECTNAME_CHECK: "datadog-operator-check"
@@ -14,19 +17,14 @@ variables:
   E2E_DOCKER_REGISTRY: "669783387624.dkr.ecr.us-east-1.amazonaws.com/operator"
   JOB_DOCKER_IMAGE: "registry.ddbuild.io/images/ci-containers-project:v1.22"
   OCTO_JOB_DOCKER_IMAGE: "registry.ddbuild.io/images/ci-containers-project:v1.22.1"
-  DOCKER_REGISTRY_LOGIN_SSM_KEY: docker_hub_login
-  DOCKER_REGISTRY_PWD_SSM_KEY: docker_hub_pwd
-  DOCKER_REGISTRY_URL: docker.io
   RH_PARTNER_REGISTRY: "quay.io/redhat-isv-containers"
   RH_PARTNER_PROJECT_ID: "5e7c8ebc1c86a3163d1a69be"
   RH_PARTNER_REGISTRY_USER: "redhat-isv-containers+5e7c8ebc1c86a3163d1a69be-robot"
   RH_PARTNER_REGISTRY_KEY_SSM_KEY: redhat_registry_key
   RH_PARTNER_API_KEY_SSM_KEY: redhat_api_key
-  # Image version from datadog-agent-buildimages (same as datadog-agent main branch)
-  CI_IMAGE_LINUX: v156677152-78523436
+  # Linux build image published from datadog-agent-buildimages main.
+  CI_IMAGE_LINUX: v162717411-ea3553dc
   CI_IMAGE_LINUX_SUFFIX: ""
-  PUSH_IMAGES_TO_STAGING:
-    description: "Set PUSH_IMAGE_TO_STAGING to 'true' if you want to push the operator to internal staging registry."
   FIPS_ENABLED: false
   FF_TIMESTAMPS: true
   GOPATH: "$CI_PROJECT_DIR/.go"
@@ -81,6 +79,7 @@ stages:
 # compilation from the previous steps. Check generated diffs immediately so
 # later steps cannot hide changes; GitLab stops on the first failed command.
 build_and_test:
+  extends: .go_module_proxy
   stage: build_and_test
   retry: 2
   tags: ["arch:amd64"]
@@ -101,6 +100,7 @@ build_and_test:
     - make ci-test
 
 lint_e2e:
+  extends: .go_module_proxy
   # Download modules in this pod; without a shared cache there is no deps gate.
   # Keeping this in the e2e stage also lets image builds proceed during lint.
   stage: e2e
@@ -129,7 +129,30 @@ lint_e2e:
   script:
     - make lint-e2e
 
+.build_operator_image_script:
+  script:
+    - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED METADATA_FILE=build-metadata.json make docker-build-push-ci
+    # Copy by the locally produced immutable digest (avoiding mutable-tag TOCTOU) and sign it.
+    - |
+      set -euo pipefail
+      MEDIA_TYPE="$(jq -er '."containerimage.descriptor".mediaType' build-metadata.json)"
+      case "${MEDIA_TYPE}" in
+        application/vnd.oci.image.manifest.v1+json|application/vnd.docker.distribution.manifest.v2+json) ;;
+        *) echo "expected single-arch image manifest, got mediaType=${MEDIA_TYPE}" >&2; exit 1 ;;
+      esac
+      DIGEST="$(jq -er '."containerimage.digest"' build-metadata.json)"
+      [[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "invalid build digest: ${DIGEST}" >&2; exit 1; }
+      TARGET_REPO="${TARGET_IMAGE%:*}"
+      CANONICAL_TARGET="${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
+      crane copy "${TARGET_REPO}@${DIGEST}" "${CANONICAL_TARGET}"
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE}"
+        crane copy "${TARGET_REPO}@${DIGEST}" "${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}"
+      fi
+      ddsign sign "${CANONICAL_TARGET}@${DIGEST}"
+
 build_operator_image_amd64:
+  extends: .go_module_proxy
   stage: image
   retry: 2
   timeout: 20m
@@ -144,20 +167,7 @@ build_operator_image_amd64:
     GOARCH: amd64
     TARGET_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}-amd64
     RELEASE_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:$CI_COMMIT_TAG-amd64
-  script:
-    # DockerHub login for build to limit rate limit when pulling base images
-    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
-    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
-    - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED make docker-build-push-ci
-    - if [ -n "$CI_COMMIT_TAG" ]; then docker buildx imagetools create $TARGET_IMAGE --tag $RELEASE_IMAGE; fi
-    # Copy the image to the canonical registry and sign it there: artifact-gateway
-    # audits sources in registry.ddbuild.io. Each step fails the job on error.
-    - CANONICAL_TARGET=${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}
-    - docker buildx imagetools create $TARGET_IMAGE --tag $CANONICAL_TARGET ${CI_COMMIT_TAG:+--tag ${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}}
-    # buildx v0.11 has no reliable digest template: hash the raw manifest bytes.
-    - docker buildx imagetools inspect $CANONICAL_TARGET --raw > canonical-manifest.json
-    - DIGEST=sha256:$(sha256sum canonical-manifest.json | cut -d' ' -f1)
-    - ddsign sign ${CANONICAL_TARGET}@${DIGEST}
+  script: !reference [.build_operator_image_script, script]
 
 build_operator_image_fips_amd64:
   extends: build_operator_image_amd64
@@ -169,6 +179,7 @@ build_operator_image_fips_amd64:
     FIPS_ENABLED: "true"
 
 build_operator_image_arm64:
+  extends: .go_module_proxy
   stage: image
   retry: 2
   timeout: 20m
@@ -184,20 +195,7 @@ build_operator_image_arm64:
     GOARCH: arm64
     TARGET_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}-arm64
     RELEASE_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME:$CI_COMMIT_TAG-arm64
-  script:
-    # DockerHub login for build to limit rate limit when pulling base images
-    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
-    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
-    - IMG=$TARGET_IMAGE FIPS_ENABLED=$FIPS_ENABLED make docker-build-push-ci
-    - if [ -n "$CI_COMMIT_TAG" ]; then docker buildx imagetools create $TARGET_IMAGE --tag $RELEASE_IMAGE; fi
-    # Copy the image to the canonical registry and sign it there: artifact-gateway
-    # audits sources in registry.ddbuild.io. Each step fails the job on error.
-    - CANONICAL_TARGET=${TARGET_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}
-    - docker buildx imagetools create $TARGET_IMAGE --tag $CANONICAL_TARGET ${CI_COMMIT_TAG:+--tag ${RELEASE_IMAGE/#$BUILD_DOCKER_REGISTRY/$CANONICAL_REGISTRY}}
-    # buildx v0.11 has no reliable digest template: hash the raw manifest bytes.
-    - docker buildx imagetools inspect $CANONICAL_TARGET --raw > canonical-manifest.json
-    - DIGEST=sha256:$(sha256sum canonical-manifest.json | cut -d' ' -f1)
-    - ddsign sign ${CANONICAL_TARGET}@${DIGEST}
+  script: !reference [.build_operator_image_script, script]
 
 build_operator_image_fips_arm64:
   extends: build_operator_image_arm64
@@ -208,6 +206,7 @@ build_operator_image_fips_arm64:
     FIPS_ENABLED: "true"
 
 build_operator_check_image_amd64:
+  extends: .go_module_proxy
   stage: image
   retry: 2
   timeout: 20m
@@ -221,13 +220,11 @@ build_operator_check_image_amd64:
     TARGET_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME_CHECK:v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}-amd64
     RELEASE_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME_CHECK:$CI_COMMIT_TAG-amd64
   script:
-    # DockerHub login for build to limit rate limit when pulling base images
-    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
-    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
     - IMG_CHECK=$TARGET_IMAGE make docker-build-push-check-ci
     - if [ -n "$CI_COMMIT_TAG" ]; then docker buildx imagetools create $TARGET_IMAGE --tag $RELEASE_IMAGE; fi
 
 build_operator_check_image_arm64:
+  extends: .go_module_proxy
   stage: image
   retry: 2
   timeout: 20m
@@ -240,9 +237,6 @@ build_operator_check_image_arm64:
     TARGET_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME_CHECK:v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}-arm64
     RELEASE_IMAGE: $BUILD_DOCKER_REGISTRY/$PROJECTNAME_CHECK:$CI_COMMIT_TAG-arm64
   script:
-    # DockerHub login for build to limit rate limit when pulling base images
-    - DOCKER_REGISTRY_LOGIN=$(aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_LOGIN_SSM_KEY --with-decryption --query "Parameter.Value" --out text)
-    - aws ssm get-parameter --region us-east-1 --name ci.datadog-operator.$DOCKER_REGISTRY_PWD_SSM_KEY --with-decryption --query "Parameter.Value" --out text | docker login --username "$DOCKER_REGISTRY_LOGIN" --password-stdin "$DOCKER_REGISTRY_URL"
     - IMG_CHECK=$TARGET_IMAGE make docker-build-push-check-ci
     - if [ -n "$CI_COMMIT_TAG" ]; then docker buildx imagetools create $TARGET_IMAGE --tag $RELEASE_IMAGE; fi
 
@@ -284,10 +278,6 @@ prepare_e2e_plugins:
     allow_failure: true
   - if: $CI_COMMIT_TAG
     allow_failure: true
-  # Make e2e optional when pushing custom builds to staging
-  - if: $PUSH_IMAGES_TO_STAGING == 'true'
-    when: manual
-    allow_failure: true
   # Disable on Conductor-triggered jobs (ex: nightly)
   - if: '$DDR == "true"'
     when: never
@@ -308,10 +298,6 @@ prepare_e2e_plugins:
     when: never
   - if: $CI_COMMIT_TAG
     allow_failure: true
-  # Make e2e optional when pushing custom builds to staging
-  - if: $PUSH_IMAGES_TO_STAGING == 'true'
-    when: manual
-    allow_failure: true
   # Disable on Conductor-triggered jobs (ex: nightly)
   - if: '$DDR == "true"'
     when: never
@@ -320,6 +306,7 @@ prepare_e2e_plugins:
 
 # Base configuration for E2E jobs requiring AWS/Pulumi setup
 .e2e_aws_base:
+  extends: .go_module_proxy
   tags:
     - "arch:amd64"
   variables:
@@ -412,18 +399,7 @@ e2e:
   id_tokens:
     DDOCTOSTS_ID_TOKEN:
       aud: dd-octo-sts
-  parallel:
-    matrix:
-      - K8S_VERSION:
-          - "1.19"
-          - "1.22"
-          - "1.24"
-          - "1.25"
-          - "1.26"
-          - "1.29"
-          - "1.30"
-          - "1.32"
-          - "1.36"
+  parallel: !reference [.e2e_kubernetes_versions, parallel]
   variables:
     TARGET_IMAGE: $E2E_DOCKER_REGISTRY:${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}
     # Stream Pulumi's per-resource progress during stack up/destroy; by default
@@ -468,9 +444,6 @@ e2e_autoscaling:
     - *skip_e2e_on_release_bundle_branch
     # Disable on Conductor-triggered jobs (ex: nightly) - must be first so it wins
     - if: '$DDR == "true"'
-      when: never
-    # Disable on manual pipelines to test staging images
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
       when: never
     # Skip on mergequeue branches: the suite takes ~2h (EKS cluster setup and
     # repeated install/uninstall cycles), which exceeds the mergequeue 2h timeout
@@ -589,9 +562,6 @@ e2e_untaint:
     # Disable on Conductor-triggered jobs (ex: nightly)
     - if: '$DDR == "true"'
       when: never
-    # Disable on manual pipelines to test staging images
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: never
     # Run automatically on changes to untaint controller / suite code.
     - if: $CI_COMMIT_BRANCH
       changes:
@@ -643,9 +613,6 @@ e2e_componenthealth:
       when: never
     # Disable on Conductor-triggered jobs (ex: nightly)
     - if: '$DDR == "true"'
-      when: never
-    # Disable on manual pipelines to test staging images
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
       when: never
     # Run automatically on changes to component-health controller / suite code.
     - if: $CI_COMMIT_BRANCH
@@ -926,8 +893,13 @@ trigger_internal_operator_nightly_image:
   variables:
     IMAGE_NAME: $PROJECTNAME
     TMPL_SRC_IMAGE: v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}
-    # Trigger a nightly images build that sets the RELEASE_TAG and BUILD_TAG
-    BUILD_NIGHTLY: "true"
+    # Tag nightlies with the commit instead of setting BUILD_NIGHTLY, which makes ddoghq/images
+    # compute a date-based `YYYYMMDD-main` tag. A commit-based tag gives each nightly build its
+    # own tag, so a second run on the same day deploys the new image instead of reusing the tag.
+    # Re-running the same commit rebuilds and replaces the same tag. publish_nightly_workflow
+    # sends this tag to k8s-datadog-agent-ops so both sides use the same value.
+    RELEASE_TAG: &nightly_image_tag main-${CI_COMMIT_SHORT_SHA}
+    BUILD_TAG: *nightly_image_tag
     RELEASE_STAGING: "true"
     RELEASE_PROD: "false"
 
@@ -945,17 +917,27 @@ trigger_internal_operator_check_nightly_image:
     IMAGE_VERSION: tmpl-v1
     IMAGE_NAME: $PROJECTNAME_CHECK
     TMPL_SRC_IMAGE: v${CI_PIPELINE_ID}-${CI_COMMIT_SHORT_SHA}
-    # Trigger a nightly images build that sets the RELEASE_TAG and BUILD_TAG
-    BUILD_NIGHTLY: "true"
+    # Same tag as trigger_internal_operator_nightly_image.
+    RELEASE_TAG: *nightly_image_tag
+    BUILD_TAG: *nightly_image_tag
     RELEASE_STAGING: "true"
     RELEASE_PROD: "false"
 
 trigger_custom_operator_image_staging:
   stage: release
-  rules:
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
+  rules: &custom_staging_rules
+    # Skip versioned release branches such as v1.33, v1.33.0, and v1.33.0-rc.3.
+    - if: '$CI_COMMIT_BRANCH =~ /^v[0-9]+\.[0-9]+(\.[0-9]+(-rc\.[0-9]+)?)?$/'
+      when: never
+    # Release bundle branches have their own workflow. Mergequeue branches skip the full image builds.
+    - if: '$CI_COMMIT_BRANCH =~ /^operator-release\// || $CI_COMMIT_BRANCH =~ /^mq-working-branch-/'
+      when: never
+    - if: $CI_COMMIT_BRANCH
       when: manual
-    - when: never
+      allow_failure: true
+  needs:
+    - build_operator_image_amd64
+    - build_operator_image_arm64
   trigger:
     project: ddoghq/images
     branch: master
@@ -970,10 +952,10 @@ trigger_custom_operator_image_staging:
 
 trigger_custom_operator_image_fips_staging:
   stage: release
-  rules:
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: manual
-    - when: never
+  rules: *custom_staging_rules
+  needs:
+    - build_operator_image_fips_amd64
+    - build_operator_image_fips_arm64
   trigger:
     project: ddoghq/images
     branch: master
@@ -988,10 +970,10 @@ trigger_custom_operator_image_fips_staging:
 
 trigger_custom_operator_check_image_staging:
   stage: release
-  rules:
-    - if: $PUSH_IMAGES_TO_STAGING == 'true'
-      when: manual
-    - when: never
+  rules: *custom_staging_rules
+  needs:
+    - build_operator_check_image_amd64
+    - build_operator_check_image_arm64
   trigger:
     project: ddoghq/images
     branch: master
@@ -1045,6 +1027,7 @@ submit_preflight_redhat_image:
     - make preflight-redhat-container-submit
 
 publish_community_operators:
+  extends: .go_module_proxy
   stage: post-release
   rules:
     - if: $CI_COMMIT_TAG
@@ -1056,7 +1039,7 @@ publish_community_operators:
   needs:
     - "publish_redhat_public_tag"
   tags:
-    - "docker-in-docker:amd64"
+    - "arch:amd64"
   image: $OCTO_JOB_DOCKER_IMAGE
   id_tokens:
     DDOCTOSTS_ID_TOKEN:
@@ -1121,7 +1104,11 @@ publish_nightly_workflow:
     strategy: depend
   variables:
     OPERATOR_NIGHTLY: "true"
+    # Image tag published by trigger_internal_operator_nightly_image.
+    OPERATOR_NIGHTLY_IMAGE_TAG: *nightly_image_tag
     DDR_WORKFLOW_ID: $DDR_WORKFLOW_ID
+    CONDUCTOR_RUN_GUID: $CONDUCTOR_RUN_GUID
+    CONDUCTOR_ENV: $CONDUCTOR_ENV
 
 # On success, this will cause CNAB to trigger a Deployment to Release Candidate clusters and open a corresponding pull request
 publish_release_candidate_workflow:

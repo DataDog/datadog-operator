@@ -87,9 +87,9 @@ func TestControllerReconcileLogFields(t *testing.T) {
 	sloReconciler := &DatadogSLOReconciler{Client: cli, Scheme: scheme, Recorder: recorder, CredsManager: creds}
 	profileReconciler := &DatadogAgentProfileReconciler{Client: cli, Scheme: scheme, Recorder: recorder}
 	genericReconciler := &DatadogGenericResourceReconciler{Client: cli, Scheme: scheme, Recorder: recorder, CredsManager: creds}
-	require.NoError(t, ddaReconciler.SetupWithManager(mgr, nil))
-	require.NoError(t, ddaiReconciler.SetupWithManager(mgr, nil))
-	require.NoError(t, monitorReconciler.SetupWithManager(mgr, nil))
+	require.NoError(t, ddaReconciler.SetupWithManager(mgr))
+	require.NoError(t, ddaiReconciler.SetupWithManager(mgr))
+	require.NoError(t, monitorReconciler.SetupWithManager(mgr))
 	require.NoError(t, dashboardReconciler.SetupWithManager(mgr))
 	require.NoError(t, sloReconciler.SetupWithManager(mgr))
 	require.NoError(t, profileReconciler.SetupWithManager(mgr))

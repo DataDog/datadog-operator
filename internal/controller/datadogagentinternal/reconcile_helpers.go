@@ -14,6 +14,7 @@ import (
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
 	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
 	componentccr "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/clusterchecksrunner"
 	componentotel "github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/otelagentgateway"
@@ -23,8 +24,8 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/openshift"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/override"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/store"
+	"github.com/DataDog/datadog-operator/internal/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/trace"
 )
@@ -121,7 +122,7 @@ func (r *Reconciler) cleanupExtraneousResources(ctx context.Context, instance *v
 
 	// Only cleanup DCA and CCR deployments for the default (non-profile) DDAI
 	// Profile DDAIs do not manage any component except the Agent DaemonSet
-	if !isDDAILabeledWithProfile(instance) {
+	if !common.IsProfileDDAI(instance) {
 		if err := r.cleanupOldDCADeployments(ctx, instance); err != nil {
 			errs = append(errs, err)
 			logger.Error(err, "Error cleaning up old DCA Deployments")
@@ -200,7 +201,7 @@ func (r *Reconciler) deleteDeploymentWithEvent(ctx context.Context, ddai *v1alph
 		return reconcile.Result{}, err
 	}
 	// Record event only if deletion was successful
-	event := buildEventInfo(existingDeployment.Name, existingDeployment.Namespace, kubernetes.DeploymentKind, datadog.DeletionEvent)
+	event := buildEventInfo(existingDeployment.Name, existingDeployment.Namespace, kubernetes.DeploymentKind, utils.DeletionEvent)
 	r.recordEvent(ddai, event)
 
 	return reconcile.Result{}, nil

@@ -113,50 +113,165 @@ func TestBuildHealthReport(t *testing.T) {
 		},
 	}
 
-	report := buildHealthReport(issues, resolvedIssues, "cluster-uid-123", "my-cluster")
+	reports := buildHealthReports(issues, resolvedIssues, "cluster-uid-123", "my-cluster")
+	require.Len(t, reports, 2, "one report per resource kind")
 
-	assert.Equal(t, healthReportSchemaVersion, report.SchemaVersion)
-	assert.Equal(t, healthReportEventType, report.EventType)
-	assert.Equal(t, healthReportService, report.Service)
-	assert.NotEmpty(t, report.EmittedAt)
-	require.NotNil(t, report.Host)
-	assert.Equal(t, "cluster-uid-123", report.Host.Hostname, "host identity is the cluster ID")
-	require.Len(t, report.Issues, 3)
+	report := reports[0]
+	assert.Equal(t, healthReportSchemaVersion, report.GetSchemaVersion())
+	assert.Equal(t, healthReportEventType, report.GetEventType())
+	assert.Equal(t, healthReportService, report.GetService())
+	assert.NotEmpty(t, report.GetEmittedAt())
+	require.NotNil(t, report.GetHost())
+	assert.Equal(t, "cluster-uid-123", report.GetHost().GetHostname(), "host identity is the cluster ID")
+	assert.Equal(t, resourceTypeCluster, report.GetHost().GetResourceType(), "cluster agent issues are reported under the cluster resource")
+	assert.Equal(t, "cluster-uid-123", report.GetHost().GetResourceId())
+	require.Len(t, report.GetIssues(), 2, "cluster report carries the cluster-agent issues only")
+
+	ccrReport := reports[1]
+	require.NotNil(t, ccrReport.GetHost())
+	assert.Equal(t, resourceTypeCCR, ccrReport.GetHost().GetResourceType(), "cluster checks runner issues are reported under the ccr resource")
+	assert.Equal(t, "cluster-uid-123", ccrReport.GetHost().GetResourceId())
+	require.Len(t, ccrReport.GetIssues(), 1)
 
 	oomID := "datadog/" + constants.DefaultClusterAgentResourceSuffix + "/" + componenthealth.IssueOOMKilled
-	oom := report.Issues[oomID]
+	oom := report.GetIssues()[oomID]
 	require.NotNil(t, oom, "issue keyed by (namespace, component, issue_type)")
-	assert.Equal(t, oomID, oom.Id)
-	assert.Equal(t, componenthealth.IssueOOMKilled, oom.IssueType)
-	assert.Equal(t, healthplatform.IssueSeverity_ISSUE_SEVERITY_HIGH, oom.Severity)
-	assert.Equal(t, healthReportSource, oom.Source)
-	assert.Contains(t, oom.Description, "dca-1")
-	assert.Contains(t, oom.Description, "dca-2")
+	assert.Equal(t, oomID, oom.GetId())
+	assert.Equal(t, componenthealth.IssueOOMKilled, oom.GetIssueType())
+	assert.Equal(t, healthplatform.IssueSeverity_ISSUE_SEVERITY_HIGH, oom.GetSeverity())
+	assert.Equal(t, healthReportSource, oom.GetSource())
+	assert.Contains(t, oom.GetDescription(), "dca-1")
+	assert.Contains(t, oom.GetDescription(), "dca-2")
 	assert.ElementsMatch(t, []string{
 		"kube_namespace:datadog",
 		"component:" + constants.DefaultClusterAgentResourceSuffix,
 		"issue_type:" + componenthealth.IssueOOMKilled,
+		"cluster_id:cluster-uid-123",
 		"kube_cluster_name:my-cluster",
-	}, oom.Tags)
-	require.NotNil(t, oom.Remediation)
-	assert.NotEmpty(t, oom.Remediation.Summary)
-	require.NotNil(t, oom.PersistedIssue, "active issues carry lifecycle state")
-	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_ACTIVE, oom.PersistedIssue.State)
-	assert.NotEmpty(t, oom.PersistedIssue.FirstSeen)
-	assert.NotEmpty(t, oom.PersistedIssue.LastSeen)
-	assert.Nil(t, oom.PersistedIssue.ResolvedAt, "active issues have no resolved_at")
+	}, oom.GetTags())
+	require.NotNil(t, oom.GetExtra())
+	assert.Equal(t, []any{"dca-1", "dca-2"}, oom.GetExtra().AsMap()[extraAffectedPods])
+	require.NotNil(t, oom.GetRemediation())
+	assert.NotEmpty(t, oom.GetRemediation().GetSummary())
+	require.NotNil(t, oom.GetPersistedIssue(), "active issues carry lifecycle state")
+	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_ACTIVE, oom.GetPersistedIssue().GetState())
+	assert.NotEmpty(t, oom.GetPersistedIssue().GetFirstSeen())
+	assert.NotEmpty(t, oom.GetPersistedIssue().GetLastSeen())
+	assert.Nil(t, oom.GetPersistedIssue().ResolvedAt, "active issues have no resolved_at")
 
 	clcID := "datadog/" + constants.DefaultClusterChecksRunnerResourceSuffix + "/" + componenthealth.IssueImagePullFailure
-	clc := report.Issues[clcID]
+	clc := ccrReport.GetIssues()[clcID]
 	require.NotNil(t, clc)
-	assert.Equal(t, healthplatform.IssueSeverity_ISSUE_SEVERITY_MEDIUM, clc.Severity)
+	assert.Equal(t, healthplatform.IssueSeverity_ISSUE_SEVERITY_MEDIUM, clc.GetSeverity())
 
 	resolvedID := "datadog/" + constants.DefaultClusterAgentResourceSuffix + "/" + componenthealth.IssueCrashLooping
-	resolved := report.Issues[resolvedID]
+	resolved := report.GetIssues()[resolvedID]
 	require.NotNil(t, resolved, "resolved issue is included in the report")
-	require.NotNil(t, resolved.PersistedIssue, "resolved issue carries an explicit lifecycle state")
-	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_RESOLVED, resolved.PersistedIssue.State)
-	assert.NotNil(t, resolved.PersistedIssue.ResolvedAt)
+	require.NotNil(t, resolved.GetPersistedIssue(), "resolved issue carries an explicit lifecycle state")
+	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_RESOLVED, resolved.GetPersistedIssue().GetState())
+	assert.NotNil(t, resolved.GetPersistedIssue().ResolvedAt)
+	assert.Nil(t, resolved.GetExtra(), "resolved issues carry no extra")
+	assert.Contains(t, resolved.GetTags(), "cluster_id:cluster-uid-123")
+}
+
+func TestBuildHealthReports_EmptyStillSendsClusterReport(t *testing.T) {
+	reports := buildHealthReports(nil, nil, "cluster-uid", "")
+	require.Len(t, reports, 1, "an empty snapshot still sends the cluster liveness report, and no ccr report")
+	assert.Equal(t, resourceTypeCluster, reports[0].GetHost().GetResourceType())
+	assert.Equal(t, "cluster-uid", reports[0].GetHost().GetResourceId())
+	assert.Empty(t, reports[0].GetIssues())
+}
+
+func TestIssueExtra_PerIssueType(t *testing.T) {
+	tests := []struct {
+		name  string
+		issue componenthealth.ComponentIssue
+		want  map[string]any
+	}{
+		{
+			name: "oomkilled",
+			issue: componenthealth.ComponentIssue{
+				IssueType:    componenthealth.IssueOOMKilled,
+				AffectedPods: []string{"dca-1"},
+				Occurrences: []componenthealth.DetectedIssue{{
+					PodName: "dca-1", Container: "cluster-agent", Reason: "OOMKilled",
+					ExitCode: new(int32(137)), MemoryLimit: "256Mi", MemoryRequest: "128Mi",
+				}},
+			},
+			want: map[string]any{
+				"affected_pods": []any{"dca-1"}, "container": "cluster-agent", "reason": "OOMKilled",
+				"exit_code": float64(137), "memory_limit": "256Mi", "memory_request": "128Mi",
+			},
+		},
+		{
+			name: "crash looping",
+			issue: componenthealth.ComponentIssue{
+				IssueType:    componenthealth.IssueCrashLooping,
+				AffectedPods: []string{"dca-1"},
+				Occurrences: []componenthealth.DetectedIssue{{
+					PodName: "dca-1", Container: "cluster-agent", Reason: "CrashLoopBackOff",
+					Message: "panic: boom", ExitCode: new(int32(2)), RestartCount: 7,
+				}},
+			},
+			want: map[string]any{
+				"affected_pods": []any{"dca-1"}, "container": "cluster-agent", "reason": "CrashLoopBackOff",
+				"message": "panic: boom", "exit_code": float64(2), "restart_count": float64(7),
+			},
+		},
+		{
+			name: "unschedulable",
+			issue: componenthealth.ComponentIssue{
+				IssueType:    componenthealth.IssueUnschedulable,
+				AffectedPods: []string{"dca-1"},
+				Occurrences: []componenthealth.DetectedIssue{{
+					PodName: "dca-1", Reason: "Unschedulable", Message: "0/3 nodes are available",
+				}},
+			},
+			want: map[string]any{
+				"affected_pods": []any{"dca-1"}, "reason": "Unschedulable",
+				"scheduler_message": "0/3 nodes are available",
+			},
+		},
+		{
+			name: "image pull failure",
+			issue: componenthealth.ComponentIssue{
+				IssueType:    componenthealth.IssueImagePullFailure,
+				AffectedPods: []string{"clc-1"},
+				Occurrences: []componenthealth.DetectedIssue{{
+					PodName: "clc-1", Container: "cluster-checks-runner", Reason: "ImagePullBackOff",
+					Image: "gcr.io/datadoghq/agent:bogus", Message: "manifest unknown",
+				}},
+			},
+			want: map[string]any{
+				"affected_pods": []any{"clc-1"}, "container": "cluster-checks-runner", "reason": "ImagePullBackOff",
+				"image": "gcr.io/datadoghq/agent:bogus", "message": "manifest unknown",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			extra := issueExtra(tt.issue)
+			require.NotNil(t, extra)
+			assert.Equal(t, tt.want, extra.AsMap())
+		})
+	}
+}
+
+func TestIssueExtra_MultipleOccurrences(t *testing.T) {
+	issue := componenthealth.ComponentIssue{
+		IssueType:    componenthealth.IssueCrashLooping,
+		AffectedPods: []string{"dca-1", "dca-2"},
+		Occurrences: []componenthealth.DetectedIssue{
+			{PodName: "dca-1", Container: "cluster-agent", Reason: "CrashLoopBackOff", RestartCount: 6},
+			{PodName: "dca-2", Container: "cluster-agent", Reason: "HighRestartCount", RestartCount: 9},
+		},
+	}
+	got := issueExtra(issue).AsMap()
+	assert.Equal(t, "CrashLoopBackOff", got[extraReason], "top-level context comes from the first occurrence")
+	assert.Equal(t, []any{
+		map[string]any{"pod": "dca-1", "container": "cluster-agent", "reason": "CrashLoopBackOff", "restart_count": float64(6)},
+		map[string]any{"pod": "dca-2", "container": "cluster-agent", "reason": "HighRestartCount", "restart_count": float64(9)},
+	}, got[extraOccurrences])
 }
 
 func TestSnapshotEmitter_ClusterName(t *testing.T) {
@@ -189,10 +304,12 @@ func TestBuildHealthReport_NoClusterNameTag(t *testing.T) {
 		Severity:  componenthealth.SeverityHigh,
 		Namespace: "datadog",
 	}}
-	report := buildHealthReport(active, nil, "cluster-uid", "")
-	require.Len(t, report.Issues, 1)
-	for _, issue := range report.Issues {
-		for _, tag := range issue.Tags {
+	reports := buildHealthReports(active, nil, "cluster-uid", "")
+	require.Len(t, reports, 1)
+	report := reports[0]
+	require.Len(t, report.GetIssues(), 1)
+	for _, issue := range report.GetIssues() {
+		for _, tag := range issue.GetTags() {
 			assert.NotContains(t, tag, clusterNameTagKey+":", "no cluster name tag when name is empty")
 		}
 	}
@@ -214,14 +331,15 @@ func TestSnapshotEmitter_PostsJSON(t *testing.T) {
 		gotContentType string
 		gotMethod      string
 		gotPath        string
-		gotBody        []byte
+		gotBodies      [][]byte
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAPIKey = r.Header.Get(apiKeyHeaderKey)
 		gotContentType = r.Header.Get(contentTypeHeaderKey)
 		gotMethod = r.Method
 		gotPath = r.URL.Path
-		gotBody, _ = io.ReadAll(r.Body)
+		body, _ := io.ReadAll(r.Body)
+		gotBodies = append(gotBodies, body)
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
@@ -258,23 +376,33 @@ func TestSnapshotEmitter_PostsJSON(t *testing.T) {
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Equal(t, "/"+agenthealthPath, gotPath)
 	assert.Equal(t, "test-api-key", gotAPIKey)
-	assert.Equal(t, jsonContentType, gotContentType)
+	assert.Equal(t, jsonContentType, gotContentType) //nolint:testifylint // jsonContentType is an HTTP Content-Type header value, not JSON.
 
-	var report healthplatform.HealthReport
-	require.NoError(t, json.Unmarshal(gotBody, &report))
-	assert.Equal(t, "cluster-uid-xyz", report.Host.GetHostname(), "host identity is the kube-system UID")
-	require.Len(t, report.Issues, 2)
+	require.Len(t, gotBodies, 2, "one POST per resource kind")
+	var report, ccrReport healthplatform.HealthReport
+	require.NoError(t, json.Unmarshal(gotBodies[0], &report))
+	require.NoError(t, json.Unmarshal(gotBodies[1], &ccrReport))
+	assert.Equal(t, "cluster-uid-xyz", report.GetHost().GetHostname(), "host identity is the kube-system UID")
+	assert.Equal(t, resourceTypeCluster, report.GetHost().GetResourceType())
+	assert.Equal(t, "cluster-uid-xyz", report.GetHost().GetResourceId())
+	assert.Equal(t, resourceTypeCCR, ccrReport.GetHost().GetResourceType())
+	assert.Equal(t, "cluster-uid-xyz", ccrReport.GetHost().GetResourceId())
+	require.Len(t, report.GetIssues(), 1)
+	require.Len(t, ccrReport.GetIssues(), 1)
 
 	activeID := "datadog/" + constants.DefaultClusterAgentResourceSuffix + "/" + componenthealth.IssueOOMKilled
-	require.NotNil(t, report.Issues[activeID])
-	require.NotNil(t, report.Issues[activeID].PersistedIssue)
-	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_ACTIVE, report.Issues[activeID].PersistedIssue.State)
-	assert.Contains(t, report.Issues[activeID].Tags, "kube_cluster_name:test-cluster", "cluster name is an optional tag")
+	require.NotNil(t, report.GetIssues()[activeID])
+	require.NotNil(t, report.GetIssues()[activeID].GetPersistedIssue())
+	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_ACTIVE, report.GetIssues()[activeID].GetPersistedIssue().GetState())
+	assert.Contains(t, report.GetIssues()[activeID].GetTags(), "kube_cluster_name:test-cluster", "cluster name is an optional tag")
+	assert.Contains(t, report.GetIssues()[activeID].GetTags(), "cluster_id:cluster-uid-xyz")
+	require.NotNil(t, report.GetIssues()[activeID].GetExtra())
+	assert.Equal(t, []any{"dca-1"}, report.GetIssues()[activeID].GetExtra().AsMap()[extraAffectedPods])
 
 	resolvedID := "datadog/" + constants.DefaultClusterChecksRunnerResourceSuffix + "/" + componenthealth.IssueCrashLooping
-	require.NotNil(t, report.Issues[resolvedID])
-	require.NotNil(t, report.Issues[resolvedID].PersistedIssue)
-	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_RESOLVED, report.Issues[resolvedID].PersistedIssue.State)
+	require.NotNil(t, ccrReport.GetIssues()[resolvedID])
+	require.NotNil(t, ccrReport.GetIssues()[resolvedID].GetPersistedIssue())
+	assert.Equal(t, healthplatform.IssueState_ISSUE_STATE_RESOLVED, ccrReport.GetIssues()[resolvedID].GetPersistedIssue().GetState())
 }
 
 // TestSnapshotEmitter_SkipsWithoutCredentials verifies the emitter does not POST
@@ -295,7 +423,7 @@ func TestSnapshotEmitter_SkipsWithoutCredentials(t *testing.T) {
 	emitter.httpClient = srv.Client()
 
 	err := emitter.Snapshot(context.Background(), nil, nil)
-	assert.Error(t, err, "must return an error when credentials are missing")
+	require.Error(t, err, "must return an error when credentials are missing")
 	assert.False(t, posted, "must not POST when credentials are missing")
 }
 
@@ -320,7 +448,7 @@ func TestSnapshotEmitter_DeliveryObservability(t *testing.T) {
 
 	sentBefore := testutil.ToFloat64(metrics.ComponentHealthSnapshotsSent)
 	require.NoError(t, emitter.Snapshot(context.Background(), nil, nil))
-	assert.Equal(t, sentBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotsSent),
+	assert.InDelta(t, sentBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotsSent), 1e-9,
 		"a 2xx send increments snapshots_sent_total")
 	assert.Positive(t, testutil.ToFloat64(metrics.ComponentHealthLastSuccessfulSendTimestamp),
 		"a 2xx send stamps last_successful_send_timestamp")
@@ -337,7 +465,7 @@ func TestSnapshotEmitter_DeliveryObservability(t *testing.T) {
 
 	errBefore := testutil.ToFloat64(metrics.ComponentHealthSnapshotSendErrors.WithLabelValues("http_status"))
 	require.Error(t, emitter.Snapshot(context.Background(), nil, nil))
-	assert.Equal(t, errBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotSendErrors.WithLabelValues("http_status")),
+	assert.InDelta(t, errBefore+1, testutil.ToFloat64(metrics.ComponentHealthSnapshotSendErrors.WithLabelValues("http_status")), 1e-9,
 		"a non-2xx send increments snapshot_send_errors_total{reason=http_status}")
 	require.NotNil(t, emitter.lastSendOK)
 	assert.False(t, *emitter.lastSendOK, "delivery state is failing after a non-2xx send")

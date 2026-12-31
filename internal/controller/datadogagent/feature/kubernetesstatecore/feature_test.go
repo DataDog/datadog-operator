@@ -9,6 +9,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
@@ -22,10 +26,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
 	"github.com/DataDog/datadog-operator/pkg/utils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
 )
 
 const (
@@ -147,10 +147,26 @@ func Test_ksmFeature_Configure(t *testing.T) {
 				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.86.0").
 				WithClusterChecksRunnerImage("gcr.io/datadoghq/agent:7.86.0").
 				Build(),
+			FeatureOptions:       &feature.Options{ActivatedClusterChecksRunnerGroups: []string{componentccr.CoreGroupName}},
 			WantConfigure:        true,
 			Agent:                test.NewDefaultComponentTest().WithWantFunc(ksmAgentNodeWantFunc),
 			ClusterAgent:         test.NewDefaultComponentTest().WithWantFunc(func(t testing.TB, mgrInterface feature.PodTemplateManagers) {}),
 			WantDependenciesFunc: test.WantClusterRoleBindingSubject("-datadog-ksm-core-ccr", "datadog-cluster-checks-runner"),
+		},
+		{
+			Name: "ksm-core enabled, mixed mode, core group not activated yet: KSM RBAC stays on the Cluster Agent",
+			DDA: testutils.NewDatadogAgentBuilder().
+				WithName("datadog").
+				WithKSMEnabled(true).
+				WithClusterChecks(true, false).
+				WithCoreChecksRunnerDefault().
+				WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.86.0").
+				WithClusterChecksRunnerImage("gcr.io/datadoghq/agent:7.86.0").
+				Build(),
+			WantConfigure:        true,
+			Agent:                test.NewDefaultComponentTest().WithWantFunc(ksmAgentNodeWantFunc),
+			ClusterAgent:         test.NewDefaultComponentTest().WithWantFunc(func(t testing.TB, mgrInterface feature.PodTemplateManagers) {}),
+			WantDependenciesFunc: test.WantClusterRoleBindingSubject("-datadog-ksm-core-dca", "datadog-cluster-agent"),
 		},
 		{
 			Name: "ksm-core enabled, runners off, unrelated runner group: KSM RBAC stays on the Cluster Agent",
@@ -191,7 +207,7 @@ func Test_ksmFeature_Configure(t *testing.T) {
 				}).
 				Build(),
 			WantConfigure: true,
-			ClusterAgent:  ksmClusterAgentApiServerCacheWantFunc(),
+			ClusterAgent:  ksmClusterAgentAPIServerCacheWantFunc(),
 			Agent:         test.NewDefaultComponentTest().WithWantFunc(ksmAgentNodeWantFunc),
 		},
 		{
@@ -319,16 +335,17 @@ func ksmClusterAgentWantFunc(envOverrides ...*corev1.EnvVar) *test.ComponentTest
 			mgr := mgrInterface.(*fake.PodTemplateManagers)
 			dcaEnvVars := mgr.EnvVarMgr.EnvVarsByC[mergerfake.AllContainers]
 
-			want := []*corev1.EnvVar{
-				{
+			want := make([]*corev1.EnvVar, 0, 2+len(envOverrides))
+			want = append(want,
+				&corev1.EnvVar{
 					Name:  DDKubeStateMetricsCoreEnabled,
 					Value: "true",
 				},
-				{
+				&corev1.EnvVar{
 					Name:  DDKubeStateMetricsCoreConfigMap,
 					Value: "-kube-state-metrics-core-config",
 				},
-			}
+			)
 
 			want = append(want, envOverrides...)
 
@@ -339,7 +356,7 @@ func ksmClusterAgentWantFunc(envOverrides ...*corev1.EnvVar) *test.ComponentTest
 	)
 }
 
-func ksmClusterAgentApiServerCacheWantFunc() *test.ComponentTest {
+func ksmClusterAgentAPIServerCacheWantFunc() *test.ComponentTest {
 	return test.NewDefaultComponentTest().WithWantFunc(
 		func(t testing.TB, mgrInterface feature.PodTemplateManagers) {
 			mgr := mgrInterface.(*fake.PodTemplateManagers)
@@ -525,4 +542,32 @@ func withImageOverride(dda *v2alpha1.DatadogAgent, component v2alpha1.ComponentN
 	}
 	override.Image = &image
 	return dda
+}
+
+func Test_ksmFeature_CoreGroupVersionAppliesOnceActivated(t *testing.T) {
+	dda := testutils.NewDatadogAgentBuilder().
+		WithKSMEnabled(true).
+		WithClusterChecks(true, true).
+		WithCoreChecksRunnerDefault().
+		WithClusterChecksRunnerGroups([]componentccr.Group{{Name: componentccr.CoreGroupName, Override: &v2alpha1.DatadogAgentComponentOverride{Image: &v2alpha1.AgentImageConfig{Tag: "7.86.0"}}}}).
+		WithClusterAgentImage("gcr.io/datadoghq/cluster-agent:7.86.0").
+		WithClusterChecksRunnerImage("gcr.io/datadoghq/agent:7.45.0").
+		Build()
+
+	for _, tt := range []struct {
+		name      string
+		activated []string
+		want      bool
+	}{
+		{name: "core not activated: KSM runs on the 7.45 default runners", want: false},
+		{name: "core activated: KSM runs on the 7.86 core group", activated: []string{componentccr.CoreGroupName}, want: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := buildKSMFeature(&feature.Options{ActivatedClusterChecksRunnerGroups: tt.activated}).(*ksmFeature)
+			f.Configure(dda, &dda.Spec, nil)
+			assert.True(t, f.runInClusterChecksRunner)
+			assert.Equal(t, tt.want, f.collectAPIServiceMetrics)
+			assert.Equal(t, tt.want, f.collectCRDMetrics)
+		})
+	}
 }

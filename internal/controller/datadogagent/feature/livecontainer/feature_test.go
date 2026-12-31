@@ -8,9 +8,12 @@ package livecontainer
 import (
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
+
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/api/utils"
 	apiutils "github.com/DataDog/datadog-operator/api/utils"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
@@ -19,10 +22,6 @@ import (
 	"github.com/DataDog/datadog-operator/pkg/constants"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 	"github.com/DataDog/datadog-operator/pkg/testutils"
-
-	"github.com/google/go-cmp/cmp"
-	"github.com/stretchr/testify/assert"
-	corev1 "k8s.io/api/core/v1"
 )
 
 func TestLiveContainerFeature(t *testing.T) {
@@ -84,7 +83,7 @@ func testExpectedAgent(agentContainerName apicommon.AgentContainerName, runInCor
 			expectedAgentEnvs := []*corev1.EnvVar{
 				{
 					Name:  common.DDProcessConfigRunInCoreAgent,
-					Value: utils.BoolToString(&runInCoreAgent),
+					Value: apiutils.BoolToString(&runInCoreAgent),
 				},
 				{
 					Name:  common.DDContainerCollectionEnabled,

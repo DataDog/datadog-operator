@@ -51,11 +51,11 @@ func TestArchiveDir(t *testing.T) {
 		want, isFile := files[name]
 		assert.Equal(t, !isFile, entry.FileInfo().IsDir(), entry.Name)
 		if !isFile {
-			assert.Equal(t, uint16(zip.Store), entry.Method, entry.Name)
+			assert.Equal(t, zip.Store, entry.Method, entry.Name)
 			continue
 		}
 
-		assert.Equal(t, uint16(zip.Deflate), entry.Method, entry.Name)
+		assert.Equal(t, zip.Deflate, entry.Method, entry.Name)
 		content, err := entry.Open()
 		require.NoError(t, err)
 		data, err := io.ReadAll(content)
@@ -82,7 +82,7 @@ func TestArchiveDirSkipsNonRegularFiles(t *testing.T) {
 	require.NoError(t, err)
 	defer reader.Close()
 
-	names := []string{}
+	names := make([]string, 0, len(reader.File))
 	for _, entry := range reader.File {
 		names = append(names, entry.Name)
 	}
@@ -99,7 +99,7 @@ func TestArchiveDirKeepsExistingArchive(t *testing.T) {
 	existing := []byte("archive from a concurrent flare")
 	require.NoError(t, os.WriteFile(destination, existing, 0644))
 
-	assert.ErrorIs(t, archiveDir(src, destination), os.ErrExist)
+	require.ErrorIs(t, archiveDir(src, destination), os.ErrExist)
 
 	kept, err := os.ReadFile(destination)
 	require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestArchiveDirKeepsExistingArchive(t *testing.T) {
 func TestArchiveDirMissingSource(t *testing.T) {
 	destination := filepath.Join(t.TempDir(), "flare.zip")
 
-	assert.ErrorIs(t, archiveDir(filepath.Join(t.TempDir(), "absent"), destination), os.ErrNotExist)
+	require.ErrorIs(t, archiveDir(filepath.Join(t.TempDir(), "absent"), destination), os.ErrNotExist)
 
 	_, err := os.Stat(destination)
 	assert.True(t, os.IsNotExist(err), "a failed archive must not be left behind")
@@ -130,7 +130,7 @@ func TestArchiveDirUnreadableFile(t *testing.T) {
 
 	destination := filepath.Join(t.TempDir(), "flare.zip")
 
-	assert.Error(t, archiveDir(src, destination))
+	require.Error(t, archiveDir(src, destination))
 
 	_, err := os.Stat(destination)
 	assert.True(t, os.IsNotExist(err), "a failed archive must not be left behind")

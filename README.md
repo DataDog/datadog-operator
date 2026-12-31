@@ -70,6 +70,19 @@ The Datadog operator also allows you to:
 
 See the [deprecated configurations and migration guidelines][17] page.
 
+## Supported versions
+
+Only the latest minor release of the Datadog Operator is supported. For example, if
+Operator 1.33 is the latest minor, only Operator 1.33.x is supported, and 1.32.x and
+earlier receive no fixes.
+
+- Patch releases of the latest minor, for example 1.33.1, ship fixes that cannot wait for
+  the next minor release: high or critical severity vulnerabilities, severe bugs, and
+  updates of the default Agent and Cluster Agent versions to a release that fixes them.
+- Other fixes ship in the next minor release.
+
+To get fixes, upgrade to the latest minor release.
+
 ## How to contribute
 
 See the [How to Contribute page][9].

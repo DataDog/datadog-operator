@@ -72,6 +72,12 @@ Available Commands:
   upgrade     Upgrade the Datadog Cluster Agent version
 ```
 
+Use `-o name` with `leader` to print only the leader pod name, so you can use it in other commands:
+
+```console
+$ kubectl exec -it $(kubectl datadog clusteragent leader datadog-agent -o name) -- agent status
+```
+
 ### Validate sub-commands
 
 ```console
@@ -209,7 +215,7 @@ Flags:
 
 #### `autoscaling cluster uninstall`
 
-Removes Karpenter and the associated resources from an EKS cluster. Deletes the `NodePool` and `EC2NodeClass` resources it created, waits for the corresponding EC2 instances to terminate, uninstalls the Karpenter Helm release, cleans up IAM, and removes the CloudFormation stacks.
+Removes Karpenter and the associated resources from an EKS cluster. Deletes the `NodePool` and `EC2NodeClass` resources it created, waits for the corresponding EC2 instances to terminate and their Kubernetes nodes to be deleted, uninstalls the Karpenter Helm release, cleans up IAM, and removes the CloudFormation stacks.
 
 The nodes provisioned from the `NodePool` resources it created are drained and terminated in the process, so make sure the cluster has other capacity first; hand-created and third-party NodePools are left alone. Each step is independent and best-effort, so an interrupted run can simply be re-run.
 

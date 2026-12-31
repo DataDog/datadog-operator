@@ -7,6 +7,7 @@ package kaischeduler
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
@@ -19,6 +20,7 @@ import (
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature"
 	featureutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/feature/utils"
 	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/controller/utils/loglimit"
 	"github.com/DataDog/datadog-operator/pkg/utils"
 )
 
@@ -42,6 +44,8 @@ type kaiSchedulerFeature struct {
 	clusterAgentEnabled bool
 	// clusterAgentEvents is true when the Cluster Agent leader emits the PodGroup events.
 	clusterAgentEvents bool
+	// gpuTopology is set when the Cluster Agent reports the GPU topology of the KAI node pools.
+	gpuTopology *featureutils.GPUTopologyConfig
 	// gpuEnabled is true when GPU monitoring is enabled, so the node Agent maps KAI fractional GPUs.
 	gpuEnabled bool
 
@@ -88,15 +92,16 @@ func (f *kaiSchedulerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 			if utils.IsAboveMinVersion(clusterAgentVersion, clusterAgentEventsMinVersion, new(false)) {
 				f.clusterAgentEvents = true
 			} else {
-				f.logger.V(1).Info("KAI Scheduler PodGroup events in the Cluster Agent need a newer Cluster Agent; not enabling them",
+				loglimit.Throttle(f.logger).Info("KAI Scheduler PodGroup events in the Cluster Agent need a newer Cluster Agent; not enabling them",
 					"version", clusterAgentVersion, "minVersion", clusterAgentEventsMinVersion)
 			}
 		}
+		f.gpuTopology = featureutils.ResolveGPUTopologyConfig(f.logger, dda, clusterAgentVersion)
 		reqComp.ClusterAgent.IsRequired = new(true)
 		reqComp.ClusterAgent.Containers = []apicommon.AgentContainerName{apicommon.ClusterAgentContainerName}
 		f.clusterAgentServiceAccountName = constants.GetClusterAgentServiceAccount(dda.GetName(), ddaSpec)
 	} else {
-		f.logger.V(1).Info("KAI Scheduler PodGroup collection needs a newer Cluster Agent; not enabling it",
+		loglimit.Throttle(f.logger).Info("KAI Scheduler PodGroup collection needs a newer Cluster Agent; not enabling it",
 			"version", clusterAgentVersion, "minVersion", kaiSchedulerMinVersion)
 	}
 
@@ -107,7 +112,7 @@ func (f *kaiSchedulerFeature) Configure(dda metav1.Object, ddaSpec *v2alpha1.Dat
 			reqComp.Agent.IsRequired = new(true)
 			reqComp.Agent.Containers = []apicommon.AgentContainerName{apicommon.CoreAgentContainerName}
 		} else {
-			f.logger.V(1).Info("KAI Scheduler fractional GPU mapping needs a newer Agent; not enabling it",
+			loglimit.Throttle(f.logger).Info("KAI Scheduler fractional GPU mapping needs a newer Agent; not enabling it",
 				"version", agentVersion, "minVersion", kaiSchedulerMinVersion)
 		}
 	}
@@ -122,7 +127,11 @@ func (f *kaiSchedulerFeature) ManageDependencies(managers feature.ResourceManage
 		return nil
 	}
 
-	if err := managers.RBACManager().AddClusterPolicyRules(f.owner.GetNamespace(), getKAISchedulerRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, kaiSchedulerClusterAgentRBACPolicyRules); err != nil {
+	clusterAgentRules := kaiSchedulerClusterAgentRBACPolicyRules
+	if f.gpuTopology != nil {
+		clusterAgentRules = append(slices.Clone(clusterAgentRules), kaiSchedulerGPUTopologyClusterAgentRBACPolicyRules...)
+	}
+	if err := managers.RBACManager().AddClusterPolicyRulesByComponent(v2alpha1.ClusterAgentComponentName, f.owner.GetNamespace(), getKAISchedulerRBACResourceName(f.owner, common.ClusterAgentSuffix), f.clusterAgentServiceAccountName, clusterAgentRules); err != nil {
 		return fmt.Errorf("failed to add KAI Scheduler Cluster Agent RBAC: %w", err)
 	}
 	return nil
@@ -144,6 +153,15 @@ func (f *kaiSchedulerFeature) ManageClusterAgent(managers feature.PodTemplateMan
 			Name:  DDClusterAgentKAISchedulerEventsEnabled,
 			Value: "true",
 		})
+	}
+	if f.gpuTopology != nil {
+		envVars, err := f.gpuTopology.EnvVars()
+		if err != nil {
+			return err
+		}
+		for _, envVar := range envVars {
+			managers.EnvVar().AddEnvVarToContainer(apicommon.ClusterAgentContainerName, envVar)
+		}
 	}
 	return nil
 }

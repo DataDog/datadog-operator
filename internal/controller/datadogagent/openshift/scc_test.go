@@ -156,7 +156,7 @@ func TestSARAuthorizer_APIError(t *testing.T) {
 	allowed, err := auth.CanUseSCC(context.Background(), testNamespace, testSA, RequiredSCCName)
 
 	require.Error(t, err)
-	assert.ErrorIs(t, err, wantErr)
+	require.ErrorIs(t, err, wantErr)
 	assert.False(t, allowed, "a failed check must not be reported as authorized")
 }
 

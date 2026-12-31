@@ -28,7 +28,6 @@ import (
 	ctrutils "github.com/DataDog/datadog-operator/pkg/controller/utils"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/comparison"
 	"github.com/DataDog/datadog-operator/pkg/controller/utils/condition"
-	"github.com/DataDog/datadog-operator/pkg/controller/utils/datadog"
 	"github.com/DataDog/datadog-operator/pkg/datadogclient"
 )
 
@@ -52,7 +51,7 @@ type Reconciler struct {
 func NewReconciler(client client.Client, credsManager *config.CredentialManager, scheme *runtime.Scheme, log logr.Logger, recorder record.EventRecorder) *Reconciler {
 	return &Reconciler{
 		client:        client,
-		datadogClient: datadogclient.InitDashboardClient(),
+		datadogClient: datadogclient.InitDashboardClient(credsManager),
 		credsManager:  credsManager,
 		scheme:        scheme,
 		log:           log,
@@ -194,7 +193,7 @@ func (r *Reconciler) update(auth context.Context, logger logr.Logger, instance *
 		return err
 	}
 
-	event := buildEventInfo(instance.Name, instance.Namespace, datadog.UpdateEvent)
+	event := buildEventInfo(instance.Name, instance.Namespace, utils.UpdateEvent)
 	r.recordEvent(instance, event)
 
 	// Set condition and status
@@ -216,7 +215,7 @@ func (r *Reconciler) create(auth context.Context, logger logr.Logger, instance *
 		updateErrStatus(status, now, v1alpha1.DatadogDashboardSyncStatusCreateError, "CreatingDashboard", err)
 		return err
 	}
-	event := buildEventInfo(instance.Name, instance.Namespace, datadog.CreationEvent)
+	event := buildEventInfo(instance.Name, instance.Namespace, utils.CreationEvent)
 	r.recordEvent(instance, event)
 
 	// Add static information to status
@@ -271,7 +270,7 @@ func (r *Reconciler) updateStatusIfNeeded(logger logr.Logger, instance *v1alpha1
 }
 
 // buildEventInfo creates a new EventInfo instance.
-func buildEventInfo(name, ns string, eventType datadog.EventType) utils.EventInfo {
+func buildEventInfo(name, ns string, eventType utils.EventType) utils.EventInfo {
 	return utils.BuildEventInfo(name, ns, datadogDashboardKind, eventType)
 }
 

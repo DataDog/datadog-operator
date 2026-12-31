@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 
 	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
 	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
@@ -220,7 +219,7 @@ func TestStripLinuxOnly_ClearsLinuxSecurityContext(t *testing.T) {
 						Capabilities:           &corev1.Capabilities{Add: []corev1.Capability{"SYS_ADMIN"}},
 						SeccompProfile:         &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeLocalhost},
 						SELinuxOptions:         &corev1.SELinuxOptions{Level: "s0"},
-						ReadOnlyRootFilesystem: ptr.To(true),
+						ReadOnlyRootFilesystem: new(true),
 					},
 				},
 			},
@@ -239,7 +238,8 @@ func TestStripLinuxOnly_RemovesAllAppArmorAnnotations(t *testing.T) {
 			Annotations: map[string]string{
 				"container.apparmor.security.beta.kubernetes.io/system-probe": "localhost/system-probe",
 				"container.apparmor.security.beta.kubernetes.io/agent":        "runtime/default",
-				"ad.datadoghq.com/tags":                                       "{}",
+
+				"ad.datadoghq.com/tags": "{}",
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -537,7 +537,7 @@ func TestApplyWindowsPodTransformation(t *testing.T) {
 						{Name: "auth", MountPath: "/etc/datadog-agent/auth"},
 					},
 					Env:             []corev1.EnvVar{{Name: "DD_DOGSTATSD_SOCKET", Value: "/var/run/dsd.socket"}},
-					SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(true)},
+					SecurityContext: &corev1.SecurityContext{ReadOnlyRootFilesystem: new(true)},
 				},
 				{Name: string(apicommon.TraceAgentContainerName), Image: "gcr.io/datadoghq/agent:7.80.2"},
 				{Name: string(apicommon.SystemProbeContainerName), Image: "gcr.io/datadoghq/agent:7.80.2"},
@@ -707,10 +707,10 @@ func TestApplyWindowsPodTransformation_StripsFIPSEnv(t *testing.T) {
 func TestStripLinuxSecurityContext_WindowsOptionsOnly(t *testing.T) {
 	user := "ContainerUser"
 	sc := &corev1.SecurityContext{
-		RunAsUser:                ptr.To[int64](0),
-		RunAsNonRoot:             ptr.To(true),
-		Privileged:               ptr.To(true),
-		AllowPrivilegeEscalation: ptr.To(true),
+		RunAsUser:                new(int64(0)),
+		RunAsNonRoot:             new(true),
+		Privileged:               new(true),
+		AllowPrivilegeEscalation: new(true),
 		WindowsOptions:           &corev1.WindowsSecurityContextOptions{RunAsUserName: &user},
 	}
 	got := stripLinuxSecurityContext(sc)
@@ -723,7 +723,7 @@ func TestStripLinuxSecurityContext_WindowsOptionsOnly(t *testing.T) {
 	assert.Equal(t, "ContainerUser", *got.WindowsOptions.RunAsUserName)
 
 	// Only-Linux context collapses to nil.
-	assert.Nil(t, stripLinuxSecurityContext(&corev1.SecurityContext{Privileged: ptr.To(true)}))
+	assert.Nil(t, stripLinuxSecurityContext(&corev1.SecurityContext{Privileged: new(true)}))
 }
 
 // hostNetwork (Linux host networking) is not supported by ServerCore Windows containers and

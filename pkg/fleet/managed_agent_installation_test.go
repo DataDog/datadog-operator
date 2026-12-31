@@ -14,6 +14,8 @@ import (
 	pbgo "github.com/DataDog/datadog-agent/pkg/proto/pbgo/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -134,9 +136,9 @@ func (c *managedAgentInstallationTestClient) Create(ctx context.Context, obj cli
 func (c *managedAgentInstallationTestClient) Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error {
 	if _, ok := obj.(*v2alpha1.DatadogAgent); ok {
 		profile := &v1alpha1.DatadogAgentProfile{}
-		if err := c.Client.Get(ctx, managedAgentInstallationWindowsProfileKey, profile); err == nil {
-			if err := c.Client.Delete(ctx, profile); err != nil && !apierrors.IsNotFound(err) {
-				return err
+		if err := c.Get(ctx, managedAgentInstallationWindowsProfileKey, profile); err == nil {
+			if deleteErr := c.Client.Delete(ctx, profile); deleteErr != nil && !apierrors.IsNotFound(deleteErr) {
+				return deleteErr
 			}
 		} else if !apierrors.IsNotFound(err) {
 			return err
@@ -1205,6 +1207,8 @@ func testManagedAgentInstallationCommand(t *testing.T, operationID string, desir
 func testManagedAgentInstallationDaemon(rcState []*pbgo.PackageState, objects ...client.Object) (*Daemon, client.Client, *mockRCClient) {
 	scheme := testFleetScheme()
 	_ = corev1.AddToScheme(scheme)
+	_ = appsv1.AddToScheme(scheme)
+	_ = admissionregistrationv1.AddToScheme(scheme)
 	_ = rbacv1.AddToScheme(scheme)
 	_ = apiregistrationv1.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)

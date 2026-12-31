@@ -7,19 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
-	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
-	"github.com/DataDog/datadog-operator/pkg/agentprofile"
-	"github.com/DataDog/datadog-operator/pkg/config"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes"
-
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -30,6 +19,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+
+	apicommon "github.com/DataDog/datadog-operator/api/datadoghq/common"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
+	"github.com/DataDog/datadog-operator/pkg/agentprofile"
+	"github.com/DataDog/datadog-operator/pkg/config"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
 const defaultProvider = kubernetes.DefaultProvider
@@ -187,7 +186,7 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
-							Replicas: ptr.To[int32](10),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -203,8 +202,8 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.NodeAgentComponentName: {
-							Name:     ptr.To("bar"),
-							Replicas: ptr.To[int32](10),
+							Name:     new("bar"),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -220,8 +219,8 @@ func Test_getDaemonSetNameFromDatadogAgent(t *testing.T) {
 				Spec: datadoghqv2alpha1.DatadogAgentSpec{
 					Override: map[datadoghqv2alpha1.ComponentName]*datadoghqv2alpha1.DatadogAgentComponentOverride{
 						datadoghqv2alpha1.ClusterAgentComponentName: {
-							Name:     ptr.To("bar"),
-							Replicas: ptr.To[int32](10),
+							Name:     new("bar"),
+							Replicas: new(int32(10)),
 						},
 					},
 				},
@@ -247,8 +246,6 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 		description    string
 		profilesByNode map[string]types.NamespacedName
 		nodes          []client.Object
-		// legacyLabelInUse simulates DaemonSets still selecting with the legacy label.
-		legacyLabelInUse bool
 		// getErr, when set, is returned by every Get call.
 		getErr         error
 		wantErr        bool
@@ -293,11 +290,11 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": nil,
 			},
@@ -337,19 +334,19 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-default",
 						Labels: map[string]string{
-							agentprofile.NodeLabelKey("foo"): "profile-1",
-							"foo":                            "bar",
+							constants.ProfileLabelKey: "profile-1",
+							"foo":                     "bar",
 						},
 					},
 				},
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": {
 					"foo": "bar",
@@ -394,20 +391,20 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-default",
 						Labels: map[string]string{
-							agentprofile.NodeLabelKey("foo"): "profile-1",
-							agentprofile.OldProfileLabelKey:  "profile-2",
-							"foo":                            "bar",
+							constants.ProfileLabelKey:       "profile-1",
+							agentprofile.OldProfileLabelKey: "profile-2",
+							"foo":                           "bar",
 						},
 					},
 				},
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": {
 					"foo": "bar",
@@ -436,8 +433,8 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-1",
 						Labels: map[string]string{
-							"1":                              "1",
-							agentprofile.NodeLabelKey("foo"): "profile-2",
+							"1":                       "1",
+							constants.ProfileLabelKey: "profile-2",
 						},
 					},
 				},
@@ -453,20 +450,20 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-default",
 						Labels: map[string]string{
-							agentprofile.NodeLabelKey("foo"): "profile-1",
-							agentprofile.OldProfileLabelKey:  "profile-2",
-							"foo":                            "bar",
+							constants.ProfileLabelKey:       "profile-1",
+							agentprofile.OldProfileLabelKey: "profile-2",
+							"foo":                           "bar",
 						},
 					},
 				},
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": {
 					"foo": "bar",
@@ -495,8 +492,8 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-1",
 						Labels: map[string]string{
-							"1":                              "1",
-							agentprofile.NodeLabelKey("foo"): "profile-1",
+							"1":                       "1",
+							constants.ProfileLabelKey: "profile-1",
 						},
 					},
 				},
@@ -504,7 +501,7 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-2",
 						Labels: map[string]string{
-							agentprofile.NodeLabelKey("foo"): "profile-2",
+							constants.ProfileLabelKey: "profile-2",
 						},
 					},
 				},
@@ -519,11 +516,11 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": {
 					"foo": "bar",
@@ -552,9 +549,9 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-1",
 						Labels: map[string]string{
-							"1":                              "1",
-							agentprofile.NodeLabelKey("foo"): "profile-1",
-							agentprofile.OldProfileLabelKey:  "profile-2",
+							"1":                             "1",
+							constants.ProfileLabelKey:       "profile-1",
+							agentprofile.OldProfileLabelKey: "profile-2",
 						},
 					},
 				},
@@ -562,7 +559,7 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-2",
 						Labels: map[string]string{
-							agentprofile.NodeLabelKey("foo"): "profile-2",
+							constants.ProfileLabelKey: "profile-2",
 						},
 					},
 				},
@@ -570,19 +567,19 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-default",
 						Labels: map[string]string{
-							"foo":                            "bar",
-							agentprofile.NodeLabelKey("foo"): "profile-2",
+							"foo":                     "bar",
+							constants.ProfileLabelKey: "profile-2",
 						},
 					},
 				},
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": {
 					"foo": "bar",
@@ -611,8 +608,8 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "node-1",
 						Labels: map[string]string{
-							"1":                              "1",
-							agentprofile.NodeLabelKey("foo"): "profile-2",
+							"1":                       "1",
+							constants.ProfileLabelKey: "profile-2",
 						},
 					},
 				},
@@ -633,11 +630,11 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			},
 			wantNodeLabels: map[string]map[string]string{
 				"node-1": {
-					agentprofile.NodeLabelKey("foo"): "profile-1",
-					"1":                              "1",
+					constants.ProfileLabelKey: "profile-1",
+					"1":                       "1",
 				},
 				"node-2": {
-					agentprofile.NodeLabelKey("foo"): "profile-2",
+					constants.ProfileLabelKey: "profile-2",
 				},
 				"node-default": {
 					"foo": "bar",
@@ -650,45 +647,9 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 				"node": {Name: "default"},
 			},
 			nodes: []client.Object{&corev1.Node{ObjectMeta: metav1.ObjectMeta{
-				Name: "node", Labels: map[string]string{agentprofile.NodeLabelKey("foo"): "profile"},
+				Name: "node", Labels: map[string]string{constants.ProfileLabelKey: "profile"},
 			}}},
 			wantNodeLabels: map[string]map[string]string{"node": nil},
-		},
-		{
-			name:        "keep legacy label while a DaemonSet still selects with it",
-			description: "removing the legacy label before the DaemonSets migrate evicts every profile pod at once",
-			profilesByNode: map[string]types.NamespacedName{
-				"node-profile": {Namespace: "foo", Name: "profile"},
-				"node-default": {Name: "default"},
-			},
-			nodes: []client.Object{
-				&corev1.Node{ObjectMeta: metav1.ObjectMeta{
-					Name: "node-profile", Labels: map[string]string{constants.ProfileLabelKey: "profile"},
-				}},
-				&corev1.Node{ObjectMeta: metav1.ObjectMeta{
-					Name: "node-default", Labels: map[string]string{constants.ProfileLabelKey: "old-profile"},
-				}},
-			},
-			legacyLabelInUse: true,
-			wantNodeLabels: map[string]map[string]string{
-				"node-profile": {
-					constants.ProfileLabelKey:        "profile",
-					agentprofile.NodeLabelKey("foo"): "profile",
-				},
-				"node-default": {constants.ProfileLabelKey: "old-profile"},
-			},
-		},
-		{
-			name: "remove legacy label once DaemonSets use the namespace-scoped label",
-			profilesByNode: map[string]types.NamespacedName{
-				"node-profile": {Namespace: "foo", Name: "profile"},
-			},
-			nodes: []client.Object{&corev1.Node{ObjectMeta: metav1.ObjectMeta{
-				Name: "node-profile", Labels: map[string]string{constants.ProfileLabelKey: "profile"},
-			}}},
-			wantNodeLabels: map[string]map[string]string{
-				"node-profile": {agentprofile.NodeLabelKey("foo"): "profile"},
-			},
 		},
 		{
 			name:        "node removed before get is skipped",
@@ -701,7 +662,7 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 				&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}},
 			},
 			wantNodeLabels: map[string]map[string]string{
-				"node-1": {agentprofile.NodeLabelKey("foo"): "profile-1"},
+				"node-1": {constants.ProfileLabelKey: "profile-1"},
 			},
 		},
 		{
@@ -737,16 +698,16 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 				client: fakeClient,
 			}
 
-			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, "foo", tt.legacyLabelInUse)
+			err := r.labelNodesWithProfiles(ctx, tt.profilesByNode, nil)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 
 			nodeList := &corev1.NodeList{}
 			err = fakeClient.List(ctx, nodeList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Len(t, nodeList.Items, len(tt.wantNodeLabels))
 
 			for _, node := range nodeList.Items {
@@ -756,6 +717,53 @@ func Test_labelNodesWithProfiles(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_labelNodesWithProfiles_ReusesPrefetchedNodes(t *testing.T) {
+	sch := runtime.NewScheme()
+	_ = corev1.AddToScheme(sch)
+	ctx := context.Background()
+
+	nodes := []corev1.Node{
+		{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "node-steady",
+				Labels: map[string]string{constants.ProfileLabelKey: "p1"},
+			},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "node-update",
+				Labels: map[string]string{"existing": "val"},
+			},
+		},
+	}
+
+	getCalls := 0
+	fakeClient := fake.NewClientBuilder().
+		WithScheme(sch).
+		WithObjects(&nodes[0], &nodes[1]).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				getCalls++
+				return c.Get(ctx, key, obj, opts...)
+			},
+		}).
+		Build()
+
+	r := &Reconciler{client: fakeClient}
+	profilesByNode := map[string]types.NamespacedName{
+		"node-steady": {Namespace: "foo", Name: "p1"},
+		"node-update": {Namespace: "foo", Name: "p2"},
+	}
+
+	err := r.labelNodesWithProfiles(ctx, profilesByNode, nodes)
+	require.NoError(t, err)
+	assert.Equal(t, 0, getCalls, "expected zero client.Get calls when all nodes are in prefetched slice")
+
+	updated := &corev1.Node{}
+	require.NoError(t, fakeClient.Get(ctx, types.NamespacedName{Name: "node-update"}, updated))
+	assert.Equal(t, map[string]string{"existing": "val", constants.ProfileLabelKey: "p2"}, updated.Labels)
 }
 
 func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {
@@ -1136,11 +1144,11 @@ func Test_cleanupPodsForProfilesThatNoLongerApply(t *testing.T) {
 			}
 
 			err := r.cleanupPodsForProfilesThatNoLongerApply(ctx, tt.profilesByNode, tt.ddaNamespace)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			podList := &corev1.PodList{}
 			err = fakeClient.List(ctx, podList)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Len(t, podList.Items, len(tt.wantPods))
 			assert.Equal(t, tt.wantPods, podList.Items)
 		})
@@ -1253,7 +1261,7 @@ func Test_cleanupPodsForProfilesThatNoLongerApply_withPodCache(t *testing.T) {
 	cachedPods := make([]client.Object, 0, len(fullPods))
 	for _, pod := range fullPods {
 		cached, err := transform(pod.DeepCopyObject())
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		cachedPods = append(cachedPods, cached.(client.Object))
 	}
 

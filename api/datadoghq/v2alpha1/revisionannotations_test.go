@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"k8s.io/utils/ptr"
 )
 
 func TestDatadogAnnotations_FiltersTransientSignals(t *testing.T) {
@@ -49,7 +48,7 @@ func TestDatadogAnnotations_NilForEmptyFilteredSet(t *testing.T) {
 // thing and the pin would silently mis-detect drift.
 func TestComputeSpecHash_MatchesRevisionSnapshotBytes(t *testing.T) {
 	spec := DatadogAgentSpec{
-		Global: &GlobalConfig{ClusterName: ptr.To("test-cluster")},
+		Global: &GlobalConfig{ClusterName: new("test-cluster")},
 	}
 	annotations := map[string]string{
 		"preview.datadoghq.com/feature":   "on",
@@ -67,7 +66,7 @@ func TestComputeSpecHash_MatchesRevisionSnapshotBytes(t *testing.T) {
 
 func TestComputeSpecHash_IgnoresTransientAnnotations(t *testing.T) {
 	spec := DatadogAgentSpec{
-		Global: &GlobalConfig{ClusterName: ptr.To("test-cluster")},
+		Global: &GlobalConfig{ClusterName: new("test-cluster")},
 	}
 
 	// The pin annotation itself is written onto the same object it describes,

@@ -2156,6 +2156,12 @@ spec:
                   type: object
                 service:
                   properties:
+                    trafficDistribution:
+                      enum:
+                        - PreferClose
+                        - PreferSameZone
+                        - PreferSameNode
+                      type: string
                     type:
                       default: ClusterIP
                       enum:

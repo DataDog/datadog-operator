@@ -427,7 +427,7 @@ func TestReconcile_Deletion(t *testing.T) {
 
 	// Verify CSIDriver was deleted
 	err = c.Get(ctx, types.NamespacedName{Name: csiDriverName}, csiDriver)
-	assert.True(t, err != nil, "CSIDriver should be deleted")
+	require.Error(t, err, "CSIDriver should be deleted")
 
 	// Verify finalizer was removed
 	err = c.Get(ctx, types.NamespacedName{Name: testName, Namespace: testNamespace}, instance)
@@ -682,8 +682,8 @@ func TestReconcile_CSIDriverSpecDriftIsReconciled(t *testing.T) {
 	require.NoError(t, err)
 
 	// These are opposite of the default
-	csiDriver.Spec.AttachRequired = ptr.To(true)
-	csiDriver.Spec.PodInfoOnMount = ptr.To(false)
+	csiDriver.Spec.AttachRequired = new(true)
+	csiDriver.Spec.PodInfoOnMount = new(false)
 	csiDriver.Spec.VolumeLifecycleModes = []storagev1.VolumeLifecycleMode{storagev1.VolumeLifecyclePersistent}
 	csiDriver.Annotations = nil
 	err = c.Update(ctx, csiDriver)
@@ -758,20 +758,20 @@ func TestResolveImages_Registry(t *testing.T) {
 		},
 		{
 			name:          "registry redirects the driver but not the registrar",
-			spec:          v1alpha1.DatadogCSIDriverSpec{Registry: ptr.To("private.example.com/datadog")},
+			spec:          v1alpha1.DatadogCSIDriverSpec{Registry: new("private.example.com/datadog")},
 			wantDriver:    privateDriverImage,
 			wantRegistrar: defaultRegistrarImage,
 		},
 		{
 			name:          "empty registry falls back to the default Datadog registry",
-			spec:          v1alpha1.DatadogCSIDriverSpec{Registry: ptr.To("")},
+			spec:          v1alpha1.DatadogCSIDriverSpec{Registry: new("")},
 			wantDriver:    defaultDriverImage,
 			wantRegistrar: defaultRegistrarImage,
 		},
 		{
 			name: "registry applies to a tag-only image override",
 			spec: v1alpha1.DatadogCSIDriverSpec{
-				Registry:       ptr.To("private.example.com/datadog"),
+				Registry:       new("private.example.com/datadog"),
 				CSIDriverImage: &v2alpha1.AgentImageConfig{Tag: "9.9.9"},
 			},
 			wantDriver:    "private.example.com/datadog/csi-driver:9.9.9",
@@ -780,7 +780,7 @@ func TestResolveImages_Registry(t *testing.T) {
 		{
 			name: "a full image override wins over the registry",
 			spec: v1alpha1.DatadogCSIDriverSpec{
-				Registry:       ptr.To("private.example.com/datadog"),
+				Registry:       new("private.example.com/datadog"),
 				CSIDriverImage: &v2alpha1.AgentImageConfig{Name: "other.example.com/dd/csi-driver:9.9.9"},
 			},
 			wantDriver:    "other.example.com/dd/csi-driver:9.9.9",
@@ -789,7 +789,7 @@ func TestResolveImages_Registry(t *testing.T) {
 		{
 			name: "the registrar is relocated through registrarImage only",
 			spec: v1alpha1.DatadogCSIDriverSpec{
-				Registry:       ptr.To("private.example.com/datadog"),
+				Registry:       new("private.example.com/datadog"),
 				RegistrarImage: &v2alpha1.AgentImageConfig{Name: "private.example.com/sig-storage/csi-node-driver-registrar:v2.0.1"},
 			},
 			wantDriver:    privateDriverImage,
@@ -806,7 +806,7 @@ func TestResolveImages_Registry(t *testing.T) {
 		{
 			name:          "autopilot forces GCR over a non-GCR registry",
 			annotations:   map[string]string{kubernetes.ProviderAnnotationKey: kubernetes.GKEAutopilotProvider},
-			spec:          v1alpha1.DatadogCSIDriverSpec{Registry: ptr.To("private.example.com/datadog")},
+			spec:          v1alpha1.DatadogCSIDriverSpec{Registry: new("private.example.com/datadog")},
 			wantDriver:    gcrDriverImage,
 			wantRegistrar: defaultRegistrarImage,
 		},
@@ -832,7 +832,7 @@ func TestResolveImages_Registry(t *testing.T) {
 
 	// The resolved images reach the DaemonSet containers.
 	instance := defaultCSIDriverCR()
-	instance.Spec.Registry = ptr.To("private.example.com/datadog")
+	instance.Spec.Registry = new("private.example.com/datadog")
 	ds := buildDaemonSet(instance)
 	require.Len(t, ds.Spec.Template.Spec.Containers, 2)
 	assert.Equal(t, privateDriverImage, ds.Spec.Template.Spec.Containers[0].Image)

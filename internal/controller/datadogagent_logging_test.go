@@ -125,7 +125,7 @@ func testDatadogAgentReconcileLogging(t *testing.T, simulateCacheLag bool) {
 	if simulateCacheLag {
 		r.Client = delayedCache
 	}
-	require.NoError(t, r.SetupWithManager(mgr, nil))
+	require.NoError(t, r.SetupWithManager(mgr))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

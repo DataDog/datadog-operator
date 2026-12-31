@@ -9,8 +9,6 @@ import (
 	"reflect"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -150,7 +148,7 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		Config: &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				GPU: &v2alpha1.GPUFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				},
 			},
 		},
@@ -160,8 +158,8 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		Config: &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				GPU: &v2alpha1.GPUFeatureConfig{
-					Enabled:        ptr.To(true),
-					PrivilegedMode: ptr.To(true),
+					Enabled:        new(true),
+					PrivilegedMode: new(true),
 				},
 			},
 		},
@@ -171,12 +169,12 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		Config: &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				HostProfiler: &v2alpha1.HostProfilerFeatureConfig{
-					Enabled:     ptr.To(true),
-					RunAsRoot:   ptr.To(false),
-					SELinuxType: ptr.To("custom_t"),
+					Enabled:     new(true),
+					RunAsRoot:   new(false),
+					SELinuxType: new("custom_t"),
 					Seccomp: &v2alpha1.HostProfilerSeccompConfig{
-						Enabled:        ptr.To(true),
-						LoggingEnabled: ptr.To(true),
+						Enabled:        new(true),
+						LoggingEnabled: new(true),
 					},
 				},
 			},
@@ -187,9 +185,9 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		Config: &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				APM: &v2alpha1.APMFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 					SingleStepInstrumentation: &v2alpha1.SingleStepInstrumentation{
-						Enabled:           ptr.To(true),
+						Enabled:           new(true),
 						EnabledNamespaces: []string{"gpu"},
 					},
 				},
@@ -201,7 +199,7 @@ func TestIsValidDatadogAgentProfile(t *testing.T) {
 		Config: &v2alpha1.DatadogAgentSpec{
 			Features: &v2alpha1.DatadogFeatures{
 				NPM: &v2alpha1.NPMFeatureConfig{
-					Enabled: ptr.To(true),
+					Enabled: new(true),
 				},
 			},
 		},
@@ -311,11 +309,10 @@ func TestValidateDatadogAgentProfileFeaturesAllowlist(t *testing.T) {
 		"HostProfiler": {},
 	}
 
-	featuresType := reflect.TypeOf(v2alpha1.DatadogFeatures{})
-	for i := 0; i < featuresType.NumField(); i++ {
-		field := featuresType.Field(i)
+	featuresType := reflect.TypeFor[v2alpha1.DatadogFeatures]()
+	for field := range featuresType.Fields() {
 		t.Run(field.Name, func(t *testing.T) {
-			if !assert.Equal(t, reflect.Ptr, field.Type.Kind(), "DatadogFeatures fields should be pointer types") {
+			if !assert.Equal(t, reflect.Pointer, field.Type.Kind(), "DatadogFeatures fields should be pointer types") {
 				return
 			}
 
@@ -351,9 +348,8 @@ func TestValidateDatadogAgentProfileComponentOverrideAllowlist(t *testing.T) {
 		"Volumes":           {},
 	}
 
-	overrideType := reflect.TypeOf(v2alpha1.DatadogAgentComponentOverride{})
-	for i := 0; i < overrideType.NumField(); i++ {
-		field := overrideType.Field(i)
+	overrideType := reflect.TypeFor[v2alpha1.DatadogAgentComponentOverride]()
+	for field := range overrideType.Fields() {
 		t.Run(field.Name, func(t *testing.T) {
 			override := &v2alpha1.DatadogAgentComponentOverride{}
 			setConfiguredField(t, reflect.ValueOf(override).Elem().FieldByName(field.Name))
@@ -386,9 +382,8 @@ func TestValidateDatadogAgentProfileContainerOverrideAllowlist(t *testing.T) {
 		"VolumeMounts": {},
 	}
 
-	containerType := reflect.TypeOf(v2alpha1.DatadogAgentGenericContainer{})
-	for i := 0; i < containerType.NumField(); i++ {
-		field := containerType.Field(i)
+	containerType := reflect.TypeFor[v2alpha1.DatadogAgentGenericContainer]()
+	for field := range containerType.Fields() {
 		t.Run(field.Name, func(t *testing.T) {
 			containerOverride := &v2alpha1.DatadogAgentGenericContainer{}
 			setConfiguredField(t, reflect.ValueOf(containerOverride).Elem().FieldByName(field.Name))
@@ -436,7 +431,7 @@ func setConfiguredField(t *testing.T, fieldValue reflect.Value) {
 	switch fieldValue.Kind() {
 	case reflect.Map:
 		fieldValue.Set(reflect.MakeMap(fieldValue.Type()))
-	case reflect.Ptr:
+	case reflect.Pointer:
 		fieldValue.Set(reflect.New(fieldValue.Type().Elem()))
 	case reflect.Slice:
 		fieldValue.Set(reflect.MakeSlice(fieldValue.Type(), 0, 0))

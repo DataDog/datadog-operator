@@ -4,7 +4,7 @@ This document contains detailed information about installing the Datadog Operato
 
 ## Prerequisites
 
-- **Kubernetes Cluster version >= v1.20.X**: Tests were performed on Kubernetes versions >= `1.20.0`. It is expected to work on versions `>= v1.11.0`, but for earlier versions the Operator may not work as expected because of limited CRD support.
+- **Kubernetes cluster**: each release supports the Kubernetes versions its end-to-end tests run on, from the lowest to the highest version listed in [`.gitlab/ci/e2e-kubernetes-versions.yml`](../.gitlab/ci/e2e-kubernetes-versions.yml). Older Kubernetes versions may work, but they are not actively tested. For an earlier Operator release, see this page at that release's tag, which states the Kubernetes versions it was tested on.
 - **[Helm][1]** for deploying the Datadog Operator
 - **[`kubectl` CLI][2]** for installing the Datadog Agent
 
@@ -173,7 +173,7 @@ default applies.
 | Introspection           | `--introspectionEnabled`          | `DD_INTROSPECTION_ENABLED`               | `false` |
 | RemoteConfig            | `--remoteConfigEnabled`           | `DD_REMOTE_CONFIG_ENABLED`               | `false` |
 | RemoteUpdates           | `--remoteUpdatesEnabled`          | `DD_REMOTE_UPDATES_ENABLED`              | `false` |
-| OperatorMetrics         | `--operatorMetricsEnabled`        | `DD_OPERATOR_METRICS_ENABLED`            | `true`  |
+| OperatorMetrics (deprecated, no-op) | `--operatorMetricsEnabled`    | `DD_OPERATOR_METRICS_ENABLED`            | `true`  |
 | UntaintController       | `--untaintControllerEnabled`      | `DD_UNTAINT_CONTROLLER_ENABLED`          | `false` |
 | UntaintWaitForCSIDriver | `--untaintControllerWaitForCSIDriver` | `DD_UNTAINT_CONTROLLER_WAIT_FOR_CSI_DRIVER` | `false` |
 
@@ -192,12 +192,15 @@ Other operator startup options can also be configured via environment variable:
 | Monitor requeue period     | `--datadogMonitorRequeuePeriod`      | `DD_MONITOR_REQUEUE_PERIOD`            | `60s`   |
 | DDGR max concurrent reconciles | `--datadogGenericResourceMaxConcurrentReconciles` | `DD_GENERIC_RESOURCE_MAX_CONCURRENT_RECONCILES` | `1` |
 | DDGR requeue period        | `--datadogGenericResourceRequeuePeriod` | `DD_GENERIC_RESOURCE_REQUEUE_PERIOD` | `60s`   |
+| Secret references in resources | `--resourceSecretReferencesEnabled` | `DD_RESOURCE_SECRET_REFERENCES_ENABLED` | `false` |
+| Secret cache TTL           | `--secretCacheTTL`                   | `DD_SECRET_CACHE_TTL`                 | `5m`    |
 | Controller revisions       | `--createControllerRevisions`        | `DD_CREATE_CONTROLLER_REVISIONS`      | `false` |
 | Linux Data Plane default   | `--defaultDataPlaneLinuxEnabled`     | `DD_DEFAULT_DATA_PLANE_LINUX_ENABLED` | `false` |
 
 The leader election toggle (`--enable-leader-election`), pprof (`--pprof`),
 log options (`--loglevel`, `--logEncoder`), secret backend options
-(`--secretBackend*`, `--secretRefreshInterval`), and `--version` are only
+(`--secretBackend*`, `--secretRefreshInterval`, `--secretAllowedNamespaces`),
+and `--version` are only
 configurable using CLI flags in the shipped manifests.
 
 When tracing is enabled, the Datadog Operator reports traces of DatadogAgent and DatadogAgentInternal reconciles under the service name specified by `DD_SERVICE` (default: `datadog-operator`). Configure `DD_AGENT_HOST` or `DD_TRACE_AGENT_URL` in the Operator environment, or mount the Agent's APM socket at `/var/run/datadog/apm.socket`, to point to a Datadog Agent with APM enabled. Traced Kubernetes API requests also set the `Audit-ID` header to `<trace ID>-<span ID>`, so audit log entries can be traced back to the reconcile that caused them while keeping one audit ID per request.

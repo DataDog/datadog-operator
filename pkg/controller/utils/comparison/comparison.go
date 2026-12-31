@@ -6,17 +6,41 @@
 package comparison
 
 import (
-	"bytes"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
+	"hash"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/DataDog/datadog-operator/pkg/constants"
 )
+
+// trimTrailingNewlineWriter forwards bytes to h while omitting a single
+// trailing '\n' (appended by json.Encoder.Encode) so hashes stay identical to
+// json.Marshal without copying the encoded JSON into a separate buffer.
+type trimTrailingNewlineWriter struct {
+	h         hash.Hash
+	pendingNL bool
+}
+
+func (w *trimTrailingNewlineWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if w.pendingNL {
+		_, _ = w.h.Write([]byte{'\n'})
+		w.pendingNL = false
+	}
+	if p[len(p)-1] == '\n' {
+		w.pendingNL = true
+		_, _ = w.h.Write(p[:len(p)-1])
+	} else {
+		_, _ = w.h.Write(p)
+	}
+	return len(p), nil
+}
 
 // IsSameSpecMD5Hash used to compare the DatadogAgent.spec md5 hash with the one set in annotations
 func IsSameSpecMD5Hash(hash string, annotations map[string]string) bool {
@@ -34,18 +58,13 @@ func IsSameMD5Hash(hash string, annotations map[string]string, annotationKey str
 
 // GenerateMD5ForSpec used to generate MD5 hashes for the Agent and Cluster Agent specs
 func GenerateMD5ForSpec(spec any) (string, error) {
-	b, err := json.Marshal(spec)
-	if err != nil {
-		return "", err
-	}
 	/* #nosec */
-	hash := md5.New()
-	_, err = io.Copy(hash, bytes.NewReader(b))
-	if err != nil {
+	w := trimTrailingNewlineWriter{h: md5.New()}
+	if err := json.NewEncoder(&w).Encode(spec); err != nil {
 		return "", err
 	}
-
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	var sum [md5.Size]byte
+	return hex.EncodeToString(w.h.Sum(sum[:0])), nil
 }
 
 // SetMD5DatadogAgentGenerationAnnotation is used to set the md5 annotation key/value from spec

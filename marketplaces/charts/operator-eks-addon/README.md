@@ -30,6 +30,7 @@ This is a wrapper chart for installing the EKS add-on. The Datadog Operator char
 | 0.1.32 | 2.28.0 | 2.25.0 | 1.31.0 | 7.84.1 | 7.84.1 |
 | 0.1.33 | 2.31.0 | 2.25.0 | 1.31.2 | 7.84.1 | 7.84.1 |
 | 0.1.34 | 2.33.0 | 2.26.0 | 1.32.0 | 7.85.5 | 7.85.5 |
+| 0.1.35 | 2.34.0 | 2.27.0 | 1.33.0 | 7.86.3 | 7.86.3 |
 
 * 0.1.8 failed validation and didn't go through.
 * 0.1.11 failed validation and didn't go through.

@@ -1941,6 +1941,17 @@
               "additionalProperties": false,
               "description": "GPU monitoring",
               "properties": {
+                "driverEvents": {
+                  "additionalProperties": false,
+                  "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.",
+                  "properties": {
+                    "enabled": {
+                      "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on\nGKE Autopilot.\nDefault: false",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
                 "enabled": {
                   "description": "Enabled enables GPU monitoring core check.\nDefault: false",
                   "type": "boolean"
@@ -3008,11 +3019,11 @@
                       "type": "boolean"
                     },
                     "overlayFSDirectScan": {
-                      "description": "Enable this option to enable experimental overlayFS direct scan.\nDefault: false",
+                      "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nFor Agent 7.87 and later, SBOMs of containerd images scanned without\n`SYS_ADMIN` can include packages from directories that a later image\nlayer replaced.\nDefault: false",
                       "type": "boolean"
                     },
                     "uncompressedLayersSupport": {
-                      "description": "Enable this option to enable support for uncompressed layers.\nDefault: false",
+                      "description": "Enable this option to mount the container runtime storage in the Agent\ncontainer and grant it the `SYS_ADMIN` capability. Agent versions earlier\nthan 7.87 need both to scan containerd images when the runtime discards\ntheir compressed layers. For Agent 7.87 and later, the Operator mounts the\nstorage by default for in-place scans. Agent 7.87 and later use\n`SYS_ADMIN` to find directories that a later image layer replaced in\ncontainerd images.\nDefault: false",
                       "type": "boolean"
                     }
                   },
@@ -5393,7 +5404,7 @@
                       "x-kubernetes-list-type": "map"
                     },
                     "healthPort": {
-                      "description": "HealthPort of the container for the internal liveness probe.\nMust be the same as the Liveness/Readiness probes.",
+                      "description": "HealthPort of the container for the internal liveness probe.\nThe liveness, readiness and startup probes that use the default health port, or that set\nno handler, are moved to this port. A probe that sets its own handler keeps its port.",
                       "format": "int32",
                       "type": "integer"
                     },
@@ -8950,6 +8961,33 @@
           },
           "type": "object"
         },
+        "clusterChecksRunnerGroups": {
+          "description": "ClusterChecksRunnerGroups reports the deployed runner groups that wait for an available runner before taking\ntheir checks.",
+          "items": {
+            "additionalProperties": false,
+            "description": "ClusterChecksRunnerGroupStatus reports whether a runner group takes its checks.",
+            "properties": {
+              "activatedAt": {
+                "description": "ActivatedAt is when the group first had an available runner, and is unset while it waits for one. From then on\nthe Cluster Agent sends the group its checks, even while its runners are unavailable.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name is the runner group's name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-kubernetes-list-map-keys": [
+            "name"
+          ],
+          "x-kubernetes-list-type": "map"
+        },
         "conditions": {
           "description": "Conditions Represents the latest available observations of a DatadogAgent's current state.",
           "items": {
@@ -10995,6 +11033,17 @@
                   "additionalProperties": false,
                   "description": "GPU monitoring",
                   "properties": {
+                    "driverEvents": {
+                      "additionalProperties": false,
+                      "description": "DriverEvents configures the collection of GPU driver events (such as NVIDIA XIDs and NVLink faults) from the kernel log.\nRequires privilegedMode, as the events are read by System Probe. Ignored on GKE Autopilot.",
+                      "properties": {
+                        "enabled": {
+                          "description": "Enabled enables the collection of GPU driver events from the kernel log. System Probe reads them from\nthe host's /dev/kmsg, which is mounted read-only, and gets the SYSLOG capability, needed to read the kernel log on\nhosts with kernel.dmesg_restrict=1. Requires privilegedMode and Agent 7.85.0 or later. Ignored on\nGKE Autopilot.\nDefault: false",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "enabled": {
                       "description": "Enabled enables GPU monitoring core check.\nDefault: false",
                       "type": "boolean"
@@ -12062,11 +12111,11 @@
                           "type": "boolean"
                         },
                         "overlayFSDirectScan": {
-                          "description": "Enable this option to enable experimental overlayFS direct scan.\nDefault: false",
+                          "description": "Enable this option to scan container images in place from the container\nruntime storage, without the `SYS_ADMIN` capability that\n`uncompressedLayersSupport` grants. Agent 7.87 and later scan in place by\ndefault, so for those versions, this option only removes `SYS_ADMIN`.\nFor Agent 7.87 and later, SBOMs of containerd images scanned without\n`SYS_ADMIN` can include packages from directories that a later image\nlayer replaced.\nDefault: false",
                           "type": "boolean"
                         },
                         "uncompressedLayersSupport": {
-                          "description": "Enable this option to enable support for uncompressed layers.\nDefault: false",
+                          "description": "Enable this option to mount the container runtime storage in the Agent\ncontainer and grant it the `SYS_ADMIN` capability. Agent versions earlier\nthan 7.87 need both to scan containerd images when the runtime discards\ntheir compressed layers. For Agent 7.87 and later, the Operator mounts the\nstorage by default for in-place scans. Agent 7.87 and later use\n`SYS_ADMIN` to find directories that a later image layer replaced in\ncontainerd images.\nDefault: false",
                           "type": "boolean"
                         }
                       },

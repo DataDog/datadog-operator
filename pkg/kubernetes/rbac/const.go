@@ -50,6 +50,7 @@ const (
 	KServeAPIGroup                = "serving.kserve.io"
 	KueueAPIGroup                 = "kueue.x-k8s.io"
 	KAIAPIGroup                   = "scheduling.run.ai"
+	KAITopologyAPIGroup           = "kai.scheduler"
 
 	// Service Mesh API groups
 	IstioNetworkingAPIGroup = "networking.istio.io"
@@ -125,6 +126,7 @@ const (
 	ResourceQuotasResource                            = "resourcequotas"
 	ResourceSlicesResource                            = "resourceslices"
 	DeviceTaintRulesResource                          = "devicetaintrules"
+	DeviceClassesResource                             = "deviceclasses"
 	RoleBindingResource                               = "rolebindings"
 	RoleResource                                      = "roles"
 	Rollout                                           = "rollouts"
@@ -165,7 +167,9 @@ const (
 	KueueLocalQueuesResource                          = "localqueues"
 	KueueResourceFlavorsResource                      = "resourceflavors"
 	KueueWorkloadsResource                            = "workloads"
+	KueueTopologiesResource                           = "topologies"
 	KAIPodGroupsResource                              = "podgroups"
+	KAITopologiesResource                             = "topologies"
 
 	// GKE resources
 	GCPTrafficExtensionsResource = "gcptrafficextensions"

@@ -13,26 +13,30 @@ const mockSubresource v1alpha1.SupportedResourcesType = "mock_resource"
 var (
 	mockResourceID         = "mock-id"
 	mockResourceCreator    = "mock-creator"
-	mockGetErr             error
-	mockUpdateErr          error
-	mockDeleteErr          error
-	mockCreateErr          error
+	errMockGet             error
+	errMockUpdate          error
+	errMockDelete          error
+	errMockCreate          error
 	mockCreateCalls        int
 	mockGetCalls           int
+	mockGetIDs             []string
 	mockUpdateCalls        int
 	mockDeleteCalls        int
 	mockRefreshStateCalls  int
-	mockRefreshStateErr    error
+	errMockRefreshState    error
 	mockRefreshStateResult *string
+	// mockLastJSONSpec is the jsonSpec passed to the last create or update.
+	mockLastJSONSpec string
 )
 
 // MockHandler is a test double for ResourceHandler.
 type MockHandler struct{}
 
-func (h *MockHandler) createResource(context.Context, *v1alpha1.DatadogGenericResource) (CreateResult, error) {
+func (h *MockHandler) createResource(_ context.Context, instance *v1alpha1.DatadogGenericResource) (CreateResult, error) {
 	mockCreateCalls++
-	if mockCreateErr != nil {
-		return CreateResult{}, mockCreateErr
+	mockLastJSONSpec = instance.Spec.JsonSpec
+	if errMockCreate != nil {
+		return CreateResult{}, errMockCreate
 	}
 	now := metav1.Now()
 	return CreateResult{
@@ -42,25 +46,27 @@ func (h *MockHandler) createResource(context.Context, *v1alpha1.DatadogGenericRe
 	}, nil
 }
 
-func (h *MockHandler) getResource(context.Context, *v1alpha1.DatadogGenericResource) error {
+func (h *MockHandler) getResource(_ context.Context, instance *v1alpha1.DatadogGenericResource) error {
 	mockGetCalls++
-	return mockGetErr
+	mockGetIDs = append(mockGetIDs, instance.Status.Id)
+	return errMockGet
 }
 
-func (h *MockHandler) updateResource(context.Context, *v1alpha1.DatadogGenericResource) error {
+func (h *MockHandler) updateResource(_ context.Context, instance *v1alpha1.DatadogGenericResource) error {
 	mockUpdateCalls++
-	return mockUpdateErr
+	mockLastJSONSpec = instance.Spec.JsonSpec
+	return errMockUpdate
 }
 
 func (h *MockHandler) deleteResource(context.Context, *v1alpha1.DatadogGenericResource) error {
 	mockDeleteCalls++
-	return mockDeleteErr
+	return errMockDelete
 }
 
 func (h *MockHandler) refreshState(context.Context, *v1alpha1.DatadogGenericResource) (remoteRead, error) {
 	mockRefreshStateCalls++
-	if mockRefreshStateErr != nil {
-		return remoteRead{}, mockRefreshStateErr
+	if errMockRefreshState != nil {
+		return remoteRead{}, errMockRefreshState
 	}
 	return remoteRead{State: mockRefreshStateResult}, nil
 }
@@ -68,15 +74,17 @@ func (h *MockHandler) refreshState(context.Context, *v1alpha1.DatadogGenericReso
 func resetMockHandlerState() {
 	mockResourceID = "mock-id"
 	mockResourceCreator = "mock-creator"
-	mockGetErr = nil
-	mockUpdateErr = nil
-	mockDeleteErr = nil
-	mockCreateErr = nil
+	errMockGet = nil
+	errMockUpdate = nil
+	errMockDelete = nil
+	errMockCreate = nil
 	mockCreateCalls = 0
 	mockGetCalls = 0
+	mockGetIDs = nil
 	mockUpdateCalls = 0
 	mockDeleteCalls = 0
 	mockRefreshStateCalls = 0
-	mockRefreshStateErr = nil
+	errMockRefreshState = nil
 	mockRefreshStateResult = nil
+	mockLastJSONSpec = ""
 }

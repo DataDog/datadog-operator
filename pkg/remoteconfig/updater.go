@@ -334,37 +334,23 @@ func (r *RemoteConfigUpdater) newUpdaterClient(configFetcher client.ConfigFetche
 }
 
 func (r *RemoteConfigUpdater) RefreshUpdaterTags(ctx context.Context) error {
-	updaterTags, err := r.getUpdaterTags(ctx, true)
-	if err != nil {
-		return fmt.Errorf("resolve refreshed Remote Configuration updater tags: %w", err)
-	}
+	updaterTags, resolveErr := r.getUpdaterTags(ctx, true)
 
-	r.callbackMu.Lock()
-	defer r.callbackMu.Unlock()
 	r.clientMu.Lock()
 	defer r.clientMu.Unlock()
 	if r.rcClient == nil || r.rcService == nil {
 		return errors.New("Remote Configuration client is not running") //nolint:staticcheck // Remote Configuration is a product name.
 	}
-	if slices.Equal(r.updaterTags, updaterTags) {
-		return nil
+	if !slices.Equal(r.updaterTags, updaterTags) {
+		installerStateCopy := proto.Clone(r.rcClient.GetInstallerState()).(*pbgo.ClientUpdater)
+		installerStateCopy.Tags = append([]string(nil), updaterTags...)
+		r.rcClient.SetInstallerState(installerStateCopy)
+		r.updaterTags = append([]string(nil), updaterTags...)
+		r.logger.Info("Refreshed Remote Configuration updater tags")
 	}
-
-	replacement, err := r.newUpdaterClient(r.rcService, updaterTags)
-	if err != nil {
-		return fmt.Errorf("create Remote Configuration client with refreshed updater tags: %w", err)
+	if resolveErr != nil {
+		return fmt.Errorf("resolve refreshed Remote Configuration updater tags: %w", resolveErr)
 	}
-	replacement.ID = r.rcClient.ID
-	replacement.SetInstallerState(r.rcClient.GetInstallerState())
-	for _, subscription := range r.subscriptions {
-		replacement.Subscribe(subscription.product, r.wrapRemoteConfigCallback(replacement, subscription.callback))
-	}
-
-	r.rcClient.Close()
-	r.rcClient = replacement
-	r.updaterTags = append([]string(nil), updaterTags...)
-	replacement.Start()
-	r.logger.Info("Refreshed Remote Configuration updater tags")
 	return nil
 }
 

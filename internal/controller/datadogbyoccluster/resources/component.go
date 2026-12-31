@@ -161,7 +161,7 @@ func newComponentResources(in podInput, c component) (*ComponentResources, error
 		return nil, err
 	}
 	r := &ComponentResources{
-		Service:             newService(serviceObjectMeta(cluster, c), selectorLabels(cluster, c.name), c.servicePorts()),
+		Service:             newService(serviceObjectMeta(cluster, c), selectorLabels(cluster, c.name), c.servicePorts(), c.spec.Service),
 		PodDisruptionBudget: podDisruptionBudget,
 	}
 	c.workload.populate(r, workloadObjectMeta(cluster, c), selectorLabels(cluster, c.name), template)

@@ -5,19 +5,17 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/utils/ptr"
-
-	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
-	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-
 	assert "github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/DataDog/datadog-operator/api/datadoghq/v1alpha1"
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/common"
+	"github.com/DataDog/datadog-operator/pkg/constants"
 )
 
 func Test_addDDAIStatusToDDAStatus(t *testing.T) {
@@ -27,6 +25,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 	_ = v2alpha1.AddToScheme(sch)
 
 	now := metav1.NewTime(time.Now())
+	waitingSince := metav1.NewTime(now.Add(-time.Hour).Truncate(time.Second))
 
 	tests := []struct {
 		name           string
@@ -75,7 +74,7 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 					RemoteConfigConfiguration: &v2alpha1.RemoteConfigConfiguration{
 						Features: &v2alpha1.DatadogFeatures{
 							CWS: &v2alpha1.CWSFeatureConfig{
-								Enabled: ptr.To(true),
+								Enabled: new(true),
 							},
 						},
 					},
@@ -123,6 +122,38 @@ func Test_addDDAIStatusToDDAStatus(t *testing.T) {
 						LastTransitionTime: now,
 						Reason:             "DatadogAgentInternal_reconcile_error",
 						Message:            "test-ddai: rbac error: clusterroles.rbac.authorization.k8s.io is forbidden",
+					},
+				},
+			},
+		},
+		{
+			name:   "Default DDAI core runner group condition is copied to the DDA with its transition time",
+			status: v2alpha1.DatadogAgentStatus{},
+			existingDDAI: v1alpha1.DatadogAgentInternal{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-ddai",
+					Namespace: "test-namespace",
+				},
+				Status: v1alpha1.DatadogAgentInternalStatus{
+					Conditions: []metav1.Condition{
+						{
+							Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+							Status:             metav1.ConditionFalse,
+							Reason:             "WaitingForAvailableRunner",
+							Message:            "waiting",
+							LastTransitionTime: waitingSince,
+						},
+					},
+				},
+			},
+			expectedStatus: v2alpha1.DatadogAgentStatus{
+				Conditions: []metav1.Condition{
+					{
+						Type:               common.CoreClusterChecksRunnerGroupActiveConditionType,
+						Status:             metav1.ConditionFalse,
+						LastTransitionTime: waitingSince,
+						Reason:             "WaitingForAvailableRunner",
+						Message:            "waiting",
 					},
 				},
 			},

@@ -117,8 +117,8 @@ func TestIsThereUnmanagedEKSPodIdentityAgentInstalled(t *testing.T) {
 
 			if tt.wantErr {
 				require.Error(t, err)
-				assert.ErrorContains(t, err, clusterName)
-				assert.ErrorContains(t, err, addonName)
+				require.ErrorContains(t, err, clusterName)
+				require.ErrorContains(t, err, addonName)
 			} else {
 				require.NoError(t, err)
 			}

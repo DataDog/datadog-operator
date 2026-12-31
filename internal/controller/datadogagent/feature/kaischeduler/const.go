@@ -42,6 +42,30 @@ var kaiSchedulerClusterAgentRBACPolicyRules = []rbacv1.PolicyRule{
 	},
 }
 
+// Cluster Agent: GPU topology (gpu_topology check) reads the KAI Topologies, plus the pods
+// and nodes, which the Cluster Agent already has.
+var kaiSchedulerGPUTopologyClusterAgentRBACPolicyRules = []rbacv1.PolicyRule{
+	{
+		APIGroups: []string{rbac.KAITopologyAPIGroup},
+		Resources: []string{rbac.KAITopologiesResource},
+		Verbs: []string{
+			rbac.ListVerb,
+			rbac.WatchVerb,
+		},
+	},
+	{
+		APIGroups: []string{rbac.CoreAPIGroup},
+		Resources: []string{
+			rbac.NodesResource,
+			rbac.PodsResource,
+		},
+		Verbs: []string{
+			rbac.ListVerb,
+			rbac.WatchVerb,
+		},
+	},
+}
+
 func getKAISchedulerRBACResourceName(owner metav1.Object, suffix string) string {
 	return fmt.Sprintf("%s-%s-%s-%s", owner.GetNamespace(), owner.GetName(), kaiSchedulerRBACPrefix, suffix)
 }

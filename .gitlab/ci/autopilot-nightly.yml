@@ -1,6 +1,7 @@
 # Detached from the nightly Conductor pipeline. Keep QA failures visible here
 # without propagating their status or retry duration to the parent pipeline.
 include:
+  - local: .gitlab/ci/go-proxy.yml
   - local: .gitlab/ci/e2e-common.yml
 
 stages:

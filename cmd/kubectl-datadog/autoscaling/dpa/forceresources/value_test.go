@@ -31,7 +31,7 @@ func TestParseValueMatchesTheAgent(t *testing.T) {
 	assert.NotContains(t, f[1].Requests, corev1.ResourceMemory)
 
 	f, err = parseValue("")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Empty(t, f)
 
 	for name, value := range map[string]string{
@@ -41,12 +41,14 @@ func TestParseValueMatchesTheAgent(t *testing.T) {
 		"object, not list": `{"app": {"cpu": {"request": "1"}}}`,
 		"invalid quantity": `[{"name": "app", "requests": {"memory": "200Mb"}}]`,
 		// Skipped by the agent.
-		"empty container name": `[{"name": "", "requests": {"cpu": "1"}}]`,
-		"no resource":          `[{"name": "app"}]`,
-		"unsupported resource": `[{"name": "app", "requests": {"nvidia.com/gpu": "1"}}]`,
-		"zero quantity":        `[{"name": "app", "requests": {"cpu": "0"}}]`,
-		"negative quantity":    `[{"name": "app", "limits": {"cpu": "-1"}}]`,
-		"runtime":              `[{"name": "app", "requests": {"cpu": "1"}, "runtime": {}}]`,
+		"empty container name":        `[{"name": "", "requests": {"cpu": "1"}}]`,
+		"container name with a space": `[{"name": "bad name", "requests": {"cpu": "1"}}]`,
+		"uppercase container name":    `[{"name": "APP", "requests": {"cpu": "1"}}]`,
+		"no resource":                 `[{"name": "app"}]`,
+		"unsupported resource":        `[{"name": "app", "requests": {"nvidia.com/gpu": "1"}}]`,
+		"zero quantity":               `[{"name": "app", "requests": {"cpu": "0"}}]`,
+		"negative quantity":           `[{"name": "app", "limits": {"cpu": "-1"}}]`,
+		"runtime":                     `[{"name": "app", "requests": {"cpu": "1"}, "runtime": {}}]`,
 		// Silently ignored or adjusted by the agent.
 		"unknown field":              `[{"name": "app", "request": {"cpu": "1"}}]`,
 		"duplicate container":        `[{"name": "app", "requests": {"cpu": "1"}}, {"name": "app", "limits": {"cpu": "2"}}]`,
@@ -70,7 +72,7 @@ func TestValueRoundTrip(t *testing.T) {
 	v, err := forcedResources{}.merge([]string{"app", "sidecar"}, requests, limits).value()
 	require.NoError(t, err)
 	value := v.Value
-	assert.Equal(t, `[{"name":"app","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}},{"name":"sidecar","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}}]`, value)
+	assert.JSONEq(t, `[{"name":"app","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}},{"name":"sidecar","limits":{"cpu":"1"},"requests":{"cpu":"500m","memory":"1Gi"}}]`, value)
 
 	var agent []datadoghqcommon.DatadogPodAutoscalerContainerResources
 	require.NoError(t, json.Unmarshal([]byte(value), &agent), "parseForceResourcesAnnotation accepts it")
@@ -84,7 +86,7 @@ func TestParseResourceList(t *testing.T) {
 	assert.Equal(t, corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("512Mi")}, list)
 
 	list, err = parseResourceList("")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Nil(t, list)
 
 	for name, spec := range map[string]string{

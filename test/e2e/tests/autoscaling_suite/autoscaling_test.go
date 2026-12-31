@@ -16,10 +16,6 @@ import (
 
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/e2e"
 	"github.com/DataDog/datadog-agent/test/e2e-framework/testing/environments"
-	clustercommon "github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common"
-	"github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common/aws"
-	"github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common/helm"
-	"github.com/DataDog/datadog-operator/test/e2e/common"
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -33,7 +29,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
-	"k8s.io/utils/ptr"
+
+	clustercommon "github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common"
+	"github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common/aws"
+	"github.com/DataDog/datadog-operator/cmd/kubectl-datadog/autoscaling/cluster/common/helm"
+	"github.com/DataDog/datadog-operator/test/e2e/common"
 )
 
 const (
@@ -41,6 +41,9 @@ const (
 	testWorkloadName      = "karpenter-test-workload"
 	testWorkloadNamespace = "default"
 	testWorkloadReplicas  = 5 // Must be > initial number of nodes to force Pending pods
+
+	// karpenterNodePoolLabel is set by Karpenter on the nodes it provisions.
+	karpenterNodePoolLabel = "karpenter.sh/nodepool"
 )
 
 var (
@@ -138,7 +141,7 @@ func (s *autoscalingSuite) deployTestWorkload(ctx context.Context) {
 			Namespace: testWorkloadNamespace,
 		},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: ptr.To(int32(testWorkloadReplicas)),
+			Replicas: new(int32(testWorkloadReplicas)),
 			Selector: &metav1.LabelSelector{
 				MatchLabels: testWorkloadSelector,
 			},
@@ -398,6 +401,9 @@ func (s *autoscalingSuite) testInstall(extraArgs ...string) {
 	// Run install
 	args := append([]string{"autoscaling", "cluster", "install", "--cluster-name", s.clusterName}, extraArgs...)
 	output, err := s.runKubectlDatadog(ctx, args...)
+	if err != nil {
+		s.logInstallDiagnostics()
+	}
 	require.NoErrorf(t, err, "Install command failed. Output:\n%s", output)
 	t.Logf("Install output:\n%s", output)
 
@@ -417,6 +423,9 @@ func (s *autoscalingSuite) testUpdate(extraArgs ...string) {
 	// Run update
 	args := append([]string{"autoscaling", "cluster", "update", "--cluster-name", s.clusterName}, extraArgs...)
 	output, err := s.runKubectlDatadog(ctx, args...)
+	if err != nil {
+		s.logInstallDiagnostics()
+	}
 	require.NoErrorf(t, err, "Update command failed. Output:\n%s", output)
 	t.Logf("Update output:\n%s", output)
 
@@ -479,7 +488,7 @@ func (s *autoscalingSuite) verifyKarpenterInstalled(ctx context.Context) {
 		"dd-karpenter-" + s.clusterName + "-dd-karpenter",
 	} {
 		exists, err := aws.DoesStackExist(ctx, s.cfnClient, stackName)
-		s.Assert().NoErrorf(err, "Error checking stack %s", stackName)
+		s.Require().NoErrorf(err, "Error checking stack %s", stackName)
 		s.Assert().Truef(exists, "CloudFormation stack %s not found", stackName)
 	}
 
@@ -487,10 +496,10 @@ func (s *autoscalingSuite) verifyKarpenterInstalled(ctx context.Context) {
 	configFlags := genericclioptions.NewConfigFlags(false)
 	configFlags.KubeConfig = &s.kubeconfigPath
 	actionConfig, err := helm.NewActionConfig(configFlags, karpenterNamespace)
-	s.Assert().NoErrorf(err, "Error creating Helm action config")
+	s.Require().NoErrorf(err, "Error creating Helm action config")
 
 	exists, err := helm.Exists(ctx, actionConfig, "karpenter")
-	s.Assert().NoErrorf(err, "Error checking Helm release")
+	s.Require().NoErrorf(err, "Error checking Helm release")
 	s.Assert().Truef(exists, "Karpenter Helm release not found")
 
 	t.Log("Karpenter installation verified successfully")
@@ -683,7 +692,7 @@ func (s *autoscalingSuite) verifyCleanUninstall(ctx context.Context) {
 		"dd-karpenter-" + s.clusterName + "-dd-karpenter",
 	} {
 		exists, err := aws.DoesStackExist(ctx, s.cfnClient, stackName)
-		s.Assert().NoErrorf(err, "Error checking stack %s", stackName)
+		s.Require().NoErrorf(err, "Error checking stack %s", stackName)
 		s.Assert().Falsef(exists, "CloudFormation stack %s still exists", stackName)
 	}
 
@@ -691,11 +700,24 @@ func (s *autoscalingSuite) verifyCleanUninstall(ctx context.Context) {
 	configFlags := genericclioptions.NewConfigFlags(false)
 	configFlags.KubeConfig = &s.kubeconfigPath
 	actionConfig, err := helm.NewActionConfig(configFlags, karpenterNamespace)
-	s.Assert().NoErrorf(err, "Error creating Helm action config")
+	s.Require().NoErrorf(err, "Error creating Helm action config")
 
 	exists, err := helm.Exists(ctx, actionConfig, "karpenter")
-	s.Assert().NoErrorf(err, "Error checking Helm release")
+	s.Require().NoErrorf(err, "Error checking Helm release")
 	s.Assert().Falsef(exists, "Karpenter Helm release still exists")
+
+	// Verify that no node provisioned by Karpenter is left. Without Karpenter to finalize them, such Node objects
+	// stay NotReady forever, and the pods scheduled to them (for instance the DaemonSet pods of an EKS addon
+	// installed afterwards) stay Pending.
+	nodes, err := s.Env().KubernetesCluster.Client().CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: karpenterNodePoolLabel})
+	s.Require().NoErrorf(err, "Error listing Karpenter nodes")
+	if nodes != nil {
+		nodeNames := make([]string, 0, len(nodes.Items))
+		for _, node := range nodes.Items {
+			nodeNames = append(nodeNames, node.Name)
+		}
+		s.Assert().Emptyf(nodeNames, "Karpenter nodes still exist")
+	}
 
 	t.Log("Clean uninstall verified successfully")
 }

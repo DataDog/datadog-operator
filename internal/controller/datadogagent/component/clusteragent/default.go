@@ -139,7 +139,10 @@ func defaultPodSpec(ddaMeta metav1.Object, ddaSpec *v2alpha1.DatadogAgentSpec, v
 			},
 		},
 		Affinity: DefaultAffinity(),
-		Volumes:  volumes,
+		NodeSelector: map[string]string{
+			corev1.LabelOSStable: string(corev1.Linux),
+		},
+		Volumes: volumes,
 		// To be uncommented when the cluster-agent Dockerfile will be updated to use a non-root user by default
 		// SecurityContext: &corev1.PodSecurityContext{
 		// 	RunAsNonRoot: ptr.To(true),

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/DataDog/agent-payload/v5/healthplatform"
 	"github.com/go-logr/logr"
+	"google.golang.org/protobuf/types/known/structpb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -69,6 +71,30 @@ const (
 	// clusterNameTagKey tags each issue with the human-readable cluster name when
 	// one is configured (optional; the cluster ID is the reliable identifier).
 	clusterNameTagKey = "kube_cluster_name"
+	// clusterIDTagKey tags each issue with the cluster ID (kube-system UID).
+	clusterIDTagKey = "cluster_id"
+
+	// Resource kinds reported in HostInfo.resource_type. Each kind is sent in its
+	// own report, identified by the cluster ID.
+	resourceTypeCluster = "cluster" // Cluster Agent (and any other component)
+	resourceTypeCCR     = "ccr"     // Cluster Checks Runner
+)
+
+// Keys of the structured Issue.extra payload.
+const (
+	extraAffectedPods      = "affected_pods"
+	extraAffectedWorkloads = "affected_workloads"
+	extraContainer         = "container"
+	extraReason            = "reason"
+	extraMessage           = "message"
+	extraSchedulerMessage  = "scheduler_message"
+	extraExitCode          = "exit_code"
+	extraRestartCount      = "restart_count"
+	extraImage             = "image"
+	extraMemoryLimit       = "memory_limit"
+	extraMemoryRequest     = "memory_request"
+	extraPod               = "pod"
+	extraOccurrences       = "occurrences"
 )
 
 // issueTitles maps each detected issue type to a human-readable title carried on
@@ -78,6 +104,8 @@ var issueTitles = map[string]string{
 	componenthealth.IssueCrashLooping:     "Component Crash Looping",
 	componenthealth.IssueUnschedulable:    "Component Unschedulable",
 	componenthealth.IssueImagePullFailure: "Image Pull Failure",
+	componenthealth.IssueUnavailable:      "Component Rollout Failing",
+	componenthealth.IssueReconcileFailed:  "Component Reconcile Failed",
 }
 
 // issueRemediations maps each issue type to its step-1 diagnostic remediation.
@@ -90,6 +118,8 @@ var issueRemediations = map[string]string{
 	componenthealth.IssueCrashLooping:     "Run `kubectl logs --previous` on the affected pods to inspect the crash cause.",
 	componenthealth.IssueUnschedulable:    "Run `kubectl describe pod` on the affected pods and check resource requests, taints, and affinity.",
 	componenthealth.IssueImagePullFailure: "Verify the image tag, registry credentials, and cluster egress to the registry.",
+	componenthealth.IssueUnavailable:      "Run `kubectl describe deployment` on the component and `kubectl get pods` to see why replicas are not becoming available.",
+	componenthealth.IssueReconcileFailed:  "Check the operator logs and the DatadogAgent/DatadogAgentInternal status conditions for the reconcile error.",
 }
 
 // ddaGetter resolves the DatadogAgent used as the credential fallback source.
@@ -159,29 +189,43 @@ func (e *snapshotEmitter) Snapshot(ctx context.Context, active, resolved []compo
 		return err
 	}
 
-	report := buildHealthReport(active, resolved, e.clusterID(ctx), e.clusterName())
-	payload, err := json.Marshal(report)
-	if err != nil {
-		// A marshal failure is a code bug, not a delivery-state change, so it is not
-		// routed through the delivery metrics/transition logging.
-		e.log.Error(err, "failed to marshal component health report")
-		return err
-	}
-
 	target := e.intakeURL
 	if target == "" {
 		target = agenthealthURL(creds)
 	}
 
+	// One report per resource kind. A failed report fails the whole snapshot so its
+	// resolved issues are retried; re-sending already-delivered resolves is harmless.
+	for _, report := range buildHealthReports(active, resolved, e.clusterID(ctx), e.clusterName()) {
+		if err := e.send(ctx, target, creds, report); err != nil {
+			return err
+		}
+	}
+
+	e.recordSendSuccess("url", target, "active", len(active), "resolved", len(resolved))
+	return nil
+}
+
+// send POSTs one HealthReport, recording any delivery failure.
+func (e *snapshotEmitter) send(ctx context.Context, target string, creds config.Creds, report *healthplatform.HealthReport) error {
+	resourceType := report.GetHost().GetResourceType()
+	payload, err := json.Marshal(report)
+	if err != nil {
+		// A marshal failure is a code bug, not a delivery-state change, so it is not
+		// routed through the delivery metrics/transition logging.
+		e.log.Error(err, "failed to marshal component health report", "resource_type", resourceType)
+		return err
+	}
+
 	req, err := e.newRequest(ctx, target, creds, payload)
 	if err != nil {
-		e.recordSendFailure("build_request", "failed to build component health request", "url", target, "error", err)
+		e.recordSendFailure("build_request", "failed to build component health request", "url", target, "resource_type", resourceType, "error", err)
 		return err
 	}
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
-		e.recordSendFailure("transport", "failed to send component health snapshot", "url", target, "error", err)
+		e.recordSendFailure("transport", "failed to send component health snapshot", "url", target, "resource_type", resourceType, "error", err)
 		return err
 	}
 	defer resp.Body.Close()
@@ -189,11 +233,9 @@ func (e *snapshotEmitter) Snapshot(ctx context.Context, active, resolved []compo
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		e.recordSendFailure("http_status", "component health intake returned non-success status",
-			"url", target, "status", resp.StatusCode, "body", string(body))
+			"url", target, "resource_type", resourceType, "status", resp.StatusCode, "body", string(body))
 		return fmt.Errorf("agenthealth intake returned status %d", resp.StatusCode)
 	}
-
-	e.recordSendSuccess("url", target, "active", len(active), "resolved", len(resolved), "status", resp.StatusCode)
 	return nil
 }
 
@@ -305,42 +347,78 @@ func agenthealthURL(creds config.Creds) string {
 	return u.String()
 }
 
-// buildHealthReport turns the current active and recently-resolved component-level
-// issues into a HealthReport envelope keyed by stable issue id. clusterID (the
-// kube-system UID) is the host identity; clusterName, when set, is attached to each
-// issue as an optional kube_cluster_name tag. Every issue carries a PersistedIssue
-// with its lifecycle state (ACTIVE or RESOLVED) and first_seen / last_seen
-// timestamps; resolved issues additionally carry resolved_at so the backend closes
-// them immediately instead of waiting for TTL expiry.
-func buildHealthReport(active, resolved []componenthealth.ComponentIssue, clusterID, clusterName string) *healthplatform.HealthReport {
+// resourceTypeFor maps a component onto the resource kind its issues are reported
+// under: the Cluster Checks Runner is "ccr"; the Cluster Agent, and any other
+// component (e.g. the node Agent's reconcile issues), is "cluster".
+func resourceTypeFor(component string) string {
+	if component == constants.DefaultClusterChecksRunnerResourceSuffix {
+		return resourceTypeCCR
+	}
+	return resourceTypeCluster
+}
+
+// buildHealthReports turns the current active and recently-resolved component-level
+// issues into one HealthReport per resource kind, each keyed by stable issue id and
+// identified by HostInfo resource_type / resource_id (the cluster ID, i.e. the
+// kube-system UID, for every kind). The "cluster" report is always built, even when
+// empty, as it doubles as the liveness signal; a "ccr" report is only built when it
+// carries issues.
+//
+// Every issue carries a PersistedIssue with its lifecycle state (ACTIVE or
+// RESOLVED) and first_seen / last_seen timestamps; resolved issues additionally
+// carry resolved_at so the backend closes them immediately instead of waiting for
+// TTL expiry.
+func buildHealthReports(active, resolved []componenthealth.ComponentIssue, clusterID, clusterName string) []*healthplatform.HealthReport {
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	report := &healthplatform.HealthReport{
-		SchemaVersion: healthReportSchemaVersion,
-		EventType:     healthReportEventType,
-		EmittedAt:     now,
-		Service:       healthReportService,
-		Host:          &healthplatform.HostInfo{Hostname: clusterID},
-		Issues:        make(map[string]*healthplatform.Issue, len(active)+len(resolved)),
+	var clusterTags []string
+	if clusterID != "" {
+		clusterTags = append(clusterTags, clusterIDTagKey+":"+clusterID)
+	}
+	if clusterName != "" {
+		clusterTags = append(clusterTags, clusterNameTagKey+":"+clusterName)
 	}
 
-	for _, issue := range active {
+	reports := map[string]*healthplatform.HealthReport{}
+	reportFor := func(resourceType string) *healthplatform.HealthReport {
+		if r, ok := reports[resourceType]; ok {
+			return r
+		}
+		r := &healthplatform.HealthReport{
+			SchemaVersion: healthReportSchemaVersion,
+			EventType:     healthReportEventType,
+			EmittedAt:     now,
+			Service:       healthReportService,
+			Host: &healthplatform.HostInfo{
+				Hostname:     clusterID,
+				ResourceType: resourceType,
+				ResourceId:   clusterID,
+			},
+			Issues: map[string]*healthplatform.Issue{},
+		}
+		reports[resourceType] = r
+		return r
+	}
+	add := func(issue componenthealth.ComponentIssue, isResolved bool) {
 		id := issueID(issue)
-		report.Issues[id] = buildIssue(id, issue, now, false)
+		out := buildIssue(id, issue, now, isResolved)
+		out.Tags = append(out.Tags, clusterTags...)
+		reportFor(resourceTypeFor(issue.Component)).Issues[id] = out
+	}
+
+	reportFor(resourceTypeCluster)
+	for _, issue := range active {
+		add(issue, false)
 	}
 	for _, issue := range resolved {
-		id := issueID(issue)
-		report.Issues[id] = buildIssue(id, issue, now, true)
+		add(issue, true)
 	}
 
-	if clusterName != "" {
-		tag := clusterNameTagKey + ":" + clusterName
-		for _, issue := range report.GetIssues() {
-			issue.Tags = append(issue.Tags, tag)
-		}
+	out := []*healthplatform.HealthReport{reports[resourceTypeCluster]}
+	if r, ok := reports[resourceTypeCCR]; ok {
+		out = append(out, r)
 	}
-
-	return report
+	return out
 }
 
 // buildIssue maps one component-level issue onto the health-platform Issue proto.
@@ -365,6 +443,9 @@ func buildIssue(id string, issue componenthealth.ComponentIssue, now string, res
 	}
 	if summary, ok := issueRemediations[issue.IssueType]; ok {
 		out.Remediation = &healthplatform.Remediation{Summary: summary}
+	}
+	if !resolved {
+		out.Extra = issueExtra(issue)
 	}
 
 	persisted := &healthplatform.PersistedIssue{
@@ -396,6 +477,91 @@ func issueID(issue componenthealth.ComponentIssue) string {
 	return fmt.Sprintf("%s/%s/%s", issue.Namespace, issue.Component, issue.IssueType)
 }
 
+// issueExtra builds the structured Issue.extra payload: the affected pods (or
+// workloads) and the issue-type-specific context of the first occurrence, flattened
+// at the top level. When several pods/containers exhibit the issue, every
+// occurrence is also listed under "occurrences". Returns nil when there is nothing
+// to report.
+func issueExtra(issue componenthealth.ComponentIssue) *structpb.Struct {
+	fields := map[string]any{}
+	if len(issue.AffectedPods) > 0 {
+		fields[extraAffectedPods] = stringList(issue.AffectedPods)
+	}
+	if len(issue.AffectedWorkloads) > 0 {
+		fields[extraAffectedWorkloads] = stringList(issue.AffectedWorkloads)
+	}
+	if len(issue.Occurrences) > 0 {
+		maps.Copy(fields, occurrenceFields(issue.IssueType, issue.Occurrences[0]))
+	}
+	if len(issue.Occurrences) > 1 {
+		list := make([]any, 0, len(issue.Occurrences))
+		for _, o := range issue.Occurrences {
+			f := occurrenceFields(issue.IssueType, o)
+			if o.PodName != "" {
+				f[extraPod] = o.PodName
+			}
+			list = append(list, f)
+		}
+		fields[extraOccurrences] = list
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	extra, err := structpb.NewStruct(fields)
+	if err != nil {
+		// Only reachable with an unsupported value type, which is a code bug.
+		return nil
+	}
+	return extra
+}
+
+// occurrenceFields returns the extra fields describing one detection: the common
+// container and reason, plus the issue-type-specific context. Empty values are
+// omitted.
+func occurrenceFields(issueType string, o componenthealth.DetectedIssue) map[string]any {
+	f := map[string]any{}
+	setString := func(key, value string) {
+		if value != "" {
+			f[key] = value
+		}
+	}
+	setString(extraContainer, o.Container)
+	setString(extraReason, o.Reason)
+
+	switch issueType {
+	case componenthealth.IssueOOMKilled:
+		setExitCode(f, o.ExitCode)
+		setString(extraMemoryLimit, o.MemoryLimit)
+		setString(extraMemoryRequest, o.MemoryRequest)
+	case componenthealth.IssueCrashLooping:
+		setString(extraMessage, o.Message)
+		setExitCode(f, o.ExitCode)
+		f[extraRestartCount] = o.RestartCount
+	case componenthealth.IssueUnschedulable:
+		setString(extraSchedulerMessage, o.Message)
+	case componenthealth.IssueImagePullFailure:
+		setString(extraImage, o.Image)
+		setString(extraMessage, o.Message)
+	default:
+		setString(extraMessage, o.Message)
+	}
+	return f
+}
+
+func setExitCode(f map[string]any, code *int32) {
+	if code != nil {
+		f[extraExitCode] = *code
+	}
+}
+
+func stringList(values []string) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
+}
+
 func issueTitle(issueType string) string {
 	if t, ok := issueTitles[issueType]; ok {
 		return t
@@ -404,11 +570,16 @@ func issueTitle(issueType string) string {
 }
 
 func issueDescription(issue componenthealth.ComponentIssue) string {
-	if len(issue.AffectedPods) == 0 {
+	switch {
+	case len(issue.AffectedPods) > 0:
+		return fmt.Sprintf("component %q in namespace %q has %d affected pod(s): %s",
+			issue.Component, issue.Namespace, len(issue.AffectedPods), strings.Join(issue.AffectedPods, ", "))
+	case len(issue.AffectedWorkloads) > 0:
+		return fmt.Sprintf("component %q in namespace %q has %d affected workload(s): %s",
+			issue.Component, issue.Namespace, len(issue.AffectedWorkloads), strings.Join(issue.AffectedWorkloads, ", "))
+	default:
 		return fmt.Sprintf("component %q in namespace %q is affected", issue.Component, issue.Namespace)
 	}
-	return fmt.Sprintf("component %q in namespace %q has %d affected pod(s): %s",
-		issue.Component, issue.Namespace, len(issue.AffectedPods), strings.Join(issue.AffectedPods, ", "))
 }
 
 func toProtoSeverity(s componenthealth.Severity) healthplatform.IssueSeverity {

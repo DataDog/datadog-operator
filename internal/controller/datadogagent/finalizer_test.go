@@ -2,21 +2,10 @@ package datadogagent
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
-	"k8s.io/utils/ptr"
-
-	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
-	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
-	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
-	"github.com/DataDog/datadog-operator/internal/controller/testutils"
-	"github.com/DataDog/datadog-operator/pkg/agentprofile"
-	"github.com/DataDog/datadog-operator/pkg/constants"
-	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
-
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,6 +13,14 @@ import (
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	datadoghqv2alpha1 "github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component"
+	"github.com/DataDog/datadog-operator/internal/controller/datadogagent/component/agent"
+	agenttestutils "github.com/DataDog/datadog-operator/internal/controller/datadogagent/testutils"
+	"github.com/DataDog/datadog-operator/internal/controller/testutils"
+	"github.com/DataDog/datadog-operator/pkg/constants"
+	"github.com/DataDog/datadog-operator/pkg/kubernetes/rbac"
 )
 
 func Test_handleFinalizer(t *testing.T) {
@@ -43,15 +40,13 @@ func Test_handleFinalizer(t *testing.T) {
 		Spec: datadoghqv2alpha1.DatadogAgentSpec{
 			Global: &datadoghqv2alpha1.GlobalConfig{
 				Credentials: &datadoghqv2alpha1.DatadogCredentials{
-					APIKey: ptr.To("apiKey"),
-					AppKey: ptr.To("appKey"),
+					APIKey: new("apiKey"),
+					AppKey: new("appKey"),
 				},
 			},
 		},
 	}
 	dda.DeletionTimestamp = &now // Mark for deletion
-
-	initialKubeObjects := []client.Object{dda}
 
 	// These are some cluster roles that we know that the reconciler creates by
 	// default
@@ -121,13 +116,11 @@ func Test_handleFinalizer(t *testing.T) {
 
 	nodes := []*corev1.Node{
 		testutils.NewNode("node-1", nil),
-		testutils.NewNode("node-2", map[string]string{
-			constants.ProfileLabelKey:          "legacy-profile",
-			agentprofile.NodeLabelKey("foo"):   "profile",
-			agentprofile.NodeLabelKey("other"): "other-profile",
-		}),
-		testutils.NewNode("node-3", map[string]string{agentprofile.NodeLabelKey("foo"): "profile"}),
+		testutils.NewNode("node-2", map[string]string{constants.ProfileLabelKey: "true"}), // The label should be deleted
 	}
+
+	initialKubeObjects := make([]client.Object, 0, 1+len(existingClusterRoles)+len(existingClusterRoleBindings)+len(nodes))
+	initialKubeObjects = append(initialKubeObjects, dda)
 
 	for _, clusterRole := range existingClusterRoles {
 		initialKubeObjects = append(initialKubeObjects, clusterRole)
@@ -144,30 +137,26 @@ func Test_handleFinalizer(t *testing.T) {
 	reconciler := reconcilerForFinalizerTest(initialKubeObjects)
 
 	err := reconciler.finalizeDad(context.Background(), dda)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	// With DDAI always enabled, the DDA finalizer no longer deletes cluster-level resources
 	// (the DDAI controller handles cleanup). Verify they still exist.
 	for _, clusterRole := range existingClusterRoles {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRole.Name}, &rbacv1.ClusterRole{})
-		assert.NoError(t, err, fmt.Sprintf("ClusterRole %s should still exist (DDAI handles cleanup)", clusterRole.Name))
+		require.NoError(t, err, "ClusterRole %s should still exist (DDAI handles cleanup)", clusterRole.Name)
 	}
 
 	for _, clusterRoleBinding := range existingClusterRoleBindings {
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: clusterRoleBinding.Name}, &rbacv1.ClusterRoleBinding{})
-		assert.NoError(t, err, fmt.Sprintf("ClusterRoleBinding %s should still exist (DDAI handles cleanup)", clusterRoleBinding.Name))
+		require.NoError(t, err, "ClusterRoleBinding %s should still exist (DDAI handles cleanup)", clusterRoleBinding.Name)
 	}
 
 	// Check that the nodes don't have the profile label anymore
 	for _, node := range nodes {
 		currentNode := &corev1.Node{}
 		err = reconciler.client.Get(context.TODO(), types.NamespacedName{Name: node.Name}, currentNode)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NotContains(t, currentNode.Labels, constants.ProfileLabelKey)
-		assert.NotContains(t, currentNode.Labels, agentprofile.NodeLabelKey("foo"))
-		if node.Name == "node-2" {
-			assert.Equal(t, "other-profile", currentNode.Labels[agentprofile.NodeLabelKey("other")])
-		}
 	}
 }
 
@@ -177,10 +166,9 @@ func reconcilerForFinalizerTest(initialKubeObjects []client.Object) Reconciler {
 	fakeClient := fake.NewClientBuilder().WithObjects(initialKubeObjects...).WithScheme(s).Build()
 
 	return Reconciler{
-		client:     fakeClient,
-		scheme:     s,
-		recorder:   record.NewBroadcaster().NewRecorder(s, corev1.EventSource{}),
-		forwarders: dummyManager{},
-		options:    ReconcilerOptions{},
+		client:   fakeClient,
+		scheme:   s,
+		recorder: record.NewBroadcaster().NewRecorder(s, corev1.EventSource{}),
+		options:  ReconcilerOptions{},
 	}
 }

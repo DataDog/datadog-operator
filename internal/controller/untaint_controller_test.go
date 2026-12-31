@@ -204,7 +204,7 @@ func TestDurationFromEnv(t *testing.T) {
 				assert.Error(t, err)
 				return
 			}
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
 	}
@@ -236,11 +236,11 @@ func TestNewUntaintReconciler_ConfigErrors(t *testing.T) {
 func TestParseTimeoutPolicy(t *testing.T) {
 	for _, in := range []string{"", "remove"} {
 		p, err := ParseTimeoutPolicy(in)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, PolicyRemove, p)
 	}
 	p, err := ParseTimeoutPolicy("keep")
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, PolicyKeep, p)
 
 	_, err = ParseTimeoutPolicy("bogus")
@@ -371,8 +371,10 @@ func TestRemoveTaint_PatchContents(t *testing.T) {
 	assert.Equal(t, "/spec/taints", ops[1].Path)
 
 	// Marshal-back the values to inspect them as JSON.
-	testJSON, _ := json.Marshal(ops[0].Value)
-	replJSON, _ := json.Marshal(ops[1].Value)
+	testJSON, err := json.Marshal(ops[0].Value)
+	require.NoError(t, err)
+	replJSON, err := json.Marshal(ops[1].Value)
+	require.NoError(t, err)
 	assert.Contains(t, string(testJSON), untaint.AgentNotReadyTaintKey, "test op carries current taints")
 	assert.Contains(t, string(replJSON), "other", "replace op preserves unrelated taints")
 	assert.NotContains(t, string(replJSON), untaint.AgentNotReadyTaintKey, "replace op drops the target taint")
@@ -423,7 +425,7 @@ func TestRemoveTaint_ConflictRequeues(t *testing.T) {
 			})
 			r, _ := newReconciler(t, c, now, PolicyRemove, time.Minute, time.Minute, false)
 			result, err := r.removeTaint(context.Background(), node.DeepCopy())
-			assert.NoError(t, err, "race must not surface as error")
+			require.NoError(t, err, "race must not surface as error")
 			assert.Equal(t, conflictRequeueDelay, result.RequeueAfter, "race should requeue with conflictRequeueDelay")
 		})
 	}
@@ -450,7 +452,7 @@ func TestReconcile_NodeNotFound(t *testing.T) {
 	now := testNow()
 	r, _ := newReconciler(t, newFakeClient(t), now, PolicyRemove, time.Minute, time.Minute, false)
 	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: "missing"}})
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{}, result)
 }
 
@@ -459,7 +461,7 @@ func TestReconcile_NoTaint(t *testing.T) {
 	node := untaintedNode(testNodeName)
 	r, _ := newReconciler(t, newFakeClient(t, node), now, PolicyRemove, time.Minute, time.Minute, false)
 	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: testNodeName}})
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, ctrl.Result{}, result)
 }
 
@@ -655,7 +657,7 @@ func TestReconcile_ConflictReturnsRequeue(t *testing.T) {
 	r, _ := newReconciler(t, c, now, PolicyRemove, time.Minute, time.Minute, false)
 
 	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: testNodeName}})
-	assert.NoError(t, err, "conflict must not be returned as an error")
+	require.NoError(t, err, "conflict must not be returned as an error")
 	assert.Equal(t, conflictRequeueDelay, result.RequeueAfter)
 }
 
@@ -920,11 +922,11 @@ func TestReconcile_PodReady_RecordsLabeledMetrics(t *testing.T) {
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: testNodeName}})
 	require.NoError(t, err)
 
-	assert.Equal(t, 1.0, testutil.ToFloat64(
-		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonAgentReady)),
+	assert.InDelta(t, 1.0, testutil.ToFloat64(
+		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonAgentReady)), 1e-9,
 		"agent_ready removal counter for this node should be incremented")
-	assert.Equal(t, 0.0, testutil.ToFloat64(
-		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonTimeout)),
+	assert.InDelta(t, 0.0, testutil.ToFloat64(
+		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonTimeout)), 1e-9,
 		"timeout reason must not be recorded for a readiness-driven removal")
 	assert.Equal(t, 1, testutil.CollectAndCount(metrics.TaintRemovalLatency),
 		"latency histogram should have one labeled series for this node")
@@ -943,11 +945,11 @@ func TestReconcile_Timeout_RecordsLabeledMetrics(t *testing.T) {
 	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: testNodeName}})
 	require.NoError(t, err)
 
-	assert.Equal(t, 1.0, testutil.ToFloat64(
-		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonTimeout)),
+	assert.InDelta(t, 1.0, testutil.ToFloat64(
+		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonTimeout)), 1e-9,
 		"timeout removal counter for this node should be incremented")
-	assert.Equal(t, 0.0, testutil.ToFloat64(
-		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonAgentReady)),
+	assert.InDelta(t, 0.0, testutil.ToFloat64(
+		metrics.TaintRemovalsTotal.WithLabelValues(testNodeName, metrics.UntaintRemovalReasonAgentReady)), 1e-9,
 		"agent_ready reason must not be recorded for a timeout-driven removal")
 	assert.Equal(t, 0, testutil.CollectAndCount(metrics.TaintRemovalLatency),
 		"timeout-driven removal records no readiness latency")
@@ -981,7 +983,7 @@ func TestReconcile_NodeDeleted_CleansUpPerNodeSeries(t *testing.T) {
 		"only liveNode's counter series should remain")
 	assert.Equal(t, 1, testutil.CollectAndCount(metrics.TaintRemovalLatency),
 		"only liveNode's latency series should remain")
-	assert.Equal(t, 1.0, testutil.ToFloat64(
-		metrics.TaintRemovalsTotal.WithLabelValues(liveNode, metrics.UntaintRemovalReasonAgentReady)),
+	assert.InDelta(t, 1.0, testutil.ToFloat64(
+		metrics.TaintRemovalsTotal.WithLabelValues(liveNode, metrics.UntaintRemovalReasonAgentReady)), 1e-9,
 		"liveNode's counter value must survive another node's deletion")
 }

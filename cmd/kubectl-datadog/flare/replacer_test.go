@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConfigStripApiKey(t *testing.T) {
@@ -251,7 +252,7 @@ func TestCertConfig(t *testing.T) {
 
 func assertClean(t *testing.T, contents, cleanContents string) {
 	cleaned, err := credentialsCleanerBytes([]byte(contents))
-	assert.Nil(t, err)
+	require.NoError(t, err)
 	cleanedString := string(cleaned)
 
 	assert.Equal(t, strings.TrimSpace(cleanContents), strings.TrimSpace(cleanedString))
