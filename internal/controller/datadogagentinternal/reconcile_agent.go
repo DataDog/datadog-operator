@@ -130,6 +130,21 @@ func (r *Reconciler) reconcileV2Agent(ctx context.Context, requiredComponents fe
 
 	experimental.ApplyExperimentalOverrides(objLogger, ddai, podManagers)
 
+	// Validate FIPS image versions
+	if errs := global.ValidateFIPSVersions(podManagers); len(errs) > 0 {
+		err := utilerrors.NewAggregate(errs)
+		dsName := component.GetDaemonSetNameFromDatadogAgent(ddai, &ddai.Spec)
+		currentDaemonset := &appsv1.DaemonSet{}
+		if getErr := r.client.Get(ctx, types.NamespacedName{Namespace: daemonset.Namespace, Name: dsName}, currentDaemonset); getErr != nil {
+			currentDaemonset = nil
+			if !errors.IsNotFound(getErr) {
+				daemonsetLogger.Error(getErr, "unable to get DaemonSet to report its status")
+			}
+		}
+		updateDSStatusV2WithAgent(dsName, currentDaemonset, newStatus, metav1.NewTime(time.Now()), metav1.ConditionFalse, "FIPSVersionError", err.Error())
+		return result, err
+	}
+
 	if r.options.UntaintControllerEnabled {
 		componentagent.EnsureAgentNotReadyStartupToleration(objLogger, &podManagers.PodTemplateSpec().Spec)
 	}
