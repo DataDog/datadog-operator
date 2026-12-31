@@ -85,13 +85,13 @@ func ensureGCRAutopilotRegistry(spec *datadoghqv2alpha1.DatadogAgentSpec) {
 
 func (r *Reconciler) reconcileInstance(ctx context.Context, instance *datadoghqv2alpha1.DatadogAgent, rawSpec datadoghqv2alpha1.DatadogAgentSpec) (reconcile.Result, error) {
 	logger := ctrl.LoggerFrom(ctx)
-	// Set up field manager for crd apply
-	if r.fieldManager == nil {
-		f, err := newFieldManager(ctx, r.client, r.scheme, getDDAIGVK())
+	// Set up CRD merger for profile merge
+	if r.crdMerger == nil {
+		m, err := newCRDMerger(ctx, r.client, r.scheme, getDDAIGVK())
 		if err != nil {
 			return reconcile.Result{}, err
 		}
-		r.fieldManager = f
+		r.crdMerger = m
 	}
 
 	var result reconcile.Result

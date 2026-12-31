@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/util/managedfields"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -127,7 +126,7 @@ type Reconciler struct {
 	platformInfo kubernetes.PlatformInfo
 	scheme       *runtime.Scheme
 	recorder     record.EventRecorder
-	fieldManager *managedfields.FieldManager
+	crdMerger    *crdMerger
 }
 
 // NewReconciler returns a reconciler for DatadogAgent
