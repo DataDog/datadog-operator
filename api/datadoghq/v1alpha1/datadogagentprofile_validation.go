@@ -25,6 +25,7 @@ var datadogAgentProfileComponentOverrideAllowlist = map[string]struct{}{
 	"containers":        {},
 	"priorityClassName": {},
 	"runtimeClassName":  {},
+	"tolerations":       {},
 	"updateStrategy":    {},
 	"labels":            {},
 	"volumes":           {},

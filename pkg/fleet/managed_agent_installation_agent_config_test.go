@@ -331,6 +331,43 @@ func TestDecodeManagedAgentInstallationIntentWithAgentProfiles(t *testing.T) {
 	}
 }
 
+func TestDecodeManagedAgentInstallationIntentWithAgentProfileTolerations(t *testing.T) {
+	rawWithProfiles := genericIntentJSONWith(t, map[string]any{
+		"agentProfiles": json.RawMessage(`[{
+			"name": "gpu-nodes",
+			"profileAffinity": {"profileNodeAffinity": [{"key": "nvidia.com/gpu.present", "operator": "In", "values": ["true"]}]},
+			"config": {"spec": {
+				"features": {"gpu": {"enabled": true}},
+				"override": {"nodeAgent": {"tolerations": [
+					{"key": "nvidia.com/gpu", "operator": "Equal", "value": "true", "effect": "NoSchedule"}
+				]}}
+			}}
+		}]`),
+	})
+
+	intent, _, _, err := decodeManagedAgentInstallationIntent(rawWithProfiles, validGenericManagedAgentInstallationIdentity)
+	if err != nil {
+		t.Fatalf("expected the intent with profile tolerations to decode, got %v", err)
+	}
+	if len(intent.AgentProfiles) != 1 {
+		t.Fatalf("expected one agent profile, got %d", len(intent.AgentProfiles))
+	}
+	profile := intent.AgentProfiles[0]
+	override := profile.Config.Override[v2alpha1.NodeAgentComponentName]
+	if override == nil {
+		t.Fatalf("expected a node agent override on the decoded profile, got %+v", profile.Config.Override)
+	}
+	wantToleration := corev1.Toleration{
+		Key:      "nvidia.com/gpu",
+		Operator: corev1.TolerationOpEqual,
+		Value:    "true",
+		Effect:   corev1.TaintEffectNoSchedule,
+	}
+	if len(override.Tolerations) != 1 || override.Tolerations[0] != wantToleration {
+		t.Errorf("expected the profile toleration %v, got %+v", wantToleration, override.Tolerations)
+	}
+}
+
 func TestDecodeManagedAgentInstallationAgentProfilesRejectsEdgeCases(t *testing.T) {
 	base := string(genericIntentJSONWith(t, nil))
 	settingsAt := func(settings string) []byte {
