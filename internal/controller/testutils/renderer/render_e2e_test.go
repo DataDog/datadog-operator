@@ -12,10 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/DataDog/datadog-operator/api/datadoghq/v2alpha1"
 	"github.com/DataDog/datadog-operator/pkg/kubernetes"
 )
 
@@ -253,6 +255,58 @@ func TestRender_OpenShiftSCCDenied(t *testing.T) {
 				"the agent ClusterRoleBinding must follow the same name as the pod")
 
 			_ = scheme
+		})
+	}
+}
+
+// TestRender_ProviderEnvPrecedence checks that a feature's variable for a provider
+// replaces the one in spec.global.env and yields to the one in spec.override.
+func TestRender_ProviderEnvPrecedence(t *testing.T) {
+	const nvmlPath = "DD_GPU_NVML_LIB_PATH"
+
+	tests := []struct {
+		name     string
+		override []corev1.EnvVar
+		want     string
+	}{
+		{
+			name: "replaces spec.global.env",
+			want: "/host/run/nvidia/driver/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1",
+		},
+		{
+			name:     "yields to spec.override",
+			override: []corev1.EnvVar{{Name: nvmlPath, Value: "/override"}},
+			want:     "/override",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dda, err := LoadDDA("testdata/minimal-dda.yaml")
+			require.NoError(t, err)
+			dda.Annotations = map[string]string{kubernetes.ProviderAnnotationKey: kubernetes.GKECosProvider}
+			dda.Spec.Features = &v2alpha1.DatadogFeatures{GPU: &v2alpha1.GPUFeatureConfig{Enabled: new(true)}}
+			dda.Spec.Global.Env = []corev1.EnvVar{{Name: nvmlPath, Value: "/global"}}
+			dda.Spec.Override = map[v2alpha1.ComponentName]*v2alpha1.DatadogAgentComponentOverride{
+				v2alpha1.NodeAgentComponentName: {Env: tt.override},
+			}
+
+			objects, _, err := Render(Options{DDA: dda})
+			require.NoError(t, err)
+
+			values := map[string][]string{}
+			for _, obj := range objects {
+				if ds, ok := obj.(*appsv1.DaemonSet); ok {
+					for _, c := range ds.Spec.Template.Spec.Containers {
+						for _, e := range c.Env {
+							if e.Name == nvmlPath {
+								values[c.Name] = append(values[c.Name], e.Value)
+							}
+						}
+					}
+				}
+			}
+			assert.Equal(t, []string{tt.want}, values["agent"])
 		})
 	}
 }
