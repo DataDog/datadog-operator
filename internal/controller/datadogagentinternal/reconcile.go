@@ -95,6 +95,9 @@ func (r *Reconciler) reconcileInstance(ctx context.Context, instance *v1alpha1.D
 		if err = r.overrideDependencies(ctx, resourceManagers, instance); err != nil {
 			return r.updateStatusIfNeeded(ctx, instance, newStatus, reconcile.Result{}, err, now)
 		}
+		if err = r.componentRegistry.CleanupDisabledDependencies(ctx, instance, requiredComponents, resourceManagers); err != nil {
+			return r.updateStatusIfNeeded(ctx, instance, newStatus, reconcile.Result{}, err, now)
+		}
 		// 1. Apply and cleanup dependencies before reconciling components to ensure deps exist at reconciliation time.
 		if err = r.applyAndCleanupDependencies(ctx, instance, depsStore); err != nil {
 			return r.updateStatusIfNeeded(ctx, instance, newStatus, reconcile.Result{}, err, now)

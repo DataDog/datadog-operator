@@ -178,6 +178,21 @@ func (r *ComponentRegistry) ReconcileComponents(ctx context.Context, params *Rec
 	return result, nil
 }
 
+// CleanupDisabledDependencies removes the dependencies of disabled components from the dependency store.
+// Features and global settings register them without looking at `override.<component>.disabled`, so this must
+// run before the store is applied. Otherwise the dependencies are created and deleted on every reconcile.
+func (r *ComponentRegistry) CleanupDisabledDependencies(ctx context.Context, ddai *v1alpha1.DatadogAgentInternal, requiredComponents feature.RequiredComponents, resourceManagers feature.ResourceManagers) error {
+	for _, comp := range r.components {
+		if enabled, _ := comp.IsEnabled(requiredComponents, ddai.Spec.Override); enabled {
+			continue
+		}
+		if _, err := comp.CleanupDependencies(ctx, ddai, resourceManagers); err != nil {
+			return fmt.Errorf("cleaning up the dependencies of disabled component %s: %w", comp.Name(), err)
+		}
+	}
+	return nil
+}
+
 // reconcileComponent reconciles a single component
 func (r *ComponentRegistry) reconcileComponent(ctx context.Context, params *ReconcileComponentParams, component ComponentReconciler) (result reconcile.Result, err error) {
 	span, ctx := trace.StartSpan(ctx, trace.Tag(trace.TagAgentComponent, string(component.Name())))
