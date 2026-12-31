@@ -27,8 +27,8 @@ type profileMergeCacheEntry struct {
 
 // profileMergeCache caches merged DDAIs per (DatadogAgent, DatadogAgentProfile).
 // Entries are validated against content hashes of the source DDAI and the
-// profile's metadata + spec (excluding Status and ResourceVersion so status
-// updates don't invalidate cached merges).
+// profile's metadata + spec (excluding Status, ResourceVersion, and
+// ManagedFields so status updates don't invalidate cached merges).
 type profileMergeCache struct {
 	mu      sync.RWMutex
 	entries map[types.NamespacedName]map[types.NamespacedName]profileMergeCacheEntry
@@ -86,6 +86,7 @@ func (b *profileMergeBatch) keyFor(profile *v1alpha1.DatadogAgentProfile, isDefa
 	clean := *profile
 	clean.Status = v1alpha1.DatadogAgentProfileStatus{}
 	clean.ResourceVersion = ""
+	clean.ManagedFields = nil
 	profileHash, err := comparison.GenerateMD5ForSpec(&clean)
 	if err != nil {
 		return profileMergeCacheKey{}

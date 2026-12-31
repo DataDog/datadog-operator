@@ -101,11 +101,18 @@ func TestProfileMergeCache(t *testing.T) {
 	assert.Len(t, r.profileMergeCache.entries[ddaAKey], 3)
 
 	// 2. Cache hit returns independent DeepCopies; mutating caller's result,
-	// profile.Status.LastUpdate, or profile.ResourceVersion does not bust the cache.
+	// profile.Status.LastUpdate, profile.ResourceVersion, or profile.ManagedFields
+	// does not bust the cache.
 	first[1].Labels["mutated"] = "caller"
 	now := metav1.Now()
 	p1.Status.LastUpdate = &now
 	p1.ResourceVersion = "42"
+	p1.ManagedFields = []metav1.ManagedFieldsEntry{{
+		Manager:     "manager",
+		Operation:   metav1.ManagedFieldsOperationUpdate,
+		Subresource: "status",
+		Time:        &now,
+	}}
 	p1PtrBefore := r.profileMergeCache.entries[ddaAKey][p1Key].merged
 	p2PtrBefore := r.profileMergeCache.entries[ddaAKey][p2Key].merged
 	second, err := r.applyProfilesToDDAISpec(ctx, base, base, []*v1alpha1.DatadogAgentProfile{&defaultProfile, p1, p2})
