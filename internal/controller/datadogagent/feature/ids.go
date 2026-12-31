@@ -99,4 +99,6 @@ const (
 	DynamicInstrumentationIDType = "dynamic_instrumentation"
 	// CheckRunnerIDType Agent Check Runner feature.
 	CheckRunnerIDType = "check_runner"
+	// AutodiscoveryIDType Autodiscovery global feature.
+	AutodiscoveryIDType = "autodiscovery"
 )
