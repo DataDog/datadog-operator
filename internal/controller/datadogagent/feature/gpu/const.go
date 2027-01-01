@@ -27,6 +27,12 @@ const (
 	cdiHostPath   = "/var/run/cdi"
 	cdiMountPath  = "/host/var/run/cdi"
 
+	// Kubelet device plugins socket directory on the host. The agent connects to the device plugin
+	// sockets in it (the default of kubernetes_kubelet_deviceplugins_socketdir) to read the health
+	// of the GPUs; the feature is only enabled when the directory exists in the container.
+	devicePluginsVolumeName = "kubelet-device-plugins"
+	devicePluginsPath       = "/var/lib/kubelet/device-plugins"
+
 	// The kernel log device; system-probe reads GPU driver events (XIDs, NVLink faults) from it.
 	kmsgVolumeName = "host-kmsg"
 	kmsgPath       = "/dev/kmsg"
