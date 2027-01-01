@@ -1,0 +1,30 @@
+name: PR merge eligibility
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-merge-eligibility-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-label:
+    name: Check do-not-merge label
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check current PR labels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          has_blocking_label=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+            --jq '[.labels[].name] | any(. == "do-not-merge")')
+          if [[ "$has_blocking_label" == true ]]; then
+            echo '::error::Remove the do-not-merge label when this pull request is ready to merge.'
+            exit 1
+          fi
