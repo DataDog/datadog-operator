@@ -1321,7 +1321,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    agent.datadoghq.com/agentspechash: 75e2ccc423d7a8f0a39d4e677e246bd4
+    agent.datadoghq.com/agentspechash: a17c61763e34626c251339c99e50e599
   labels:
     admission.datadoghq.com/enabled: "false"
     agent.datadoghq.com/component: agent
@@ -1430,8 +1430,6 @@ spec:
         - name: DD_DOGSTATSD_PORT
           value: "8125"
         - name: DD_DOGSTATSD_NON_LOCAL_TRAFFIC
-          value: "true"
-        - name: DD_ENABLE_NVML_DETECTION
           value: "true"
         - name: DD_GPU_ENABLED
           value: "true"

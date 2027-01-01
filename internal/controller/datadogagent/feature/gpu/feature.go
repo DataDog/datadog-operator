@@ -392,16 +392,6 @@ func (f *gpuFeature) ManageNodeAgent(managers feature.PodTemplateManagers) error
 		Value: "true",
 	}
 
-	// DEPRECATED: env var to enable NVML detection, so that workloadmeta features depending on it
-	// can be enabled
-	nvmlDetectionEnvVar := &corev1.EnvVar{
-		Name:  DDEnableNVMLDetectionEnvVar,
-		Value: "true",
-	}
-	if f.nvidiaNodes() {
-		managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, nvmlDetectionEnvVar)
-	}
-
 	// in the core agent
 	managers.EnvVar().AddEnvVarToContainer(apicommon.CoreAgentContainerName, enableCoreCheckEnvVar)
 
